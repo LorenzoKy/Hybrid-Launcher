@@ -1,9 +1,6 @@
 using HybridLauncher.Core;
 using HybridLauncher.Helpers;
-using HybridLauncher.Views;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
+using HybridLauncher.Web;
 
 namespace HybridLauncher;
 
@@ -49,7 +46,7 @@ public sealed partial class MainWindow
     };
 
     bool _whatsNewQueued;
-    ContentDialog? _whatsNew;
+    Web.WebModal? _whatsNew;
 
     /// <summary>After an update (the last version seen differs), once the window is visible and settled: the new version's welcome.</summary>
     void MaybeShowWhatsNew()
@@ -70,15 +67,14 @@ public sealed partial class MainWindow
     /// <summary>Shows the window for this version (also the self-test's and Settings' way in); seen once it closes.</summary>
     internal async Task ShowWhatsNewAsync()
     {
-        if (_whatsNew is not null || RootGrid.XamlRoot is not { } root) return;
+        if (_whatsNew is not null || !await WebDialogs.ReadyAsync()) return;
         string version = AppUpdates.Current.ToString(3);
-        var body = new StackPanel { Spacing = 12, MaxWidth = 560 };
-        body.Children.Add(new TextBlock
-        {
-            Text = L.T("Here is what's new in this version."),
-            FontSize = 15, LineHeight = 22, TextWrapping = TextWrapping.Wrap, Opacity = 0.9,
-        });
-        // A hotfix: its fixes, after the fixed version's highlights when this is the first time on that version.
+        await ShowWhatsNewWebAsync(version);
+    }
+
+    /// <summary>The same window on the web pages (Modal.tsx).</summary>
+    async Task ShowWhatsNewWebAsync(string version)
+    {
         var shown = new List<(string Glyph, string Text)>();
         if (Hotfixes.TryGetValue(version, out var hotfix))
         {
@@ -86,48 +82,24 @@ public sealed partial class MainWindow
             shown.AddRange(hotfix.Fixes);
         }
         else if (Highlights.TryGetValue(version, out var own)) shown.AddRange(own);
-        if (shown.Count > 0)
-        {
-            var items = shown;
-            var list = new StackPanel { Spacing = 10 };
-            var tint = Palettes.Adapt(Windows.UI.Color.FromArgb(0xFF, 0xE0, 0x14, 0x2B));
-            foreach (var (glyph, text) in items)
-            {
-                var row = new Grid { ColumnSpacing = 12 };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.Children.Add(new Controls.IconTile(glyph, tint, 30) { VerticalAlignment = VerticalAlignment.Top });
-                var label = new TextBlock { Text = L.T(text), FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(label, 1);
-                row.Children.Add(label);
-                list.Children.Add(row);
-            }
-            body.Children.Add(list);
-        }
-        body.Children.Add(new HyperlinkButton
-        {
-            Content = L.T("See everything that changed"),
-            NavigateUri = new Uri($"https://github.com/{AppInfo.Repository}/releases/tag/v{version}"),
-            Padding = new Thickness(0),
-        });
-        body.Children.Add(SupportCard("New version"));
-
-        var dialog = new ContentDialog
-        {
-            XamlRoot = root,
-            RequestedTheme = RootGrid.ActualTheme,
-            Title = L.F("Welcome to {0} {1}", AppInfo.Name, AppUpdates.FriendlyVersion),
-            Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
-            CloseButtonText = L.T("Let's go"),
-            DefaultButton = ContentDialogButton.Close,
-        };
-        _whatsNew = dialog;
+        var items = new System.Text.Json.Nodes.JsonArray();
+        foreach (var (glyph, text) in shown)
+            items.Add((System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject { ["glyph"] = glyph, ["text"] = L.T(text) });
         Log.Info($"Welcome to {version} shown");
-        // Seen as soon as it shows: a crash or a closed app never brings it back at every start.
         AppState.Settings.LastVersionSeen = version;
         SettingsStore.Save();
-        try { await dialog.ShowOnceAsync(); }
-        catch (Exception ex) { Log.Warn($"Welcome to {version}: {ex.Message}"); }
+        var modal = WebDialogs.Open(new System.Text.Json.Nodes.JsonObject
+        {
+            ["title"] = L.F("Welcome to {0} {1}", AppInfo.Name, AppUpdates.FriendlyVersion),
+            ["body"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode)L.T("Here is what's new in this version.")),
+            ["items"] = items,
+            ["link"] = new System.Text.Json.Nodes.JsonObject { ["label"] = L.T("See everything that changed"), ["url"] = $"https://github.com/{AppInfo.Repository}/releases/tag/v{version}" },
+            ["support"] = TourFeed.Support(),
+            ["buttons"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode)WebDialogs.Button("close", L.T("Let's go"), "accent")),
+            ["default"] = "close",
+        });
+        _whatsNew = modal;
+        try { await modal.NextAsync(); }
         finally { _whatsNew = null; }
     }
 
@@ -135,7 +107,7 @@ public sealed partial class MainWindow
     internal bool SelfTestWhatsNew(bool close)
     {
         if (_whatsNew is null) return false;
-        if (close) _whatsNew.Hide();
+        if (close) { _whatsNew.Close(); _whatsNew.Answer(new System.Text.Json.Nodes.JsonObject { ["button"] = "close" }); }
         return true;
     }
 }

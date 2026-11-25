@@ -8,22 +8,20 @@
     <RootNamespace>HybridLauncher</RootNamespace>
     <AssemblyName>HybridLauncher</AssemblyName>
     <Product>Hybrid Launcher</Product>
-    <Version>2.3.0</Version>
+    <Version>3.0.0</Version>
+    <InformationalVersion>3.0.0-rc.7</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <PlatformTarget>$(Platform)</PlatformTarget>
-    <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <!-- Unpackaged, self-contained: runs from a plain folder, no installer, no runtime to install. -->
-    <WindowsPackageType>None</WindowsPackageType>
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Self-contained: runs from a plain folder, no installer, no runtime to install. The window is plain Win32 and the UI is
+         the web pages in WebView2 (3.0): no WinUI, no Windows App SDK. -->
     <SelfContained>true</SelfContained>
-    <EnableMsixTooling>true</EnableMsixTooling>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Release only: drop unused framework/WinRT projection code. "partial" never trims Hybrid Launcher's own assemblies,
          settings.json uses source-generated System.Text.Json (HybridJson). -->
@@ -36,6 +34,9 @@
     <!-- Release only: precompiled code, so opening pages the first time does not stall on the JIT. -->
     <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRun>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- WebView2's .NET wrapper and the pop-up's DirectComposition calls use classic COM interop, which a trimmed build turns off
+         by default (3.0: before, WebView2 came through the Windows App SDK's WinRT projection). -->
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
 
   <ItemGroup>
@@ -46,15 +47,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Only the Windows App SDK pieces Hybrid Launcher uses (same versions as the 1.8.260921001 metapackage):
-         leaving out AI/ML/Widgets saves ~45 MB (onnxruntime, DirectML). -->
-    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Base" Version="1.8.251216001" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="1.8.260803002" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="1.8.260708001" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="1.8.25122902" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 
@@ -69,15 +62,27 @@
     <TrimmerRootAssembly Include="Newtonsoft.Json" />
   </ItemGroup>
 
-  <!-- The Windows App SDK ships its own strings in about 90 language folders; the app speaks English and Italian, and WinUI falls
-       back to English for the rest. The published folder keeps only those, so it is readable at a glance. -->
-  <Target Name="DropUnusedLanguageFolders" AfterTargets="Publish">
-    <ItemGroup>
-      <_LangDir Include="$([System.IO.Directory]::GetDirectories('$(PublishDir)'))" />
-      <_LangDir Remove="@(_LangDir)" Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)%(Extension)', '^[a-z]{2,3}(-[A-Za-z]{2,8})*$'))" />
-      <_LangDir Remove="@(_LangDir)" Condition="'%(Filename)%(Extension)' == 'en-us' or '%(Filename)%(Extension)' == 'en-GB' or '%(Filename)%(Extension)' == 'it-IT'" />
-    </ItemGroup>
-    <RemoveDir Directories="@(_LangDir)" />
+  <!-- The web pages (Library, Downloads) are a React app in ..\HybridLauncher.Web: built into wwwroot\ before the app, only when
+       its sources changed. Needs Node.js (npm) on the PC that builds; the packages are installed the first time. -->
+  <PropertyGroup>
+    <WebPagesDir>$(MSBuildThisFileDirectory)..\HybridLauncher.Web\</WebPagesDir>
+  </PropertyGroup>
+  <Target Name="BuildWebPages" BeforeTargets="AssignTargetPaths;BeforeBuild" Inputs="@(WebPageSource)" Outputs="$(MSBuildThisFileDirectory)wwwroot\index.html" Condition="Exists('$(WebPagesDir)package.json')" DependsOnTargets="ListWebPageSources">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(WebPagesDir)" Condition="!Exists('$(WebPagesDir)node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="$(WebPagesDir)" />
   </Target>
+  <!-- The built pages go next to the exe as they are now (their file names change with every web build). -->
+  <Target Name="AddWebPages" AfterTargets="BuildWebPages" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <Content Remove="wwwroot\**" />
+      <Content Include="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+  <Target Name="ListWebPageSources">
+    <ItemGroup>
+      <WebPageSource Include="$(WebPagesDir)src\**\*;$(WebPagesDir)index.html;$(WebPagesDir)package.json;$(WebPagesDir)vite.config.ts" />
+    </ItemGroup>
+  </Target>
+
 
 </Project>

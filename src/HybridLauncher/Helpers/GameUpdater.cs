@@ -1,7 +1,5 @@
-using Microsoft.UI.Dispatching;
 using HybridLauncher.Core;
 using HybridLauncher.Core.Accounts;
-using HybridLauncher.Views;
 
 namespace HybridLauncher.Helpers;
 

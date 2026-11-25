@@ -9,7 +9,8 @@ public sealed record UpscalerFile(string Family, string Tag, string RelativePath
 /// <summary>
 /// The upscaler versions a game really ships, read from its libraries' version numbers: the wiki says "DLSS 4" or "FSR 4",
 /// the game's own nvngx_dlss.dll says 3.7 or 310.5 (DLSS 4.5), amd_fidelityfx_upscaler_dx12.dll 4.1. The tags on the covers
-/// and the game page use these where the game has them (see <see cref="Merge"/>). OptiScaler's own copies are left out.
+/// and the game page use these where the game has them (see <see cref="Merge"/>). OptiScaler's own copies are left out, and so
+/// is a mod's folder carrying NVIDIA's NGX core (nvngx.dll).
 /// </summary>
 public static class UpscalerFiles
 {
@@ -51,6 +52,10 @@ public static class UpscalerFiles
     static void Walk(string root, string dir, int depth, List<UpscalerFile> found)
     {
         bool opti = File.Exists(Path.Combine(dir, "OptiScaler.ini"));
+        // NVIDIA's NGX core (nvngx.dll) comes with the driver; games ship only nvngx_dlss.dll. A folder carrying the core without
+        // OptiScaler.ini is a mod's own runtime (3.0.0-rc.1: a DLSS-on-AMD mod's d4r folder in Shadow of Mordor read as "DLSS 4.5"
+        // although the game has no DLSS), so it and its subfolders are left out.
+        if (depth > 0 && !opti && File.Exists(Path.Combine(dir, "nvngx.dll"))) return;
         foreach (var file in Directory.EnumerateFiles(dir, "*.dll", Shallow))
         {
             var name = Path.GetFileName(file);

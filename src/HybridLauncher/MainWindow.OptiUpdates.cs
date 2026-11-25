@@ -60,7 +60,7 @@ public sealed partial class MainWindow
     {
         if (_wallClockHooked) return;
         _wallClockHooked = true;
-        Activated += (_, e) => { if (e.WindowActivationState != Microsoft.UI.Xaml.WindowActivationState.Deactivated) WallClock.Returned(); };
+        Web.Win32Host.Activated += WallClock.Returned;
     }
 
     /// <summary>

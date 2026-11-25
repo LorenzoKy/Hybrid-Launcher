@@ -1,0 +1,398 @@
+/* Big Picture Settings, laid out as the PS5's (BpSettings.tsx): no cards, light type straight on the background, thin lines
+   between rows, the row in focus outlined in white over a soft lighter fill. Sizes follow the screen height so the page
+   reads the same from the sofa on any screen. */
+
+.bp-ps-settings {
+  --ps-row: clamp(60px, 6.4vh, 96px);
+  --ps-text: clamp(18px, 2vh, 30px);
+  --ps-small: clamp(14px, 1.45vh, 21px);
+  --ps-line: rgba(255, 255, 255, 0.1);
+  --ps-dim: rgba(255, 255, 255, 0.56);
+  --ps-pad-x: clamp(18px, 1.5vw, 30px);
+  position: relative;
+  padding: clamp(6px, 1.2vh, 20px) 0 8vh;
+  color: rgba(255, 255, 255, 0.94);
+  font-weight: 400;
+}
+
+.bp-ps-title {
+  margin: 0 0 clamp(18px, 3.4vh, 52px) clamp(8px, 2vw, 40px);
+  font-size: clamp(30px, 3.3vh, 50px);
+  font-weight: 300;
+  letter-spacing: 0;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+/* ---------- First screen: one centred column ---------- */
+
+.bp-ps-root {
+  width: min(1240px, 64vw);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- A category: sections on the left, rows on the right ---------- */
+
+.bp-ps-page {
+  display: grid;
+  grid-template-columns: minmax(240px, 22vw) minmax(0, 1fr);
+  gap: clamp(20px, 3vw, 64px);
+  align-items: start;
+  padding: 0 clamp(8px, 2vw, 40px);
+}
+
+.bp-ps-page.single {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(1240px, 64vw);
+  margin: 0 auto;
+  padding: 0;
+}
+
+.bp-ps-secs {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bp-ps-sec {
+  min-height: calc(var(--ps-row) * 0.86);
+  padding: 0 var(--ps-pad-x);
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  font-size: var(--ps-text);
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.46);
+  transition: color 160ms ease, background 160ms ease;
+}
+
+.bp-ps-sec:hover {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.bp-ps-sec.on {
+  color: #ffffff;
+}
+
+.bp-ps-body {
+  min-width: 0;
+  max-width: 1240px;
+  display: flex;
+  flex-direction: column;
+  animation: bp-ps-in 220ms ease both;
+}
+
+@keyframes bp-ps-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp-ps-body { animation: none; }
+}
+
+/* ---------- Rows ---------- */
+
+.bp-ps-row {
+  position: relative;
+  width: 100%;
+  min-height: var(--ps-row);
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 1.4vw, 28px);
+  padding: clamp(8px, 1vh, 16px) var(--ps-pad-x);
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  transition: background 140ms ease;
+}
+
+/* The thin line between rows, inset like the console's. */
+.bp-ps-row::after {
+  content: "";
+  position: absolute;
+  left: var(--ps-pad-x);
+  right: var(--ps-pad-x);
+  bottom: 0;
+  height: 1px;
+  background: var(--ps-line);
+  pointer-events: none;
+}
+
+.bp-ps-row:last-child::after {
+  display: none;
+}
+
+.bp-ps-row:hover:not(.bp-ps-info):not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.bp-ps-row:disabled,
+.bp-ps-row.is-disabled {
+  opacity: 0.42;
+}
+
+.bp-ps-icon {
+  flex: none;
+  width: clamp(26px, 2.6vh, 38px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.bp-ps-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.bp-ps-label {
+  font-size: var(--ps-text);
+  font-weight: 400;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.bp-ps-cat .bp-ps-label {
+  flex: 1;
+}
+
+.bp-ps-desc {
+  font-size: var(--ps-small);
+  line-height: 1.4;
+  color: var(--ps-dim);
+}
+
+.bp-ps-value {
+  flex: none;
+  max-width: 50%;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  text-align: right;
+  font-size: calc(var(--ps-text) * 0.86);
+  color: var(--ps-dim);
+}
+
+.bp-ps-info .bp-ps-value {
+  max-width: 62%;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.bp-ps-bar {
+  display: block;
+  width: clamp(160px, 14vw, 280px);
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.bp-ps-bar > span {
+  display: block;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.82);
+  border-radius: inherit;
+}
+
+.bp-ps-head {
+  padding: clamp(22px, 3.4vh, 48px) var(--ps-pad-x) 8px;
+  font-size: var(--ps-small);
+  color: var(--ps-dim);
+}
+
+.bp-ps-note {
+  margin: 0;
+  padding: 4px var(--ps-pad-x) clamp(10px, 1.4vh, 20px);
+  font-size: var(--ps-small);
+  line-height: 1.45;
+  color: var(--ps-dim);
+}
+
+.bp-ps-row.danger .bp-ps-label {
+  color: #ff8a8a;
+}
+
+/* The switch: small, white knob, the accent when on (as the console's). */
+.bp-ps-row .bp-switch {
+  width: clamp(44px, 4.4vh, 62px);
+  height: clamp(24px, 2.4vh, 34px);
+  background: rgba(255, 255, 255, 0.2);
+  border: 0;
+  box-shadow: none;
+}
+
+.bp-ps-row .bp-switch::after {
+  top: 3px;
+  left: 3px;
+  width: calc(clamp(24px, 2.4vh, 34px) - 6px);
+  height: calc(clamp(24px, 2.4vh, 34px) - 6px);
+  box-shadow: none;
+}
+
+.bp-ps-row.on .bp-switch::after {
+  transform: translateX(calc(clamp(44px, 4.4vh, 62px) - clamp(24px, 2.4vh, 34px)));
+}
+
+/* A choice: the whole row is the drop-down; the name stays on top on the left, the value on the right in grey. */
+.bp-ps-choice .bp-ps-copy {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- Focus (controller) and keyboard ---------- */
+
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-row:focus,
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-row:focus-visible,
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-combo:focus,
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-combo:focus-visible,
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec:focus,
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec:focus-visible,
+.bp-ps-settings .bp-ps-row:focus-visible,
+.bp-ps-settings .bp-ps-combo:focus-visible,
+.bp-ps-settings .bp-ps-sec:focus-visible {
+  outline: none !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.9),
+    0 0 22px rgba(255, 255, 255, 0.1) !important;
+}
+
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec:focus,
+.bp-ps-settings .bp-ps-sec:focus-visible {
+  color: #ffffff;
+}
+
+.bp-ps-row:focus::after,
+.bp-ps-row:has(.bp-ps-combo:focus)::after,
+.bp-ps-row:has(+ .bp-ps-row:focus)::after,
+.bp-ps-row:has(+ .bp-ps-row .bp-ps-combo:focus)::after {
+  opacity: 0;
+}
+
+/* ---------- The controller block, the tester ---------- */
+
+.bp-ps-pad {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 1.6vw, 30px);
+  padding: clamp(10px, 1.6vh, 24px) var(--ps-pad-x) clamp(16px, 2.2vh, 30px);
+}
+
+.bp-ps-pad-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: #ffffff;
+}
+
+.bp-ps-tester {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px var(--ps-pad-x) 22px;
+}
+
+.bp-ps-tester .bp-ps-bar {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.bp-ps-avatar {
+  width: clamp(30px, 3vh, 42px);
+  height: clamp(30px, 3vh, 42px);
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: var(--ps-small);
+  font-weight: 600;
+}
+
+.bp-ps-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Panels made elsewhere (theme picker, cloud saves) sit on the background too. */
+.bp-ps-embed .bp-panel,
+.bp-ps-embed .bp-set-hero,
+.bp-ps-body > .bp-tp,
+.bp-ps-body .bp-panel {
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* ---------- The dialog ---------- */
+
+.bp-ps-dialog-veil {
+  background: rgba(4, 5, 8, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.bp-modal.bp-ps-dialog {
+  width: min(760px, 86vw);
+  padding: clamp(26px, 3.4vh, 48px) clamp(28px, 2.6vw, 52px);
+  border-radius: 14px;
+  border: 0;
+  background: rgba(36, 38, 46, 0.97);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
+  gap: clamp(14px, 1.8vh, 24px);
+  color: #ffffff;
+}
+
+.bp-ps-dialog-title {
+  font-size: clamp(22px, 2.5vh, 36px);
+  font-weight: 400;
+}
+
+.bp-ps-dialog-text {
+  font-size: var(--ps-small, 16px);
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.bp-ps-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.bp-ps-dialog-btn {
+  min-width: clamp(140px, 11vw, 220px);
+  min-height: clamp(44px, 4.6vh, 64px);
+  padding: 0 28px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: clamp(16px, 1.8vh, 24px);
+  font-weight: 400;
+}
+
+body.pad-focus .bp-ps-dialog .bp-ps-dialog-btn:focus,
+.bp-ps-dialog .bp-ps-dialog-btn:focus-visible,
+.bp-ps-dialog .bp-ps-dialog-btn:hover {
+  outline: none !important;
+  background: #ffffff !important;
+  color: #0d0f14 !important;
+  box-shadow: 0 0 24px rgba(255, 255, 255, 0.22) !important;
+}

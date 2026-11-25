@@ -1,0 +1,63 @@
+/* The shadcn/ui look for the game page (dark, the app's violet). Only the utilities Tailwind found in the page's files. */
+/* Without preflight, base only brings the --tw-* defaults (blur, brightness, translate, scale...): without them filter, backdrop-filter
+   and transform utilities are invalid at computed time and do nothing (hover:brightness-110 never worked before this). */
+@tailwind base;
+/* The page is zoomed (scale.ts sets zoom on the root and --page-zoom), but Radix places its popups with viewport pixels: cancel the
+   zoom on the placing box and put it back on the content, so menus, selects and tips land where they are computed and stay on screen. */
+[data-radix-popper-content-wrapper] { zoom: calc(1 / var(--page-zoom, 1)); }
+[data-radix-popper-content-wrapper] > * { zoom: var(--page-zoom, 1); }
+.sh-root {
+  --sh-background: 240 10% 6%; --sh-foreground: 0 0% 98%;
+  --sh-card: 240 8% 9%; --sh-card-foreground: 0 0% 98%;
+  --sh-popover: 240 8% 10%; --sh-popover-foreground: 0 0% 98%;
+  --sh-primary: 262 100% 68%; --sh-primary-foreground: 0 0% 100%;
+  --sh-secondary: 240 6% 16%; --sh-secondary-foreground: 0 0% 98%;
+  --sh-muted: 240 6% 14%; --sh-muted-foreground: 240 5% 66%;
+  --sh-accent: 240 6% 16%; --sh-accent-foreground: 0 0% 98%;
+  --sh-border: 240 6% 18%; --sh-ring: 262 100% 68%;
+  color: var(--text); font-family: var(--font);
+}
+/* DashboardView's layout: the side column is 400 to 560 wide (what the window leaves after 1240 for the main one), 40 between
+   the columns, 30 between the parts, the whole at most 1840 wide; under 1180 one column, the side cards in as many columns as fit. */
+.sh-dash {
+  display: grid; align-items: start; column-gap: 40px; row-gap: 30px; width: 100%; max-width: 1840px; margin: 0 auto; padding: 6px 4px 0;
+  grid-template-columns: minmax(0, 1fr) clamp(400px, calc(min(100cqw - 40px, 1840px) - 1288px), 560px);
+}
+.sh-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@container gp (max-width: 1219px) {
+  .sh-dash { grid-template-columns: minmax(0, 1fr); }
+  .sh-side { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+}
+@tailwind utilities;
+
+@keyframes menu-in { from { opacity: 0; transform: scale(0.97) translateY(-3px); } to { opacity: 1; transform: none; } }
+
+.au-mod-card {
+  background: var(--cardGrad, var(--card));
+  transition: background-color var(--duration-quick, 150ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), border-color var(--duration-quick, 150ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)), box-shadow var(--duration-quick, 150ms) var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.au-mod-card.is-clickable:hover {
+  background: var(--layerGrad, var(--layer));
+}
+.au-mod-card.is-selected {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--mod-tint, var(--accent)) 10%, transparent), color-mix(in srgb, var(--mod-tint, var(--accent)) 4%, transparent)), var(--cardGrad, var(--card));
+}
+.au-mod-card.is-selected:hover {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--mod-tint, var(--accent)) 13%, transparent), color-mix(in srgb, var(--mod-tint, var(--accent)) 6%, transparent)), var(--layerGrad, var(--layer));
+}
+.au-mod-card.is-remove {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.12), rgba(239, 68, 68, 0.05)), var(--cardGrad, var(--card));
+}
+.au-mod-card.is-remove:hover {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.16), rgba(239, 68, 68, 0.08)), var(--layerGrad, var(--layer));
+}
+.au-mod-card.is-installed {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--good, #2ea043) 7%, transparent), color-mix(in srgb, var(--good, #2ea043) 3%, transparent)), var(--cardGrad, var(--card));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .au-mod-card, .au-mod-card *, .sh-root [role="menu"], .sh-root [role="listbox"] {
+    transition: none !important;
+    animation: none !important;
+  }
+}

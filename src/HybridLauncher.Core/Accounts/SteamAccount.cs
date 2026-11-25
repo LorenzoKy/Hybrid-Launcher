@@ -381,6 +381,53 @@ public static class SteamAccount
         return kv?["depots"]["branches"]["public"]["buildid"].Value;
     }
 
+    /// <summary>
+    /// The game's current public build id and each depot's public manifest (3.0.0-rc.1). Steam can ship new files under the same
+    /// build id (Apex Legends, 2026-11: build 26445400 both installed and public, its EA installer depot 3893181 changed, 372 MB
+    /// waiting in Steam), so an install is up to date only when its depots' manifests match too. A depot another app owns
+    /// (depotfromapp) counts when it is one of <paramref name="installed"/>: Steam put it in the game's folder.
+    /// </summary>
+    public static async Task<(string? Build, Dictionary<uint, ulong> Manifests)> LatestDepotsAsync(string appId, IEnumerable<uint> installed, CancellationToken ct)
+    {
+        var s = await SessionAsync(ct);
+        var id = uint.Parse(appId);
+        var kv = (await AppInfoAsync(s, [id], ct)).GetValueOrDefault(id);
+        var manifests = new Dictionary<uint, ulong>();
+        if (kv is null) return (null, manifests);
+        foreach (var d in kv["depots"].Children)
+        {
+            if (!uint.TryParse(d.Name, out var depotId)) continue;
+            if (d["depotfromapp"].Value is { Length: > 0 } || d["sharedinstall"].Value == "1") continue;
+            var gid = d["manifests"]["public"]["gid"].Value ?? d["manifests"]["public"].Value;
+            if (ulong.TryParse(gid, out var m)) manifests[depotId] = m;
+        }
+        foreach (var (depotId, foreign) in await ForeignDepotsAsync(s, kv, installed.ToHashSet(), ct)) manifests[depotId] = foreign.Manifest;
+        return (kv["depots"]["branches"]["public"]["buildid"].Value, manifests);
+    }
+
+    /// <summary>
+    /// The depots of <paramref name="wanted"/> that another app owns (depotfromapp, not a shared install): their public manifest,
+    /// read from that app, and the app their key and file lists are asked of (3.0.0-rc.1).
+    /// </summary>
+    static async Task<Dictionary<uint, (ulong Manifest, uint Owner)>> ForeignDepotsAsync(Session s, KeyValue kv, HashSet<uint> wanted, CancellationToken ct)
+    {
+        var owners = new Dictionary<uint, uint>();
+        foreach (var d in kv["depots"].Children)
+            if (uint.TryParse(d.Name, out var depotId) && wanted.Contains(depotId) && d["sharedinstall"].Value != "1"
+                && uint.TryParse(d["depotfromapp"].Value, out var owner) && owner != 0)
+                owners[depotId] = owner;
+        var result = new Dictionary<uint, (ulong Manifest, uint Owner)>();
+        if (owners.Count == 0) return result;
+        var infos = await AppInfoAsync(s, owners.Values.Distinct(), ct);
+        foreach (var (depotId, owner) in owners)
+        {
+            var node = infos.GetValueOrDefault(owner)?["depots"][depotId.ToString()];
+            var gid = node?["manifests"]["public"]["gid"].Value ?? node?["manifests"]["public"].Value;
+            if (ulong.TryParse(gid, out var m)) result[depotId] = (m, owner);
+        }
+        return result;
+    }
+
     // ---------- download ----------
 
     /// <summary>
@@ -409,6 +456,7 @@ public static class SteamAccount
         }
 
         var depots = new List<(uint Id, ulong Manifest)>();
+        var ownerOf = new Dictionary<uint, uint>();
         bool any64 = kv["depots"].Children.Any(d => d["config"]["osarch"].Value == "64");
         foreach (var d in kv["depots"].Children)
         {
@@ -431,6 +479,14 @@ public static class SteamAccount
             if (!ulong.TryParse(gid, out var manifestId)) continue;
             depots.Add((depotId, manifestId));
         }
+        // An update of a game Steam installed: the depots another app owns that Steam put in the game's folder too (Apex Legends'
+        // EA installer), from that app (3.0.0-rc.1: they were left out, and their update never came).
+        if (onlyDepots is not null)
+            foreach (var (depotId, foreign) in await ForeignDepotsAsync(s, kv, onlyDepots.Keys.ToHashSet(), ct))
+            {
+                depots.Add((depotId, foreign.Manifest));
+                ownerOf[depotId] = foreign.Owner;
+            }
         if (depots.Count == 0) throw new InvalidOperationException(L.F("Steam lists no Windows files for {0} that this account can download.", game.Name));
 
         var servers = (await s.Content.GetServersForSteamPipe(s.CellId)).Where(x => x.Type is "SteamCache" or "CDN").ToList();
@@ -441,9 +497,10 @@ public static class SteamAccount
 
         foreach (var (depotId, manifestId) in depots)
         {
-            var key = await s.Apps.GetDepotDecryptionKey(depotId, appId);
+            var depotApp = ownerOf.GetValueOrDefault(depotId, appId);
+            var key = await s.Apps.GetDepotDecryptionKey(depotId, depotApp);
             if (key.Result != EResult.OK) { Log.Warn($"Steam depot {depotId}: no key ({key.Result})"); continue; }
-            var code = await s.Content.GetManifestRequestCode(depotId, appId, manifestId, "public");
+            var code = await s.Content.GetManifestRequestCode(depotId, depotApp, manifestId, "public");
             DepotManifest? manifest = null;
             for (int i = 0; i < 4 && manifest is null; i++)
             {
@@ -464,7 +521,7 @@ public static class SteamAccount
             {
                 try
                 {
-                    var oldCode = await s.Content.GetManifestRequestCode(depot, appId, old, "public");
+                    var oldCode = await s.Content.GetManifestRequestCode(depot, depotApp, old, "public");
                     var m = await cdn.DownloadManifestAsync(depot, old, oldCode, PickServer(), key.DepotKey);
                     if (m.FilenamesEncrypted) m.DecryptFilenames(key.DepotKey);
                     return (m.Files ?? []).ToDictionary(f => f.FileName.Replace('/', '\\'), f => (f.TotalSize, f.FileHash is { Length: 20 } h ? (string?)Convert.ToHexString(h) : null), StringComparer.OrdinalIgnoreCase);

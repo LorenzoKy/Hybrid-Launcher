@@ -44,7 +44,11 @@ public static class GogAccount
         return name;
     }
 
-    public static void SignOut() => AccountTokens.Delete(GameStore.Gog);
+    public static void SignOut()
+    {
+        AccountTokens.Delete(GameStore.Gog);
+        GogAchievements.Reset();
+    }
 
     /// <summary>The Galaxy user id of the signed-in account (kept with its tokens), or null.</summary>
     public static string? UserId => AccountTokens.Read(GameStore.Gog)?.GetValueOrDefault("user") is { Length: > 0 } id ? id : null;

@@ -1,6 +1,3 @@
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml;
 using HybridLauncher.Core;
 using HybridLauncher.Core.Accounts;
 
@@ -61,24 +58,30 @@ public static class MediaPolicy
     /// <summary>Whether a video may play at all now (the user pressing Play still wins over the user pause, not over a game).</summary>
     public static bool Suspended => GameRunning || _windowHidden;
 
-    /// <summary>Follows the main window (minimized, hidden in the notification area) and the running games.</summary>
-    public static void Attach(Window window, bool hidden)
+    /// <summary>Follows the main window (minimized, hidden in the notification area, behind other apps) and the running games.</summary>
+    public static void Attach(bool hidden)
     {
-        _ui = window.DispatcherQueue;
+        _ui = DispatcherQueue.Main;
         _windowHidden = hidden;
-        window.VisibilityChanged += (_, e) => SetHidden(!e.Visible || IsMinimized(window));
-        // Activated also means shown: the first Activate of a window that started in the notification area raises no visibility event.
-        window.Activated += (_, e) =>
-        {
-            bool front = e.WindowActivationState != WindowActivationState.Deactivated;
-            if (front && window.AppWindow.IsVisible) SetHidden(IsMinimized(window));
-            SetBackground(!front);
-        };
+        // Shown, hidden, minimized: MainWindow says so (SetWindowHidden) from the window's own state.
+        Web.Win32Host.ActiveChanged += front => SetBackground(!front);
         Downloads.Changed += () => Post(UpdateEfficiency);
-        window.AppWindow.Changed += (_, e) =>
+        // 2.3.1: in front but nobody using the PC for a minute: the pages not touched go back to Windows once per idle stretch.
+        _idleTimer = _ui.CreateTimer();
+        var idleTimer = _idleTimer;
+        idleTimer.Interval = TimeSpan.FromSeconds(20);
+        double lastIdle = 0;
+        bool trimmedThisStretch = false, releasedThisStretch = false;
+        idleTimer.Tick += (_, _) =>
         {
-            if (e.DidPresenterChange || e.DidSizeChange || e.DidVisibilityChange) SetHidden(!window.AppWindow.IsVisible || IsMinimized(window));
+            double idle = UserInput.IdleMs();
+            if (idle < lastIdle) { trimmedThisStretch = releasedThisStretch = false; App.Window?.ResumeAfterIdle(); }
+            lastIdle = idle;
+            if (Downloads.ActiveCount > 0) return;
+            if (idle > ReleaseAfter.TotalMilliseconds && !releasedThisStretch) { releasedThisStretch = trimmedThisStretch = true; App.Window?.ReleaseIdle(); Efficiency.TrimWorkingSet(); }
+            else if (idle > 120000 && !trimmedThisStretch) { trimmedThisStretch = true; Efficiency.TrimWorkingSet(); }
         };
+        idleTimer.Start();
         GameSessions.Changed += _ => Post(() =>
         {
             bool running = GameSessions.Active().Count > 0;
@@ -106,33 +109,68 @@ public static class MediaPolicy
         Raise();
     }
 
-    static bool IsMinimized(Window window) =>
-        window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
-
     /// <summary>The window went to the notification area (true) or came back from it (false): said by the code that does it, since
     /// a window that was never shown (a start with Windows) raises no visibility event when it first opens.</summary>
     public static void SetWindowHidden(bool hidden) => SetHidden(hidden);
+
+    static int _hiddenToken;
 
     static void SetHidden(bool hidden)
     {
         if (hidden == _windowHidden) return;
         Log.Info($"Media policy: window {(hidden ? "hidden" : "shown")}");
         _windowHidden = hidden;
+        int token = ++_hiddenToken;
+        if (!hidden) Post(() => App.Window?.ResumeAfterIdle());
         UpdateEfficiency();
         Raise();
         // Hidden for a while (not a quick minimize and restore): give back the memory the window no longer needs.
-        if (hidden && _ui is not null) Later.Run(_ui, TimeSpan.FromSeconds(20), () => { if (_windowHidden) Efficiency.Trim(); });
+        if (hidden && _ui is not null) Later.Run(_ui, TimeSpan.FromSeconds(20), () => { if (_windowHidden && token == _hiddenToken) Efficiency.TrimWorkingSet(); });
     }
 
+    static int _bgToken;
+
+    /// <summary>
+    /// Another window took the focus (true) or this one is back in front (false). Losing the focus waits a moment before
+    /// anything changes: opening and closing windows over this one quickly made efficiency mode, the memory target and the
+    /// page's state flip on and off for every flicker, and the browser stalled for about a minute after it.
+    /// </summary>
     static void SetBackground(bool background)
+    {
+        int token = ++_bgToken;
+        if (background && _ui is not null)
+        {
+            Later.Run(_ui, TimeSpan.FromMilliseconds(1500), () => { if (token == _bgToken) ApplyBackground(true); });
+            return;
+        }
+        ApplyBackground(background);
+    }
+
+    static void ApplyBackground(bool background)
     {
         if (background == _background) return;
         _background = background;
+        if (!background) Post(() => App.Window?.ResumeAfterIdle());
         if (AppState.Settings.BackgroundSaver) Log.Info($"Media policy: {(background ? "in the background, resting" : "in front again")}");
         UpdateEfficiency();
         Raise();
+        // 2.3.1: behind another window for a while: the pages nobody touches go back to Windows (Task Manager's Memory column).
+        // 2.3.1: the working set after a minute behind, the pages and kept views only after ReleaseAfter (a minute in a browser
+        // and back rebuilt the pages: the return was no longer instant).
+        if (background && _ui is not null)
+        {
+            int stretch = ++_backgroundStretch;
+            Later.Run(_ui, TimeSpan.FromSeconds(60), () => { if (_background && stretch == _backgroundStretch && Downloads.ActiveCount == 0) Efficiency.TrimWorkingSet(); });
+            Later.Run(_ui, ReleaseAfter, () => { if (_background && !_windowHidden && stretch == _backgroundStretch) { App.Window?.ReleaseIdle(); if (Downloads.ActiveCount == 0) Efficiency.TrimWorkingSet(); } });
+        }
     }
 
+    /// <summary>How long nobody uses the window (behind other windows, or no input) before its pages and kept views are let go.
+    /// HL_RELEASE_AFTER_S (seconds) shortens it for the self-test (HL_SELFTEST_REAL_IDLE needs 60 or less).</summary>
+    static readonly TimeSpan ReleaseAfter = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("HL_RELEASE_AFTER_S"), out var s) && s > 0 ? s : 300);
+    static int _backgroundStretch;
+
+    static DispatcherQueueTimer? _idleTimer; // held: a timer nobody holds can be collected
     static bool _efficient;
     static int _awake;
 

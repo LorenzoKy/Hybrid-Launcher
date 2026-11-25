@@ -2,8 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using HybridLauncher.Core;
 using HybridLauncher.Core.Accounts;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using HybridLauncher.Web;
 using Microsoft.Web.WebView2.Core;
 
 namespace HybridLauncher.Helpers;
@@ -23,14 +22,14 @@ static class EpicWeb
     // The store's own endpoint first (same origin as the page), then the launcher's (Epic lets the store page call it).
     static readonly string[] Endpoints = ["https://store.epicgames.com/graphql", "https://launcher.store.epicgames.com/graphql"];
 
-    static WebView2? _view;
+    static PopupBrowser? _view;
     static Task<CoreWebView2?>? _starting;
-    static DispatcherTimer? _idle;
+    static DispatcherQueueTimer? _idle;
     static readonly ConcurrentDictionary<string, TaskCompletionSource<(int Status, string Text)>> Waiting = new();
     static readonly SemaphoreSlim Gate = new(1, 1);
 
     /// <summary>Hooks the route into <see cref="EpicStats"/>; called once at start on the UI thread.</summary>
-    public static void Start(Microsoft.UI.Dispatching.DispatcherQueue ui)
+    public static void Start(DispatcherQueue ui)
     {
         EpicStats.Browser = async (body, signed, ct) =>
         {
@@ -80,7 +79,7 @@ static class EpicWeb
             bool refused = false;
             foreach (var endpoint in Endpoints)
             {
-                if (_shut || _view?.CoreWebView2 is not { } currentWeb) return EpicStats.BrowserAnswer.Unavailable;
+                if (_shut || _view?.Core is not { } currentWeb) return EpicStats.BrowserAnswer.Unavailable;
                 var id = Guid.NewGuid().ToString("N");
                 var tcs = new TaskCompletionSource<(int Status, string Text)>(TaskCreationOptions.RunContinuationsAsynchronously);
                 Waiting[id] = tcs;
@@ -112,26 +111,22 @@ static class EpicWeb
 
     static Task<CoreWebView2?> StartAsync()
     {
-        if (_view?.CoreWebView2 is { } ready) return Task.FromResult<CoreWebView2?>(ready);
+        if (_view?.Core is { } ready) return Task.FromResult<CoreWebView2?>(ready);
         return _starting ??= StartCore();
     }
 
     static async Task<CoreWebView2?> StartCore()
     {
-        WebView2? view = null;
+        PopupBrowser? view = null;
         try
         {
             if (_shut) return null;
-            var window = App.Window ?? throw new InvalidOperationException("No window yet.");
-            view = new WebView2 { Width = 1, Height = 1, Opacity = 0, IsHitTestVisible = false, IsTabStop = false };
-            window.HostHidden(view);
-            var web = await EnsureAsync(view);
-            web.Settings.AreDevToolsEnabled = false;
-            web.Settings.AreDefaultContextMenusEnabled = false;
-            web.Settings.IsStatusBarEnabled = false;
-            // Muted and never a window of its own: the store page is only the place the queries are sent from.
+            var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // A browser window that is never shown: the store page is only the place the queries are sent from.
+            view = await PopupBrowser.OpenAsync("Epic Games", StoreUrl, 800, 600, visible: false);
+            if (view.Core is not { } web) return null;
+            // Muted and never a window of its own.
             web.IsMuted = true;
-            web.NewWindowRequested += (_, e) => e.Handled = true;
             web.WebMessageReceived += (_, e) =>
             {
                 string msg;
@@ -141,15 +136,13 @@ static class EpicWeb
                 if (parts[1] != "200") Log.Warn($"Epic achievements: the store page got {parts[1]}{(parts[2].Contains("captcha", StringComparison.OrdinalIgnoreCase) ? " (Epic's check)" : "")}");
                 done.TrySetResult((int.TryParse(parts[1], out var status) ? status : 0, parts[2]));
             };
-            var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             web.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess);
-            web.Navigate(StoreUrl);
             bool ok = await loaded.Task.WaitAsync(TimeSpan.FromSeconds(30));
             // The page did not open (offline, Epic down) or the app closed meanwhile: the browser goes, the next query tries afresh.
             if (!ok || _shut)
             {
                 if (!ok) Log.Warn("Epic achievements: the store page did not open");
-                Dispose(view);
+                view.Close();
                 return null;
             }
             _view = view;
@@ -158,23 +151,13 @@ static class EpicWeb
         catch (Exception ex)
         {
             Log.Warn($"Epic achievements: no store page ({ex.Message})");
-            if (view is not null) Dispose(view);
+            view?.Close();
             return null;
         }
         finally
         {
             _starting = null;
         }
-    }
-
-    static void Dispose(WebView2 view)
-    {
-        try
-        {
-            view.Close();
-            App.Window?.HostHidden(view, remove: true);
-        }
-        catch (Exception ex) { Log.Warn($"Epic store page close: {ex.Message}"); }
     }
 
     static bool _shut;
@@ -188,20 +171,14 @@ static class EpicWeb
         Close();
     }
 
-    /// <summary>The browser data the Epic sign-in uses (its cookies are the store page's).</summary>
-    static async Task<CoreWebView2> EnsureAsync(WebView2 view)
-    {
-        var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(AppInfo.DataRoot, "WebView2"), new CoreWebView2EnvironmentOptions());
-        await view.EnsureCoreWebView2Async(env);
-        return view.CoreWebView2;
-    }
-
     static void StartIdle()
     {
         if (_view is null) return;
         if (_idle is null)
         {
-            _idle = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+            _idle = DispatcherQueue.Main.CreateTimer();
+            _idle.Interval = TimeSpan.FromSeconds(60);
+            _idle.IsRepeating = false;
             _idle.Tick += (_, _) =>
             {
                 _idle.Stop();
@@ -217,67 +194,35 @@ static class EpicWeb
     {
         var view = _view;
         _view = null;
-        if (view is not null) Dispose(view);
+        view?.Close();
     }
 
     /// <summary>
     /// Epic's store page in a window of its own, where the user answers Epic's check (or signs in to the store) by hand.
     /// When the window closes the hidden page starts fresh and achievements are asked again.
     /// </summary>
-    public static async Task ShowCheckAsync(ElementTheme theme)
+    public static async Task ShowCheckAsync()
     {
         // One window at a time: a second click while it is open does nothing.
         if (_checkOpen) return;
         _checkOpen = true;
         try
         {
-            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var web = new WebView2();
-            var grid = new Grid();
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            grid.Children.Add(new TextBlock
-            {
-                TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(16, 10, 16, 10),
-                Text = L.T("Epic's store page. If Epic asks you to confirm, answer it here, then close this window: Hybrid Launcher reads your achievements again."),
-            });
-            Grid.SetRow(web, 1);
-            grid.Children.Add(web);
-            AccountSignIn.PopUp(L.T("Confirm on Epic"), grid, theme, 980, 760, () =>
-            {
-                try { web.Close(); } catch { }
-                done.TrySetResult();
-            });
+            PopupBrowser? page = null;
             try
             {
-                if (!web.IsLoaded)
-                {
-                    var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    web.Loaded += (_, _) => loaded.TrySetResult();
-                    // Closed before it ever showed: nothing to load.
-                    await Task.WhenAny(loaded.Task, done.Task);
-                }
-                if (!done.Task.IsCompleted)
-                {
-                    var core = await EnsureAsync(web);
-                    // Closed while the browser started: it is already gone.
-                    if (!done.Task.IsCompleted)
-                    {
-                        core.NewWindowRequested += (_, e) => { e.Handled = true; core.Navigate(e.Uri); };
-                        core.Navigate(StoreUrl);
-                    }
-                }
+                page = await PopupBrowser.OpenAsync(L.T("Confirm on Epic"), StoreUrl, 980, 760);
+                App.Window?.ShowInfo(L.T("Epic's store page. If Epic asks you to confirm, answer it here, then close this window: Hybrid Launcher reads your achievements again."));
+                await page.Closed;
             }
-            catch (Exception ex) when (done.Task.IsCompleted) { Log.Info($"Epic store window closed while opening ({ex.Message})"); }
-            catch (Exception ex) { Log.Warn($"Epic store window: {ex.Message}"); }
-            await done.Task;
+            catch (Exception ex) { Log.Warn($"Epic store window: {ex.Message}"); page?.Close(); }
             if (App.ShuttingDown) return;
             await Gate.WaitAsync();
             try { Close(); }
             finally { Gate.Release(); }
             EpicStats.Retry();
             Log.Info("Epic achievements: asked again after the store window");
-            if (App.Window?.DispatcherQueue is { } ui) Library.RefreshAfterEpicChange(ui);
+            Library.RefreshAfterEpicChange(DispatcherQueue.Main);
         }
         finally { _checkOpen = false; }
     }

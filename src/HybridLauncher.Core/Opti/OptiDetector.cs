@@ -224,7 +224,10 @@ public static partial class CompatWiki
                 {
                     body = content;
                     Directory.CreateDirectory(dir);
-                    await File.WriteAllTextAsync(file, body, ct);
+                    // Two readers of the same page at once (3.0: the OptiScaler tab and the dashboard ask together): the one
+                    // that finds the file busy keeps its own copy in memory, the other's is the one on disk.
+                    try { await File.WriteAllTextAsync(file, body, ct); }
+                    catch (IOException ex) { Log.Info($"OptiScaler wiki for {gameName}: cache busy ({ex.Message})"); }
                 }
                 else if (File.Exists(file)) body = await File.ReadAllTextAsync(file, ct);
             }

@@ -4,3 +4,6 @@ dist/
 *.user
 .vs/
 *.swp
+
+# The web pages built from src/HybridLauncher.Web (npm run build, run by the app build)
+src/HybridLauncher/wwwroot/

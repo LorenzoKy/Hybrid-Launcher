@@ -225,6 +225,14 @@ public sealed class GameSettings
     /// <summary>The SteamGridDB game the user matched this game to in the artwork picker (null: found by its Steam id or name).</summary>
     public long? SgdbGameId { get; set; }
     public string? SgdbGameName { get; set; }
+    /// <summary>The SteamGridDB picture in use for each kind (ArtKind name → asset id), so the picker marks it.</summary>
+    /// Never null: settings written by older builds have "SgdbPicks": null, which made the artwork page fail to load.
+    public Dictionary<string, long> SgdbPicks
+    {
+        get => _sgdbPicks;
+        set => _sgdbPicks = value is null ? new(StringComparer.OrdinalIgnoreCase) : new(value, StringComparer.OrdinalIgnoreCase);
+    }
+    Dictionary<string, long> _sgdbPicks = new(StringComparer.OrdinalIgnoreCase);
     public string LaunchArgs { get; set; } = "";
 
     /// <summary>Show the launch arguments box in the play bar (off: they are set in ⋯ → Launch options only).</summary>
@@ -816,6 +824,18 @@ public sealed class AppSettings
     /// <summary>Hide the vertical scroll bars everywhere (the wheel, touch, keys and the controller still scroll).</summary>
     public bool HideScrollBars { get; set; }
 
+    /// <summary>
+    /// The Library and Downloads drawn as web pages in WebView2 (2.4 pilot) instead of the XAML pages. Off by default; the
+    /// next visit of either page follows the switch.
+    /// </summary>
+    public bool WebPages { get; set; }
+
+    /// <summary>
+    /// Full WebView2 React UI (webview-ui branch): on by default so the whole shell and migrated pages render in WebView2;
+    /// turn off to compare with the classic WinUI XAML interface.
+    /// </summary>
+    public bool WebUi { get; set; } = true;
+
     /// <summary>Which one-time look changes were applied to these settings (2 = Material turned off once, 0.21).</summary>
     public int LookVersion { get; set; }
 
@@ -864,6 +884,9 @@ public sealed class AppSettings
     /// <summary>The game list's width, dragged by its edge (240 to 480, and at most 45 % of the window).</summary>
     public double SidebarWidth { get; set; } = 312;
 
+    /// <summary>The game list beside the pages is open (3.0: kept between sessions).</summary>
+    public bool PaneOpen { get; set; } = true;
+
     /// <summary>OptiScaler forks added by the user (the known ones are in <see cref="Opti.OptiForks"/>).</summary>
     public List<OptiFork> OptiForks { get; set; } = [];
 
@@ -905,6 +928,9 @@ public sealed class AppSettings
 
     /// <summary>A start with Windows opens the window too (off, the default: only the icon in the notification area).</summary>
     public bool StartOpensWindow { get; set; }
+
+    /// <summary>Open straight into fullscreen controller-first Big Picture Mode instead of the standard desktop layout.</summary>
+    public bool StartInBigPicture { get; set; }
 
     /// <summary>Displays whose HDR Hybrid Launcher turned on for a running game: turned back off when it closes, or at the next start.</summary>
     public List<HdrRestore> HdrRestore { get; set; } = [];

@@ -19,6 +19,10 @@ public static class GameJobs
         public required string Kind { get; init; }
         /// <summary>Shown in "… is being installed": "OptiScaler", "Luma"…</summary>
         public required string What { get; init; }
+        /// <summary>The game's title, for the floating progress bar shown on the other pages (3.0.0-rc.7).</summary>
+        public string Title { get; init; } = "";
+        /// <summary>When it started (the bar lists the oldest first).</summary>
+        public DateTime Started { get; } = DateTime.UtcNow;
         public CancellationTokenSource Cts { get; } = new();
         public CancellationToken Token => Cts.Token;
         /// <summary>0..1, or below 0 while not known.</summary>
@@ -40,6 +44,9 @@ public static class GameJobs
 
     public static Job? For(string? gameId) => gameId is not null && Jobs.TryGetValue(gameId, out var j) ? j : null;
 
+    /// <summary>Every job running now, oldest first.</summary>
+    public static IEnumerable<Job> All => Jobs.Values.OrderBy(j => j.Started);
+
     public static bool Busy(string? gameId, string? kind = null) => For(gameId) is { } j && (kind is null || j.Kind == kind);
 
     /// <summary>
@@ -53,7 +60,7 @@ public static class GameJobs
             if (!quiet) App.Window?.ShowInfo(L.F("{0} is being installed or removed in {1}. Try again when it is done.", running.What, gameTitle));
             return null;
         }
-        var job = new Job { GameId = gameId, Kind = kind, What = what };
+        var job = new Job { GameId = gameId, Kind = kind, What = what, Title = gameTitle };
         Jobs[gameId] = job;
         Changed?.Invoke(gameId);
         return job;

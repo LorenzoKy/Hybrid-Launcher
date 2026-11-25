@@ -1,9 +1,6 @@
 using HybridLauncher.Core;
 using HybridLauncher.Core.Accounts;
 using HybridLauncher.Core.Detection;
-using HybridLauncher.Views;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace HybridLauncher.Helpers;
 
@@ -15,69 +12,43 @@ namespace HybridLauncher.Helpers;
 /// </summary>
 public static class VerifyFlow
 {
-    public static async Task RunAsync(Game game, XamlRoot root, ElementTheme theme)
+    public static async Task RunAsync(Game game)
     {
         if (GameSessions.IsActive(game.Id)) { App.Window?.ShowInfo(L.F("Close {0} first: its files are in use.", game.Title)); return; }
         if (Downloads.Updating(game.Id)) { App.Window?.OpenDownloads(); return; }
         var plan = GameVerify.For(game);
-        var panel = new StackPanel { Spacing = 10, MaxWidth = 520 };
-        TextBlock Line(string text, bool muted = false)
-        {
-            var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
-            if (muted) t.Style = (Style)ThemeRes.Current["RowDescription"];
-            return t;
-        }
 
-        if (!plan.Possible)
         {
-            panel.Children.Add(Line(game.Direct
-                ? L.T("Hybrid Launcher downloaded this game itself, so no launcher keeps a list of its files to check them against. Download it again to repair it.")
-                : L.T("This game was not installed by a launcher Hybrid Launcher knows, so nothing can check its files. Reinstall it to repair it.")));
-            await new ContentDialog { XamlRoot = root, RequestedTheme = theme, Title = L.T("Verify game files"), Content = panel, CloseButtonText = L.T("Close") }.ShowOnceAsync();
+            if (!plan.Possible)
+            {
+                var modal = Web.WebDialogs.Open(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["title"] = L.T("Verify game files"),
+                    ["body"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode)(game.Direct
+                        ? L.T("Hybrid Launcher downloaded this game itself, so no launcher keeps a list of its files to check them against. Download it again to repair it.")
+                        : L.T("This game was not installed by a launcher Hybrid Launcher knows, so nothing can check its files. Reinstall it to repair it."))),
+                    ["buttons"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("close", L.T("Close"), "accent")),
+                    ["default"] = "close",
+                });
+                await modal.NextAsync();
+                return;
+            }
+            AppState.Settings.Games.TryGetValue(game.Id, out var wgs);
+            List<ModTag> wmods;
+            try { wmods = await Task.Run(() => InstalledMods.Find(game, wgs)); } catch { wmods = []; }
+            var body = L.F("{0} checks every file of {1} against its own list and downloads again what is missing or damaged. It helps when the game crashes at start, after a failed update, or when a mod left it broken.", plan.Launcher!, game.Title);
+            if (wmods.Count > 0)
+            {
+                var mNames = string.Join(", ", wmods.Select(m => m.Short switch { "Opti" => "OptiScaler", "RS" => "ReShade", "RDX" => "RenoDX", "U+" => "Ultra+", _ => m.Short }).Distinct());
+                body += "\n\n" + L.T("Mods in this game") + ": " + L.F("Installed here: {0}. A verify puts back any game file a mod replaced (a swapped DLSS or FSR dll, a patched exe); files a mod added are usually left alone. Check the mods' tabs afterwards.", mNames);
+            }
+            if (!plan.Direct && plan.Steps is { } wsteps)
+                body += "\n\n" + L.F("{0} has no direct link for this: Hybrid Launcher opens it, then:", plan.Launcher!) + "\n" + L.T(wsteps);
+            if (!await Web.WebDialogs.ConfirmAsync(L.F("Verify the files of {0}", game.Title), body, plan.Direct ? L.T("Verify") : L.F("Open {0}", plan.Launcher!))) return;
+            Log.Info($"Verify {game.Name} through {plan.Launcher} ({(plan.Direct ? "direct" : "steps")})");
+            if (!GameVerify.Start(plan)) App.Window?.ShowInfo(L.F("{0} could not be opened. Is it installed?", plan.Launcher!));
+            else if (plan.Direct) App.Window?.ShowInfo(L.F("{0} is checking the files of {1}.", plan.Launcher!, game.Title));
             return;
         }
-
-        panel.Children.Add(Line(L.F("{0} checks every file of {1} against its own list and downloads again what is missing or damaged. It helps when the game crashes at start, after a failed update, or when a mod left it broken.", plan.Launcher!, game.Title)));
-        // The mods a verify may undo: those that replace a file of the game's own.
-        AppState.Settings.Games.TryGetValue(game.Id, out var gs);
-        List<ModTag> mods;
-        try { mods = await Task.Run(() => InstalledMods.Find(game, gs)); }
-        catch { mods = []; }
-        if (mods.Count > 0)
-        {
-            var bar = new InfoBar
-            {
-                IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning,
-                Title = L.T("Mods in this game"),
-                Message = L.F("Installed here: {0}. A verify puts back any game file a mod replaced (a swapped DLSS or FSR dll, a patched exe); files a mod added are usually left alone. Check the mods' tabs afterwards.",
-                    string.Join(", ", mods.Select(m => m.Short switch { "Opti" => "OptiScaler", "RS" => "ReShade", "RDX" => "RenoDX", "U+" => "Ultra+", _ => m.Short }).Distinct())),
-            };
-            panel.Children.Add(bar);
-        }
-        if (!plan.Direct && plan.Steps is { } steps)
-        {
-            panel.Children.Add(Line(L.F("{0} has no direct link for this: Hybrid Launcher opens it, then:", plan.Launcher!), muted: true));
-            panel.Children.Add(new Border
-            {
-                Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(8),
-                Background = (Microsoft.UI.Xaml.Media.Brush)ThemeRes.Current["CardBackgroundFillColorDefaultBrush"],
-                Child = Line(L.T(steps)),
-            });
-        }
-        var dialog = new ContentDialog
-        {
-            XamlRoot = root, RequestedTheme = theme,
-            Title = L.F("Verify the files of {0}", game.Title),
-            Content = panel,
-            PrimaryButtonText = plan.Direct ? L.T("Verify") : L.F("Open {0}", plan.Launcher!),
-            CloseButtonText = L.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-        };
-        if (await dialog.ShowOnceAsync() != ContentDialogResult.Primary) return;
-        Log.Info($"Verify {game.Name} through {plan.Launcher} ({(plan.Direct ? "direct" : "steps")})");
-        if (!GameVerify.Start(plan))
-            App.Window?.ShowInfo(L.F("{0} could not be opened. Is it installed?", plan.Launcher!));
-        else if (plan.Direct)
-            App.Window?.ShowInfo(L.F("{0} is checking the files of {1}.", plan.Launcher!, game.Title));
     }
 }

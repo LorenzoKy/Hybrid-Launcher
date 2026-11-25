@@ -104,6 +104,19 @@ public static class StartupGuard
             "\n\n" + L.F("Log: {0}", Log.CurrentFile));
     }
 
+    /// <summary>
+    /// WebView2 (Microsoft Edge WebView2 Runtime) could not start: every page is drawn by it, so the user is told what to install
+    /// (it comes with Windows 11 and recent Windows 10; Microsoft's page has the installer). The app keeps running in the tray.
+    /// </summary>
+    public static void NoWebView(Exception ex)
+    {
+        Log.Flush();
+        Problem(L.T("Hybrid Launcher needs Microsoft Edge WebView2 to draw its window."),
+            L.F("Reason: {0}", ex.Message) + "\n\n" +
+            L.T("Install the Microsoft Edge WebView2 Runtime (free, from Microsoft: go.microsoft.com/fwlink/p/?LinkId=2124703), then start Hybrid Launcher again.") +
+            "\n\n" + L.F("Log: {0}", Log.CurrentFile));
+    }
+
     static void Problem(string what, string detail)
     {
         try { MessageBoxW(0, what + "\n\n" + detail, "Hybrid Launcher", MbOk | MbIconError | MbSetForeground | MbTopMost); }

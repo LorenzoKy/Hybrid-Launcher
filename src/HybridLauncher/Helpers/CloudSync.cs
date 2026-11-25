@@ -1,8 +1,6 @@
 using HybridLauncher.Core;
 using HybridLauncher.Core.Cloud;
 using HybridLauncher.Core.Media;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace HybridLauncher.Helpers;
 
@@ -274,28 +272,26 @@ public static class CloudSync
     /// <summary>Both sides changed: the user picks which saves stay; the other copy is kept (history or Hybrid Launcher's backups).</summary>
     static async Task<CloudSaves.Choice> AskAsync(Game game, CloudStatus status)
     {
-        if (App.Window?.Content?.XamlRoot is not { } root) return CloudSaves.Choice.Skip;
+        if (!await Web.WebDialogs.ReadyAsync()) return CloudSaves.Choice.Skip;
         var here = status.SaveDir is { } d && Directory.Exists(d) ? Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Select(f => File.GetLastWriteTime(f)).DefaultIfEmpty().Max() : default;
-        var text = new StackPanel { Spacing = 10 };
-        text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = L.F("The saves of {0} changed on this PC and in the cloud since the last sync. Which ones should Hybrid Launcher keep? The other copy is not lost: it stays in the cloud's history or in Hybrid Launcher's backups.", game.Title) });
-        text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.8, Text = L.F("This PC: last changed {0}", here == default ? "—" : here.ToString("g")) });
-        if (status.Cloud is { } c)
-            text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.8, Text = L.F("Cloud: sent from {0} on {1}", c.Machine, c.UpdatedUtc.ToLocalTime().ToString("g")) });
-        var dialog = new ContentDialog
+        var body = new System.Text.Json.Nodes.JsonArray(
+            (System.Text.Json.Nodes.JsonNode)L.F("The saves of {0} changed on this PC and in the cloud since the last sync. Which ones should Hybrid Launcher keep? The other copy is not lost: it stays in the cloud's history or in Hybrid Launcher's backups.", game.Title),
+            (System.Text.Json.Nodes.JsonNode)L.F("This PC: last changed {0}", here == default ? "—" : here.ToString("g")));
+        if (status.Cloud is { } c) body.Add((System.Text.Json.Nodes.JsonNode)L.F("Cloud: sent from {0} on {1}", c.Machine, c.UpdatedUtc.ToLocalTime().ToString("g")));
+        var modal = Web.WebDialogs.Open(new System.Text.Json.Nodes.JsonObject
         {
-            XamlRoot = root,
-            RequestedTheme = (App.Window.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default,
-            Title = L.T("Which saves should stay?"),
-            Content = text,
-            PrimaryButtonText = L.T("Use the cloud's"),
-            SecondaryButtonText = L.T("Keep this PC's"),
-            CloseButtonText = L.T("Decide later"),
-            DefaultButton = ContentDialogButton.Secondary,
-        };
-        return await dialog.ShowOnceAsync() switch
+            ["title"] = L.T("Which saves should stay?"),
+            ["body"] = body,
+            ["buttons"] = new System.Text.Json.Nodes.JsonArray(
+                (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("later", L.T("Decide later")),
+                (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("cloud", L.T("Use the cloud's")),
+                (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("here", L.T("Keep this PC's"), "accent")),
+            ["default"] = "here",
+        });
+        return Web.WebBridge.Str(await modal.NextAsync(), "button") switch
         {
-            ContentDialogResult.Primary => CloudSaves.Choice.UseCloud,
-            ContentDialogResult.Secondary => CloudSaves.Choice.KeepHere,
+            "cloud" => CloudSaves.Choice.UseCloud,
+            "here" => CloudSaves.Choice.KeepHere,
             _ => CloudSaves.Choice.Skip,
         };
     }

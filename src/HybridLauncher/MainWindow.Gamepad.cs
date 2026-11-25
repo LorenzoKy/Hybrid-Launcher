@@ -1,14 +1,7 @@
-using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using HybridLauncher.Core;
-using HybridLauncher.Views;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
+using HybridLauncher.Web;
 using Windows.Gaming.Input;
-using VirtualKey = Windows.System.VirtualKey;
 
 namespace HybridLauncher;
 
@@ -21,10 +14,13 @@ public enum PadKey { Up, Down, Left, Right, A, B, X, Y, LB, RB, LT, RT, Menu, Vi
 /// (<see cref="PadActions"/>; by default A presses, B goes back, X opens the right-click menu, Y plays, LB / RB change tab, LT / RT
 /// scroll a page, Menu jumps to the game list, View to Search). Read only while Hybrid Launcher is the window in front, so a
 /// game running on top never steers it; it is read once per display refresh, only while a controller is connected.
+///
+/// 3.0: the pages are web pages, so the controller is read here and what it means is sent to the page ("pad" events, pad.ts):
+/// the page moves its focus by direction, presses, closes, scrolls with the same glide as the wheel and shows the focus ring.
 /// </summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The controller is read once per display refresh (Helpers.FrameSync), while this is set.</summary>
+    /// <summary>The controller is read once per display refresh (Helpers.FrameClock), while this is set.</summary>
     IDisposable? _padClock;
     readonly HashSet<PadKey> _padHeld = [];
     readonly HashSet<PadKey> _padNow = [];
@@ -47,84 +43,249 @@ public sealed partial class MainWindow
 
     /// <summary>The controller is being read (the self-test checks it stops when Controller navigation is off).</summary>
     bool PadReading => _padClock is not null;
+    DispatcherQueueTimer? _padScanTimer;
+    long _lastFocusReclaimTick;
 
     void StartGamepad()
     {
         // The controller is read at each refresh of the display (vsync), so right-stick scrolling moves once per frame shown, but
         // only while one is connected and the window is in front: behind another app (a game) it is never read anyway, so the
         // clock stops instead of waking the process for nothing.
-        bool front = true;
+        bool front = IsForeground();
+        bool? lastConnected = null;
         void Apply()
         {
-            PadConnected = Gamepad.Gamepads.Count > 0;
+            Helpers.DualSensePad.Refresh();
+            bool connected = Helpers.XInputPad.AnyConnected() || Helpers.DualSensePad.AnyConnected() || Gamepad.Gamepads.Count > 0;
+            PadConnected = connected;
+            if (lastConnected != connected)
+            {
+                lastConnected = connected;
+                Log.Info(connected ? "Controller: connected" : "Controller: disconnected");
+                ShellFeed.Changed();
+                SettingsFeed.Changed();
+            }
+
+            // Recover foreground cleanly when Big Picture is open and visible, and Windows left focus stranded
+            // on a closed/cloaked Game Bar or handheld overlay (with no game session running).
+            if (ShellFeed.IsBigPicture && !_hidden && Win32Host.Visible && !Win32Host.Minimized
+                && !IsForeground() && Helpers.FocusGuard.IsForegroundStranded())
+            {
+                long nowTick = Environment.TickCount64;
+                if (nowTick - _lastFocusReclaimTick >= 1500)
+                {
+                    _lastFocusReclaimTick = nowTick;
+                    Helpers.FocusGuard.Allow(1500);
+                    ToFront(Win32Host.Hwnd);
+                    Win32Host.Focus();
+                    Log.Info("Big Picture: reclaimed foreground after overlay closed");
+                }
+            }
+
+            // Xbox Full Screen Experience: the window is shown full screen but Windows leaves the foreground on its shell.
+            _padShellFront = ShellHoldsFront();
+            bool active = front || IsForeground() || _padShellFront;
             // Turned off in Settings: never read, so a tool that maps the controller to the mouse is the only one acting on it.
-            if (PadConnected && front && !_hidden && AppState.Settings.GamepadInput)
-                _padClock ??= Helpers.FrameSync.Subscribe(DispatcherQueue, ms => { _padMs = Math.Clamp(ms, 1, 50); PollPad(); });
+            if (PadConnected && active && !_hidden && AppState.Settings.GamepadInput)
+                _padClock ??= Helpers.FrameClock.Subscribe(DispatcherQueue, ms => { _padMs = Math.Clamp(ms, 1, 50); PollPad(); });
             else { StopPad(); _padHeld.Clear(); _padDir = null; }
         }
         void Changed() => DispatcherQueue.TryEnqueue(Apply);
         _padApply = Apply;
         Gamepad.GamepadAdded += (_, _) => Changed();
         Gamepad.GamepadRemoved += (_, _) => Changed();
-        Activated += (_, e) =>
+        Win32Host.ActiveChanged += isFront =>
         {
-            front = e.WindowActivationState != WindowActivationState.Deactivated;
+            front = isFront || IsForeground();
+            if (isFront) Win32Host.Focus();
             Apply();
         };
+        Win32Host.StateChanged += Apply;
+
+        // Lightweight 350ms watcher catches XInput controllers plugged/woken after launch and recovers focus transitions quickly.
+        _padScanTimer = DispatcherQueue.CreateTimer();
+        _padScanTimer.Interval = TimeSpan.FromMilliseconds(350);
+        _padScanTimer.IsRepeating = true;
+        _padScanTimer.Tick += (_, _) =>
+        {
+            if (!_closed) Apply();
+        };
+        _padScanTimer.Start();
         Changed();
-        Closed += (_, _) => StopPad();
     }
 
     void StopPad()
     {
         _padClock?.Dispose();
         _padClock = null;
+        _padDriving = false;
+        _padSentRate = 0;
+        _padDrivingX = false;
+        _padSentRateX = 0;
     }
+
+    static double NormXInputStick(short value) => Math.Clamp(value / 32767.0, -1.0, 1.0);
 
     void PollPad()
     {
-        var pads = Gamepad.Gamepads;
-        if (pads.Count == 0 || _closed || _hidden || !AppState.Settings.GamepadInput || !IsForeground()) { _padHeld.Clear(); _padDir = null; return; }
-        GamepadReading r;
-        try { r = pads[0].GetCurrentReading(); }
-        catch { return; }
-        var b = r.Buttons;
+        bool fg = IsForeground();
+        if (_closed || _hidden || !AppState.Settings.GamepadInput || (!fg && !_padShellFront)) { _padHeld.Clear(); _padDir = null; return; }
+
+        bool dUp, dDown, dLeft, dRight;
+        double lx, ly, rx, ry, lt, rt;
+        bool btnA, btnB, btnX, btnY, btnLB, btnRB, btnMenu, btnView, btnL3, btnR3;
+
+        // Read direct Sony DualSense/DualShock 4 HID first if connected & active (works over USB and Bluetooth without DS4Windows),
+        // alongside XInput (preferring whichever has active input so both Xbox and PlayStation pads can coexist seamlessly).
+        bool hasDs = Helpers.DualSensePad.TryRead(out var ds);
+        bool hasXs = Helpers.XInputPad.TryReadMerged(out var xs);
+
+        if (hasDs && (!hasXs || ds.HasActivity))
+        {
+            dUp = ds.DPadUp;
+            dDown = ds.DPadDown;
+            dLeft = ds.DPadLeft;
+            dRight = ds.DPadRight;
+            lx = ds.LX;
+            ly = ds.LY;
+            rx = ds.RX;
+            ry = ds.RY;
+            lt = ds.LT;
+            rt = ds.RT;
+            btnA = ds.Cross;
+            btnB = ds.Circle;
+            btnX = ds.Square;
+            btnY = ds.Triangle;
+            btnLB = ds.L1;
+            btnRB = ds.R1;
+            btnMenu = ds.Options || ds.PsButton;
+            btnView = ds.Create;
+            btnL3 = ds.L3;
+            btnR3 = ds.R3;
+        }
+        else if (hasXs)
+        {
+            ushort xb = xs.Buttons;
+            dUp = (xb & Helpers.XInputPad.DPadUp) != 0;
+            dDown = (xb & Helpers.XInputPad.DPadDown) != 0;
+            dLeft = (xb & Helpers.XInputPad.DPadLeft) != 0;
+            dRight = (xb & Helpers.XInputPad.DPadRight) != 0;
+            lx = NormXInputStick(xs.LX);
+            ly = NormXInputStick(xs.LY);
+            rx = NormXInputStick(xs.RX);
+            ry = NormXInputStick(xs.RY);
+            lt = xs.LeftTrigger / 255.0;
+            rt = xs.RightTrigger / 255.0;
+            btnA = (xb & Helpers.XInputPad.A) != 0;
+            btnB = (xb & Helpers.XInputPad.B) != 0;
+            btnX = (xb & Helpers.XInputPad.X) != 0;
+            btnY = (xb & Helpers.XInputPad.Y) != 0;
+            btnLB = (xb & Helpers.XInputPad.LeftShoulder) != 0;
+            btnRB = (xb & Helpers.XInputPad.RightShoulder) != 0;
+            btnMenu = (xb & Helpers.XInputPad.Start) != 0;
+            btnView = (xb & Helpers.XInputPad.Back) != 0;
+            btnL3 = (xb & Helpers.XInputPad.LeftThumb) != 0;
+            btnR3 = (xb & Helpers.XInputPad.RightThumb) != 0;
+        }
+        else
+        {
+            var pads = Gamepad.Gamepads;
+            if (pads.Count == 0) { _padHeld.Clear(); _padDir = null; return; }
+            GamepadReading r;
+            try { r = pads[0].GetCurrentReading(); }
+            catch { return; }
+            var b = r.Buttons;
+            dUp = (b & GamepadButtons.DPadUp) != 0;
+            dDown = (b & GamepadButtons.DPadDown) != 0;
+            dLeft = (b & GamepadButtons.DPadLeft) != 0;
+            dRight = (b & GamepadButtons.DPadRight) != 0;
+            lx = r.LeftThumbstickX;
+            ly = r.LeftThumbstickY;
+            rx = r.RightThumbstickX;
+            ry = r.RightThumbstickY;
+            lt = r.LeftTrigger;
+            rt = r.RightTrigger;
+            btnA = (b & GamepadButtons.A) != 0;
+            btnB = (b & GamepadButtons.B) != 0;
+            btnX = (b & GamepadButtons.X) != 0;
+            btnY = (b & GamepadButtons.Y) != 0;
+            btnLB = (b & GamepadButtons.LeftShoulder) != 0;
+            btnRB = (b & GamepadButtons.RightShoulder) != 0;
+            btnMenu = (b & GamepadButtons.Menu) != 0;
+            btnView = (b & GamepadButtons.View) != 0;
+            btnL3 = (b & GamepadButtons.LeftThumbstick) != 0;
+            btnR3 = (b & GamepadButtons.RightThumbstick) != 0;
+        }
 
         // One set for every reading (read once per display refresh: a new one each time was garbage at 180 a second).
         var now = _padNow;
         now.Clear();
         void On(bool down, PadKey k) { if (down) now.Add(k); }
-        On((b & GamepadButtons.DPadUp) != 0 || r.LeftThumbstickY > 0.55, PadKey.Up);
-        On((b & GamepadButtons.DPadDown) != 0 || r.LeftThumbstickY < -0.55, PadKey.Down);
-        On((b & GamepadButtons.DPadLeft) != 0 || r.LeftThumbstickX < -0.55, PadKey.Left);
-        On((b & GamepadButtons.DPadRight) != 0 || r.LeftThumbstickX > 0.55, PadKey.Right);
-        On((b & GamepadButtons.A) != 0, PadKey.A);
-        On((b & GamepadButtons.B) != 0, PadKey.B);
-        On((b & GamepadButtons.X) != 0, PadKey.X);
-        On((b & GamepadButtons.Y) != 0, PadKey.Y);
-        On((b & GamepadButtons.LeftShoulder) != 0, PadKey.LB);
-        On((b & GamepadButtons.RightShoulder) != 0, PadKey.RB);
-        On(r.LeftTrigger > 0.6, PadKey.LT);
-        On(r.RightTrigger > 0.6, PadKey.RT);
-        On((b & GamepadButtons.Menu) != 0, PadKey.Menu);
-        On((b & GamepadButtons.View) != 0, PadKey.View);
-        On((b & GamepadButtons.LeftThumbstick) != 0, PadKey.L3);
-        On((b & GamepadButtons.RightThumbstick) != 0, PadKey.R3);
+        // D-Pad has crisp 4-way priority; Left Stick uses radial deadzone + dominant axis so diagonals never double-trigger.
+        double lMag = Math.Sqrt(lx * lx + ly * ly);
+        if (dUp || dDown || dLeft || dRight)
+        {
+            On(dUp, PadKey.Up);
+            On(dDown, PadKey.Down);
+            On(dLeft, PadKey.Left);
+            On(dRight, PadKey.Right);
+        }
+        else if (lMag > 0.44)
+        {
+            if (Math.Abs(lx) > Math.Abs(ly)) On(true, lx > 0 ? PadKey.Right : PadKey.Left);
+            else On(true, ly > 0 ? PadKey.Up : PadKey.Down);
+        }
+        On(btnA, PadKey.A);
+        On(btnB, PadKey.B);
+        On(btnX, PadKey.X);
+        On(btnY, PadKey.Y);
+        On(btnLB, PadKey.LB);
+        On(btnRB, PadKey.RB);
+        On(lt > 0.55, PadKey.LT);
+        On(rt > 0.55, PadKey.RT);
+        On(btnMenu, PadKey.Menu);
+        On(btnView, PadKey.View);
+        On(btnL3, PadKey.L3);
+        On(btnR3, PadKey.R3);
+
+        var t = DateTime.UtcNow;
+        if (_padTester && (t - _padTesterLast).TotalMilliseconds >= 33)
+        {
+            _padTesterLast = t;
+            var pressed = new JsonArray();
+            foreach (var pk in now) pressed.Add((JsonNode)pk.ToString());
+            WebHost.Post("bp.padState", new JsonObject
+            {
+                ["pressed"] = pressed,
+                ["lx"] = Math.Round(lx, 3),
+                ["ly"] = Math.Round(ly, 3),
+                ["rx"] = Math.Round(rx, 3),
+                ["ry"] = Math.Round(ry, 3),
+                ["lt"] = Math.Round(lt, 3),
+                ["rt"] = Math.Round(rt, 3),
+            });
+        }
 
         // Buttons act once per press. On a copy: a press can run a poll again inside Pad (2.3-rc.6, seen as "Collection was
         // modified" when A was pressed on the pop-up settings), which refills the shared list mid-loop.
         foreach (var k in now.ToArray())
             if (k > PadKey.Right && !_padHeld.Contains(k)) Pad(k);
 
-        // A direction acts on press, then repeats after a short pause, faster when the stick is pushed all the way (as on consoles).
+        // A direction acts on press, then repeats after a short pause; in Big Picture pace repeats so UI transitions stay smooth without IPC backlog.
         PadKey? dir = now.Contains(PadKey.Up) ? PadKey.Up : now.Contains(PadKey.Down) ? PadKey.Down : now.Contains(PadKey.Left) ? PadKey.Left : now.Contains(PadKey.Right) ? PadKey.Right : null;
-        var t = DateTime.UtcNow;
+        bool inBp = ShellFeed.IsBigPicture;
         if (dir is null) _padDir = null;
-        else if (dir != _padDir) { _padDir = dir; _padRepeat = t.AddMilliseconds(380); Pad(dir.Value); }
+        else if (dir != _padDir) { _padDir = dir; _padRepeat = t.AddMilliseconds(inBp ? 290 : 320); Pad(dir.Value); }
         else if (t >= _padRepeat)
         {
-            _padRepeat = t.AddMilliseconds(Math.Max(Math.Abs(r.LeftThumbstickX), Math.Abs(r.LeftThumbstickY)) > 0.95 ? 70 : 110);
+            bool fast = lMag > 0.90 || dUp || dDown || dLeft || dRight;
+            _padRepeat = t.AddMilliseconds(inBp ? (fast ? 115 : 150) : (fast ? 95 : 130));
             Pad(dir.Value);
+        }
+        if (now.Count > 0 || Math.Abs(rx) > StickDead || Math.Abs(ry) > StickDead)
+        {
+            Helpers.FocusGuard.NoteControllerInput();
+            if (!fg) ReclaimFromShell();
         }
         _padHeld.Clear();
         _padHeld.UnionWith(now);
@@ -145,8 +306,8 @@ public sealed partial class MainWindow
             double heldMs = (t - _padScrollSince).TotalMilliseconds - HoldScrollAfterMs;
             double depth = held switch
             {
-                PadKey.LT => Math.Clamp((r.LeftTrigger - 0.6) / 0.4, 0, 1),
-                PadKey.RT => Math.Clamp((r.RightTrigger - 0.6) / 0.4, 0, 1),
+                PadKey.LT => Math.Clamp((lt - 0.6) / 0.4, 0, 1),
+                PadKey.RT => Math.Clamp((rt - 0.6) / 0.4, 0, 1),
                 _ => 1,
             };
             // From 1400 px/s up to 3600 px/s after a second and a half (eased in, no step); a trigger only just past its
@@ -156,46 +317,85 @@ public sealed partial class MainWindow
             trigRate = scrollSign * speed;
         }
 
-        // A hand on the controller: the frame clock stays at the display's rate, as for the mouse (Helpers.FrameWarmth).
-        bool stick = Math.Abs(r.RightThumbstickY) > StickDead || Math.Abs(r.RightThumbstickX) > StickDead;
-        if (now.Count > 0 || stick) Helpers.FrameWarmth.Poke();
+        bool stick = Math.Abs(ry) > StickDead || Math.Abs(rx) > StickDead;
         // The right stick scrolls what is under the focus, a little each frame, through the same glide as the mouse wheel. The
         // speed grows smoothly from the dead zone (no jump when the stick leaves it) up to 2400 px/s at full tilt.
         // 2.3-rc.4: what is held is a speed (px/s) for the page's glide, not a few pixels pushed each poll: the page moves at a
         // steady pace on the compositor and eases out when let go (Glide.Drive).
-        double rate = trigRate + (stick ? -StickSpeed(r.RightThumbstickY) : 0);
+        double rate = trigRate + (stick ? -StickSpeed(ry) : 0);
         if (rate != 0 || _padDriving) DriveVertical(rate);
-        if (stick && Math.Abs(r.RightThumbstickX) > StickDead) Scroll(0, StickSpeed(r.RightThumbstickX) * _padMs / 1000);
+        double rateX = ShellFeed.IsBigPicture && stick ? StickSpeed(rx) : 0;
+        if (rateX != 0 || _padDrivingX) DriveHorizontal(rateX);
+    }
+
+    /// <summary>
+    /// 3.0.0-rc.7: the window is shown full screen (Big Picture, maximized, or covering its monitor) while the foreground is
+    /// held by the Xbox Full Screen Experience shell, the desktop or nothing (FocusGuard.ShellHoldsForeground). The controller
+    /// is read then too: as the FSE home app (AnyFSE) Hybrid Launcher got touch but no controller. Refreshed by the 350 ms
+    /// watcher, never per frame (it looks up the foreground's process).
+    /// </summary>
+    bool _padShellFront;
+    string _padShellName = "";
+    bool _padShellLogged;
+    long _padShellReclaimTick;
+
+    bool ShellHoldsFront()
+    {
+        if (_closed || _hidden || !Win32Host.Visible || Win32Host.Minimized) return false;
+        if (!ShellFeed.IsBigPicture && !Win32Host.Maximized && !Helpers.FocusGuard.FullScreen(Win32Host.Hwnd)) return false;
+        if (!Helpers.FocusGuard.ShellHoldsForeground(out var name)) return false;
+        _padShellName = name;
+        return true;
+    }
+
+    /// <summary>Controller input while the shell holds the foreground: the window asks for it (at most every 1.5 s), so the
+    /// keyboard and the page's focus follow too. Reading goes on either way.</summary>
+    void ReclaimFromShell()
+    {
+        if (!_padShellLogged)
+        {
+            _padShellLogged = true;
+            Log.Info($"Controller: read while {_padShellName} holds the foreground (Xbox Full Screen Experience or shell)");
+        }
+        long nowTick = Environment.TickCount64;
+        if (nowTick - _padShellReclaimTick < 1500) return;
+        _padShellReclaimTick = nowTick;
+        Helpers.FocusGuard.Allow(1500);
+        ToFront(Win32Host.Hwnd);
+        Win32Host.Focus();
     }
 
     bool _padDriving;
-    WeakReference<DependencyObject>? _padDriven;
+    double _padSentRate;
+    bool _padDrivingX;
+    double _padSentRateX;
+    static volatile bool _padTester;
+    DateTime _padTesterLast;
 
-    /// <summary>Held vertical scroll at <paramref name="rate"/> px/s (0 lets go, easing out).</summary>
+    internal static void SetPadTester(bool on) => _padTester = on;
+
+    /// <summary>Held vertical scroll at <paramref name="rate"/> px/s (0 lets go, easing out): the page glides at that speed.</summary>
     void DriveVertical(double rate)
     {
-        DependencyObject? target = null;
-        if (rate == 0) { _padDriven?.TryGetTarget(out target); _padDriving = false; _padDriven = null; }
-        else
-        {
-            if (RootGrid.XamlRoot is not { } root) return;
-            target = PadTarget(root, vertical: true);
-            // The scroller changed under a held scroll (focus moved): the old one is let go.
-            if (_padDriven is not null && _padDriven.TryGetTarget(out var old) && !ReferenceEquals(old, target)) DriveOn(old, 0);
-            _padDriving = target is not null;
-            _padDriven = target is null ? null : new WeakReference<DependencyObject>(target);
-        }
-        if (target is not null) DriveOn(target, rate);
+        if (rate == 0) _padDriving = false;
+        else _padDriving = true;
+        // Sent only when the speed changes enough to matter: a held stick sends a few messages, not one per frame.
+        if (rate == 0 ? _padSentRate == 0 : Math.Abs(rate - _padSentRate) < Math.Max(40, Math.Abs(_padSentRate) * 0.06)) return;
+        _padSentRate = rate;
+        PadPost(new JsonObject { ["drive"] = rate });
     }
 
-    static void DriveOn(DependencyObject target, double rate)
+    /// <summary>Held horizontal carousel/row scroll at <paramref name="rate"/> px/s in Big Picture.</summary>
+    void DriveHorizontal(double rate)
     {
-        switch (target)
-        {
-            case ScrollViewer sv: Helpers.SmoothWheel.Drive(sv, rate); break;
-            case ScrollView view: Helpers.CompositorWheel.Drive(view, rate); break;
-        }
+        if (rate == 0) _padDrivingX = false;
+        else _padDrivingX = true;
+        if (rate == 0 ? _padSentRateX == 0 : Math.Abs(rate - _padSentRateX) < Math.Max(40, Math.Abs(_padSentRateX) * 0.06)) return;
+        _padSentRateX = rate;
+        PadPost(new JsonObject { ["driveX"] = rate });
     }
+
+    static void PadPost(JsonObject what) => WebHost.Post("pad", what);
 
     const double StickDead = 0.18;
 
@@ -210,16 +410,22 @@ public sealed partial class MainWindow
     /// <summary>One controller press (also the self-test's way in): a direction moves, a button does its action.</summary>
     public void Pad(PadKey key)
     {
-        NotePadPress();
         Helpers.UiPerf.Controller(key.ToString());
         try
         {
+            // In Big Picture Mode, dispatch raw logical console buttons directly to the dedicated Big Picture input engine
+            // so Play (Y), Options (X), Search (View), Quick Access (Menu), and LB/RB tab switching work everywhere reliably.
+            if (ShellFeed.IsBigPicture)
+            {
+                WebHost.Post("bp.pad", new JsonObject { ["key"] = key.ToString() });
+                return;
+            }
             switch (key)
             {
-                case PadKey.Up: Move(FocusNavigationDirection.Up, VirtualKey.Up); break;
-                case PadKey.Down: Move(FocusNavigationDirection.Down, VirtualKey.Down); break;
-                case PadKey.Left: Move(FocusNavigationDirection.Left, VirtualKey.Left); break;
-                case PadKey.Right: Move(FocusNavigationDirection.Right, VirtualKey.Right); break;
+                case PadKey.Up: PadPost(new JsonObject { ["move"] = "up" }); break;
+                case PadKey.Down: PadPost(new JsonObject { ["move"] = "down" }); break;
+                case PadKey.Left: PadPost(new JsonObject { ["move"] = "left" }); break;
+                case PadKey.Right: PadPost(new JsonObject { ["move"] = "right" }); break;
                 default: Do(PadActions.ActionOf(key)); break;
             }
         }
@@ -231,22 +437,24 @@ public sealed partial class MainWindow
     {
         switch (action)
         {
-            case PadAction.Press: Press(); break;
-            case PadAction.Back: Back(); break;
-            case PadAction.Menu: ContextMenu(); break;
-            case PadAction.Play: (Shown as GamePage)?.PlayFromPad(); break;
+            // A presses what has the focus; B closes an open menu or window first, else goes back a page (the page decides).
+            case PadAction.Press: PadPost(new JsonObject { ["press"] = true }); break;
+            case PadAction.Back: PadPost(new JsonObject { ["back"] = true }); break;
+            // X: the right-click menu of what has the focus (a library cover's, a list item's), when it has one.
+            case PadAction.Menu: PadPost(new JsonObject { ["menu"] = true }); break;
+            case PadAction.Play:
+                if (WebGameId is { } id) Web.LibraryFeed.Launch(id);
+                break;
             case PadAction.PrevTab or PadAction.NextTab:
                 int by = action == PadAction.PrevTab ? -1 : 1;
-                if (Shown is GamePage g) g.StepTab(by);
-                else if (Shown is SettingsPage s) s.StepTab(by);
+                // A game page and Settings step through their tabs; the other pages through the sections.
+                if (_current.Name is "game" or "settings") PadPost(new JsonObject { ["tab"] = by });
                 else StepSection(by);
                 break;
-            case PadAction.PageUp: Scroll(-0.85, 0, pages: true); break;
-            case PadAction.PageDown: Scroll(0.85, 0, pages: true); break;
-            case PadAction.GameList:
-                if ((Nav.SelectedItem as Control ?? Nav.MenuItems.OfType<Control>().FirstOrDefault()) is { } item) item.Focus(FocusState.Keyboard);
-                break;
-            case PadAction.Search: SearchBox.Focus(FocusState.Keyboard); break;
+            case PadAction.PageUp: PadPost(new JsonObject { ["page"] = -0.85 }); break;
+            case PadAction.PageDown: PadPost(new JsonObject { ["page"] = 0.85 }); break;
+            case PadAction.GameList: PadPost(new JsonObject { ["focus"] = "list" }); break;
+            case PadAction.Search: PadPost(new JsonObject { ["focus"] = "search" }); break;
             case PadAction.PrevSection: StepSection(-1); break;
             case PadAction.NextSection: StepSection(1); break;
         }
@@ -255,217 +463,41 @@ public sealed partial class MainWindow
     /// <summary>My PC, Library, Downloads, Settings: the one before or after the open page (a game page counts as the Library).</summary>
     public void StepSection(int by)
     {
-        var items = new List<object>();
-        foreach (var tag in new[] { HardwareTag, LibraryTag, DownloadsTag })
-            if (Nav.MenuItems.Concat(Nav.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(i => i.Tag as string == tag && i.Visibility == Visibility.Visible) is { } it)
-                items.Add(it);
-        if (Nav.SettingsItem is NavigationViewItem settings) items.Add(settings);
-        if (items.Count == 0) return;
-        int at = Shown switch
+        string[] order = ["hardware", "library", "downloads", "settings"];
+        int at = Array.IndexOf(order, _current.Name);
+        if (at < 0) at = 1;
+        var next = order[((at + by) % order.Length + order.Length) % order.Length];
+        switch (next)
         {
-            HardwarePage => items.FindIndex(i => (i as NavigationViewItem)?.Tag as string == HardwareTag),
-            DownloadsPage => items.FindIndex(i => (i as NavigationViewItem)?.Tag as string == DownloadsTag),
-            SettingsPage => items.IndexOf(Nav.SettingsItem),
-            _ => items.FindIndex(i => (i as NavigationViewItem)?.Tag as string == LibraryTag),
-        };
-        var next = items[((Math.Max(0, at) + by) % items.Count + items.Count) % items.Count];
-        Nav.SelectedItem = next;
-        (next as Control)?.Focus(FocusState.Keyboard);
-    }
-
-    int OpenPopups() => RootGrid.XamlRoot is { } root ? VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Count(p => p.Child is not null && p.IsOpen && p.Child is not ToolTip) : 0;
-
-    static object? Focused(XamlRoot root) => FocusManager.GetFocusedElement(root);
-
-    /// <summary>
-    /// Moves the focus the way the stick points. In an open menu, list or drop-down the arrow key itself goes to it (they move
-    /// their own selection); a slider takes left / right as its value. Nothing focused yet: the page's first control.
-    /// </summary>
-    void Move(FocusNavigationDirection direction, VirtualKey arrow)
-    {
-        if (RootGrid.XamlRoot is not { } root) return;
-        var focused = Focused(root);
-        if (OpenPopups() > 0 || focused is Slider && arrow is VirtualKey.Left or VirtualKey.Right || focused is TextBox && arrow is VirtualKey.Left or VirtualKey.Right)
-        {
-            SendKey(arrow);
-            return;
+            case "hardware": OpenHardware(); break;
+            case "library": OpenLibrary(); break;
+            case "downloads": OpenDownloads(); break;
+            default: OpenSettings(AppState.Settings.SettingsTab); break;
         }
-        if (focused is null or MainWindow || focused is FrameworkElement { Visibility: Visibility.Collapsed } || ReferenceEquals(focused, RootGrid) || IsPageHolder(focused))
-        {
-            FocusFirst();
-            return;
-        }
-        // Downloads' covers move as a grid (2.3-rc.6).
-        if (focused is CoverCell cover && Shown is DownloadsPage downloads && downloads.PadMove(cover, direction)) return;
-        var options = new FindNextElementOptions { SearchRoot = RootGrid };
-        if (!FocusManager.TryMoveFocus(direction, options)) SendKey(arrow);
-        // 2.3-rc.6: the frame that holds the pages takes the focus (it keeps it off the search box) and was the nearest control
-        // right of the pane: the stick stopped on it and never got into Downloads. It hands the focus on to the page's first control.
-        else if (IsPageHolder(Focused(root))) FocusFirst();
+        PadPost(new JsonObject { ["focus"] = "page" });
     }
 
-    /// <summary>The frame that holds the pages, or the page itself: focusable, but nothing to press, and arrows from it go nowhere.</summary>
-    bool IsPageHolder(object? focused) => ReferenceEquals(focused, ContentFrame) || focused is Page && ReferenceEquals(focused, Shown);
-
-    /// <summary>The first control of what is on screen: the open page's, else the game list.</summary>
-    public void FocusFirst()
-    {
-        if ((Shown is DependencyObject page ? FocusManager.FindFirstFocusableElement(page) : null) is Control c) c.Focus(FocusState.Keyboard);
-        else (Nav.SelectedItem as Control)?.Focus(FocusState.Keyboard);
-    }
-
-    /// <summary>A presses what has the focus: Space for what toggles, Enter for the rest (buttons, list items, menus, drop-downs).</summary>
-    void Press()
-    {
-        if (RootGrid.XamlRoot is not { } root) return;
-        var focused = Focused(root);
-        if (focused is null) { FocusFirst(); return; }
-        // 2.3-rc.4: the three sections of the pane open by selecting them, not by an Enter sent to whatever window is in front
-        // (when that key went elsewhere the controller's A did nothing on Downloads).
-        if (focused is NavigationViewItem { Tag: string sec } nav && (sec == HardwareTag || sec == LibraryTag || sec == DownloadsTag))
-        {
-            Nav.SelectedItem = nav;
-            return;
-        }
-        // 2.3-rc.6: a Downloads cover opens its game directly, for the same reason.
-        if (focused is CoverCell cover && cover.Open()) return;
-        SendKey(focused is ToggleSwitch or CheckBox or RadioButton or ToggleButton and not AppBarToggleButton ? VirtualKey.Space : VirtualKey.Enter);
-    }
-
-    /// <summary>B: closes an open menu or dialog first; else back a page.</summary>
-    void Back()
-    {
-        if (OpenPopups() > 0) { SendKey(VirtualKey.Escape); return; }
-        GoBack();
-    }
-
-    /// <summary>X: the right-click menu of what has the focus (a library tile's, a list item's), when it has one.</summary>
-    void ContextMenu()
-    {
-        if (RootGrid.XamlRoot is not { } root || Focused(root) is not FrameworkElement el) return;
-        for (DependencyObject? d = el; d is not null; d = VisualTreeHelper.GetParent(d))
-            if (d is UIElement { ContextFlyout: { } menu } owner)
-            {
-                menu.ShowAt(owner, new FlyoutShowOptions { Placement = FlyoutPlacementMode.Bottom });
-                return;
-            }
-        SendKey(VirtualKey.Application);
-    }
-
-    /// <summary>
-    /// Scrolls the list or page around the focus (or the open page's own): by pixels, or by a share of its height. Pages scroll
-    /// in a ScrollView since 2.0 (CompositorWheel), lists in a ScrollViewer: both are looked for (2.3: LT / RT and the right
-    /// stick looked for ScrollViewers only and did nothing on the pages). A scroller that cannot move the asked way (a sideways
-    /// strip of covers for an up / down scroll) is passed over for the one around it.
-    /// </summary>
-    // The scroller the controller moved last, with the focus it was found from: looked for again only when the focus changes
-    // or now and then (walking the page's tree every frame of a held stick cost frames of its own).
-    WeakReference<DependencyObject>? _padScroller;
-    object? _padScrollerFocus;
-    bool _padScrollerVertical;
-    long _padScrollerAt;
-
-    /// <summary>
-    /// Scrolls what is under the focus (else the page) by down / right px, or by that share of a page with pages. Vertical
-    /// moves go through the mouse wheel's glide (2.3-rc.3), so the controller scrolls as smoothly as the wheel.
-    /// </summary>
-    void Scroll(double down, double right, bool pages = false)
-    {
-        if (RootGrid.XamlRoot is not { } root) return;
-        bool vertical = Math.Abs(down) >= Math.Abs(right);
-        var target = PadTarget(root, vertical);
-        switch (target)
-        {
-            case ScrollViewer sv:
-            {
-                double dy = pages ? down * sv.ViewportHeight : down, dx = pages ? right * sv.ViewportWidth : right;
-                if (vertical) Helpers.SmoothWheel.Push(sv, dy);
-                else sv.ChangeView(sv.HorizontalOffset + dx, null, null, !pages);
-                break;
-            }
-            case ScrollView view:
-            {
-                double dy = pages ? down * view.ViewportHeight : down, dx = pages ? right * view.ViewportWidth : right;
-                if (vertical) Helpers.CompositorWheel.Push(view, dy);
-                else view.ScrollTo(Math.Clamp(view.HorizontalOffset + dx, 0, view.ScrollableWidth), view.VerticalOffset,
-                    new ScrollingScrollOptions(pages ? ScrollingAnimationMode.Enabled : ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
-                break;
-            }
-        }
-    }
-
-    /// <summary>The scroller the controller moves now: around the focus, else the open page's (remembered a moment).</summary>
-    DependencyObject? PadTarget(XamlRoot root, bool vertical)
-    {
-        bool Fits(DependencyObject d) => d switch
-        {
-            ScrollViewer s => vertical ? s.ScrollableHeight > 0 && s.VerticalScrollMode != ScrollMode.Disabled : s.ScrollableWidth > 0,
-            ScrollView v => vertical ? v.ScrollableHeight > 0 : v.ScrollableWidth > 0,
-            _ => false,
-        };
-        var focused = Focused(root);
-        long nowTs = System.Diagnostics.Stopwatch.GetTimestamp();
-        DependencyObject? target = null;
-        if (_padScroller is not null && _padScroller.TryGetTarget(out var known) && ReferenceEquals(focused, _padScrollerFocus)
-            && _padScrollerVertical == vertical && System.Diagnostics.Stopwatch.GetElapsedTime(_padScrollerAt, nowTs).TotalMilliseconds < 400
-            && known is FrameworkElement { IsLoaded: true } && Fits(known))
-            target = known;
-        if (target is null)
-        {
-            for (DependencyObject? d = focused as DependencyObject; d is not null && target is null; d = VisualTreeHelper.GetParent(d))
-                if (Fits(d)) target = d;
-            target ??= FindScroller(Shown as DependencyObject, Fits);
-            _padScroller = target is null ? null : new WeakReference<DependencyObject>(target);
-            _padScrollerFocus = focused;
-            _padScrollerVertical = vertical;
-            _padScrollerAt = nowTs;
-        }
-        return target;
-    }
-
-    static DependencyObject? FindScroller(DependencyObject? root, Func<DependencyObject, bool> fits)
-    {
-        if (root is null) return null;
-        var queue = new Queue<DependencyObject>([root]);
-        while (queue.Count > 0)
-        {
-            var d = queue.Dequeue();
-            if (fits(d)) return d;
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) queue.Enqueue(VisualTreeHelper.GetChild(d, i));
-        }
-        return null;
-    }
+    /// <summary>Scrolls what is under the focus (else the page) sideways by <paramref name="right"/> px.</summary>
+    void Scroll(double down, double right) => PadPost(new JsonObject { ["scroll"] = new JsonArray((JsonNode)right, (JsonNode)down) });
 
     bool IsForeground()
     {
-        try { return GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(this); }
+        try
+        {
+            var fg = Helpers.Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            if (fg == Win32Host.Hwnd) return true;
+            if (GetAncestor(fg, 2 /* GA_ROOT */) == Win32Host.Hwnd || GetAncestor(fg, 3 /* GA_ROOTOWNER */) == Win32Host.Hwnd)
+                return true;
+            _ = GetWindowThreadProcessId(fg, out uint pid);
+            return pid == (uint)Environment.ProcessId;
+        }
         catch { return false; }
     }
 
-    [DllImport("user32.dll")]
-    static extern nint GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(nint hWnd, out uint processId);
 
-    // ---------- key presses on behalf of the controller ----------
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public nint dwExtraInfo; }
-
-    [StructLayout(LayoutKind.Explicit, Size = 40)]
-    struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KEYBDINPUT ki; }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    static extern uint SendInput(uint count, INPUT[] inputs, int size);
-
-    /// <summary>Presses and releases a key, as the keyboard would: menus, lists and drop-downs answer it in their own way.</summary>
-    static void SendKey(VirtualKey key)
-    {
-        const uint KeyUp = 2, Extended = 1;
-        uint ext = key is VirtualKey.Up or VirtualKey.Down or VirtualKey.Left or VirtualKey.Right or VirtualKey.Application ? Extended : 0;
-        var inputs = new[]
-        {
-            new INPUT { type = 1, ki = new KEYBDINPUT { wVk = (ushort)key, dwFlags = ext } },
-            new INPUT { type = 1, ki = new KEYBDINPUT { wVk = (ushort)key, dwFlags = ext | KeyUp } },
-        };
-        SendInput(2, inputs, Marshal.SizeOf<INPUT>());
-    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern nint GetAncestor(nint hwnd, uint gaFlags);
 }

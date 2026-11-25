@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using HybridLauncher.Core;
-using Microsoft.UI.Dispatching;
 using Microsoft.Win32.SafeHandles;
 
 namespace HybridLauncher;

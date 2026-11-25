@@ -1,4 +1,3 @@
-using Microsoft.UI.Xaml.Media.Imaging;
 using System.Runtime.InteropServices.WindowsRuntime;
 using HybridLauncher.Core;
 using Windows.Graphics.Imaging;
@@ -14,18 +13,20 @@ public static class FloorMirror
 {
     const int Width = 480, Radius = 7;
 
-    /// <summary>
-    /// The mirror for art shown <c>UniformToFill</c> in a box of <paramref name="boxAspect"/> (width / height), covering the
-    /// <paramref name="fraction"/> of the box height under it. Null when the picture cannot be read.
-    /// </summary>
-    public static async Task<WriteableBitmap?> CreateAsync(string uri, double boxAspect, double fraction, CancellationToken ct)
+    /// <summary>The same mirror as a PNG (the web game page draws it under its banner: Web/WebFiles "floor"). Any thread.</summary>
+    public static async Task<byte[]?> PngAsync(string path, double boxAspect, double fraction)
     {
-        var made = await Task.Run(() => Build(uri, boxAspect, fraction), ct);
-        if (made is not { } m || ct.IsCancellationRequested) return null;
-        var bitmap = new WriteableBitmap(m.W, m.H);
-        using (var stream = bitmap.PixelBuffer.AsStream()) await stream.WriteAsync(m.Pixels, ct);
-        bitmap.Invalidate();
-        return bitmap;
+        if (await Build(path, boxAspect, fraction) is not { } m) return null;
+        using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)m.W, (uint)m.H, 96, 96, m.Pixels);
+        await encoder.FlushAsync();
+        var bytes = new byte[stream.Size];
+        stream.Seek(0);
+        using var reader = new Windows.Storage.Streams.DataReader(stream);
+        await reader.LoadAsync((uint)stream.Size);
+        reader.ReadBytes(bytes);
+        return bytes;
     }
 
     static async Task<(byte[] Pixels, int W, int H)?> Build(string uri, double boxAspect, double fraction)

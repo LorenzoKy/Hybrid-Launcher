@@ -2,6 +2,24 @@
 
 One entry per version: `run-perf.ps1 -Only snappy -Exe <published exe> -Report` (no input; a copy of real data). Every version must be at least as quick as the one before. Newest first.
 
+## 2.3.1-rc.2 - 2026-11-18 04:57
+
+- CPU before the run: 2%
+- summary [first]: first frame median 86 ms, worst 126 ms; jank median 283 ms, worst 404 ms
+- summary [return]: first frame median 6 ms, worst 12 ms; jank median 26 ms, worst 68 ms
+- summary [prepared]: first frame median 13 ms, worst 13 ms; jank median 25 ms, worst 29 ms
+- summary [tab]: first frame median 32 ms, worst 112 ms; jank median 80 ms, worst 621 ms
+- summary [scroll]: first frame median 9 ms, worst 169 ms; jank median 8 ms, worst 169 ms
+- summary [page]: first frame median 38 ms, worst 141 ms; jank median 80 ms, worst 202 ms
+- memory: 695 MB private, 699 MB working set, 8 game pages alive
+- verdict: FAIL (4 of 30 over budget)
+- gate vs 2.3.0 - 2026-11-17 21:10: no regression
+- Over budget:
+  - [tab] tab opti: first frame 107 ms (busy 71), 93 missed, worst gap 122 ms, jank 621 ms, settled 698 ms  (budget 150 / 200)
+  - [tab] tab pcgw: first frame 67 ms (busy 21), 29 missed, worst gap 43 ms, jank 227 ms, settled 288 ms  (budget 150 / 200)
+  - [page] settings: first frame 141 ms (busy 55), 12 missed, worst gap 61 ms, jank 202 ms, settled 296 ms  (budget 150 / 200)
+  - [scroll] scroll settings: first frame 169 ms (busy 0), 30 missed, worst gap 169 ms, jank 169 ms, settled 328 ms  (budget 34 / 60)
+
 ## 2.3.0 - 2026-11-17 21:10
 
 - CPU before the run: 15% (check-release, published trimmed build)

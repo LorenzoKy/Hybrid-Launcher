@@ -1,4 +1,4 @@
-namespace HybridLauncher.Core;
+﻿namespace HybridLauncher.Core;
 
 /// <summary>App identity and the folders it owns. Everything the app writes outside game folders lives under <see cref="DataRoot"/>.</summary>
 public static class AppInfo
@@ -32,13 +32,25 @@ public static class AppInfo
     /// <summary>
     /// A test instance that nobody gave a data folder (2.1.3): a build started from inside a source checkout (bin or dist next
     /// to a .git folder), or one started for a test (--selftest, HL_SELFTEST_ONLY, HL_PERF, HL_DEMO, HL_SHOTS). It gets
-    /// %TEMP%\HybridLauncher-test through HL_DATA instead of the user's real settings. HL_REAL_DATA=1 opts out.
+    /// %TEMP%\HybridLauncher-test through HL_DATA instead of the user's real settings.
+    /// HL_REAL_DATA=1 (3.0.0-rc.4) no longer opens the real folder: it gets a fresh copy of it (%TEMP%\HybridLauncher-realcopy),
+    /// so a test can look at the user's real library and settings while nothing it does reaches them. Ground rule: a test
+    /// instance never writes the user's real data folder.
     /// </summary>
     static void GuardTestInstance()
     {
-        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HL_DATA")) || Environment.GetEnvironmentVariable("HL_REAL_DATA") == "1") return;
-        bool test = Environment.GetCommandLineArgs().Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HL_DATA"))) return;
+        var realRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), FileName);
+        if (Environment.GetEnvironmentVariable("HL_REAL_DATA") == "1")
+        {
+            var copy = Path.Combine(Path.GetTempPath(), FileName + "-realcopy");
+            try { CopyRealData(realRoot, copy); } catch { }
+            Environment.SetEnvironmentVariable("HL_DATA", copy);
+            return;
+        }
+        bool cliTest = Environment.GetCommandLineArgs().Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase))
             || new[] { "HL_SELFTEST_ONLY", "HL_PERF", "HL_DEMO", "HL_SHOTS" }.Any(v => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(v)));
+        bool test = cliTest;
         if (!test)
             try
             {
@@ -51,15 +63,42 @@ public static class AppInfo
         try
         {
             // The GitHub sign-in only, so update checks do not run into the anonymous hourly limit.
-            var gh = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), FileName, "accounts", "github.bin");
+            var gh = Path.Combine(realRoot, "accounts", "github.bin");
             var dst = Path.Combine(scratch, "accounts", "github.bin");
             if (File.Exists(gh) && !File.Exists(dst)) { Directory.CreateDirectory(Path.GetDirectoryName(dst)!); File.Copy(gh, dst); }
+            // Keep existing bell notifications visible during interactive repo runs without touching automated test runs.
+            var realNotif = Path.Combine(realRoot, "notifications.json");
+            var dstNotif = Path.Combine(scratch, "notifications.json");
+            if (!cliTest && File.Exists(realNotif) && !File.Exists(dstNotif)) { Directory.CreateDirectory(scratch); File.Copy(realNotif, dstNotif); }
             // Test instances run in English, maximized.
             var settings = Path.Combine(scratch, "settings.json");
             if (!File.Exists(settings)) { Directory.CreateDirectory(scratch); File.WriteAllText(settings, "{ \"Language\": \"en\", \"WindowMaximized\": true }"); }
         }
         catch { }
         Environment.SetEnvironmentVariable("HL_DATA", scratch);
+    }
+
+    /// <summary>
+    /// A fresh copy of the real data folder for HL_REAL_DATA=1 runs: the settings and records at its top level plus the
+    /// accounts, covers and profiles folders (caches, logs, backups and downloads stay behind). The real folder is only read.
+    /// </summary>
+    static void CopyRealData(string realRoot, string copy)
+    {
+        if (Directory.Exists(copy)) Directory.Delete(copy, recursive: true);
+        Directory.CreateDirectory(copy);
+        if (!Directory.Exists(realRoot)) return;
+        foreach (var file in Directory.EnumerateFiles(realRoot)) File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+        foreach (var sub in new[] { "accounts", "covers", "profiles" })
+        {
+            var from = Path.Combine(realRoot, sub);
+            if (!Directory.Exists(from)) continue;
+            foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+            {
+                var dest = Path.Combine(copy, sub, Path.GetRelativePath(from, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Copy(file, dest);
+            }
+        }
     }
 
     /// <summary>%LOCALAPPDATA%\HybridLauncher, or the HL_DATA environment variable (used by tests).</summary>
@@ -76,9 +115,32 @@ public static class AppInfo
                 if (string.IsNullOrWhiteSpace(overridePath))
                     foreach (var old in new[] { PreviousFileName, LegacyName }) MoveLegacyData(Path.Combine(local, old), _dataRoot);
                 Directory.CreateDirectory(_dataRoot);
+                if (!string.IsNullOrWhiteSpace(overridePath)) SeedSteamGridDbKey(Path.Combine(local, FileName), _dataRoot);
             }
             return _dataRoot;
         }
+    }
+
+    /// <summary>
+    /// A test instance (its own data folder) gets the user's SteamGridDB key, and only that, read from the real settings: without
+    /// it every test build's artwork picker asked for a key and showed nothing (3.0.0-rc.4: "SteamGridDB does not work any
+    /// more" was this). The real settings are only read.
+    /// </summary>
+    static void SeedSteamGridDbKey(string realRoot, string testRoot)
+    {
+        try
+        {
+            var real = Path.Combine(realRoot, "settings.json");
+            var test = Path.Combine(testRoot, "settings.json");
+            if (string.Equals(Path.GetFullPath(real), Path.GetFullPath(test), StringComparison.OrdinalIgnoreCase) || !File.Exists(real)) return;
+            var key = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(real))?["SteamGridDbKey"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(key)) return;
+            var node = File.Exists(test) ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(test)) as System.Text.Json.Nodes.JsonObject : new System.Text.Json.Nodes.JsonObject();
+            if (node is null || node["SteamGridDbKey"]?.GetValue<string>() is { Length: > 0 }) return;
+            node["SteamGridDbKey"] = key;
+            File.WriteAllText(test, node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { /* a test instance without the key asks for it, as before */ }
     }
 
     /// <summary>

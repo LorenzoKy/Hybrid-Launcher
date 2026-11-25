@@ -50,16 +50,24 @@ public static class XboxAchievements
 
     static readonly Dictionary<string, (DateTime Stamp, AchievementSet? Set, string? TitleId)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The game's list: live when signed in (falls back to the cache), else from the Xbox app's cache. Null when none.</summary>
+    static string Dir => AppInfo.Ensure(Path.Combine(AppInfo.CacheDir, "xbox"));
+    static string TitlesFile => Path.Combine(Dir, "titles.json");
+    static readonly object DiskGate = new();
+
+    static string AchFile(string titleId) => Path.Combine(Dir, AchievementLanguage.IsEnglish
+        ? $"ach-{titleId}.json" : $"ach-{titleId}-{AchievementLanguage.Locale}.json");
+
+    /// <summary>The game's list: live when signed in (saved to disk cache, falls back to cache offline), else from cache. Null when none.</summary>
     public static async Task<AchievementSet?> LoadAsync(Game game, CancellationToken ct)
     {
         if (!Applies(game)) return null;
         var local = await Task.Run(() => ReadCache(game), ct);
-        if (!XboxAccount.SignedIn) return local?.Set;
+        if (!XboxAccount.SignedIn || Http.IsLikelyOffline) return local?.Set;
         try
         {
-            var titleId = local?.TitleId ?? await XboxAccount.TitleIdAsync(Pfn(game), game.Name, ct);
+            var titleId = local?.TitleId ?? SavedTitleId(game) ?? await XboxAccount.TitleIdAsync(Pfn(game), game.Name, ct);
             if (titleId is null) return local?.Set;
+            RememberTitleId(game, titleId);
             return await XboxAccount.AchievementsAsync(titleId, ct) ?? local?.Set;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -69,26 +77,110 @@ public static class XboxAchievements
         }
     }
 
-    /// <summary>The Xbox app's cached list for the game and its title id (no network). Re-read only when the file changed.</summary>
+    internal static void SaveAchJson(string titleId, string json)
+    {
+        try
+        {
+            var file = AchFile(titleId);
+            lock (DiskGate)
+            {
+                var tmp = $"{file}.{Guid.NewGuid():N}.tmp";
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, file, overwrite: true);
+            }
+        }
+        catch (Exception ex) { Log.Warn($"Xbox cache save ({titleId}): {ex.Message}"); }
+    }
+
+    static string TitleKey(Game game) => Pfn(game) ?? game.Id;
+
+    static string? SavedTitleId(Game game)
+    {
+        try
+        {
+            lock (DiskGate)
+            {
+                if (!File.Exists(TitlesFile)) return null;
+                using var doc = JsonDocument.Parse(File.ReadAllText(TitlesFile));
+                return doc.RootElement.TryGetProperty(TitleKey(game), out var v) ? v.GetString() : null;
+            }
+        }
+        catch { return null; }
+    }
+
+    static void RememberTitleId(Game game, string titleId)
+    {
+        try
+        {
+            lock (DiskGate)
+            {
+                var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (File.Exists(TitlesFile))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(TitlesFile));
+                    foreach (var p in doc.RootElement.EnumerateObject())
+                        if (p.Value.GetString() is { Length: > 0 } val) map[p.Name] = val;
+                }
+                var k = TitleKey(game);
+                if (map.TryGetValue(k, out var had) && had == titleId) return;
+                map[k] = titleId;
+                using var ms = new MemoryStream();
+                using (var w = new Utf8JsonWriter(ms))
+                {
+                    w.WriteStartObject();
+                    foreach (var kv in map) w.WriteString(kv.Key, kv.Value);
+                    w.WriteEndObject();
+                }
+                var tmp = $"{TitlesFile}.{Guid.NewGuid():N}.tmp";
+                File.WriteAllText(tmp, Encoding.UTF8.GetString(ms.ToArray()));
+                File.Move(tmp, TitlesFile, overwrite: true);
+            }
+        }
+        catch { }
+    }
+
+    static (AchievementSet? Set, string? TitleId)? ReadSavedCache(Game game)
+    {
+        if (SavedTitleId(game) is not { } titleId) return null;
+        var file = AchFile(titleId);
+        if (!File.Exists(file) && !AchievementLanguage.IsEnglish)
+        {
+            var fallback = Path.Combine(Dir, $"ach-{titleId}.json");
+            if (File.Exists(fallback)) file = fallback;
+        }
+        if (!File.Exists(file)) return (null, titleId);
+        try
+        {
+            string json;
+            lock (DiskGate) json = File.ReadAllText(file);
+            return (Parse(titleId, json), titleId);
+        }
+        catch { return (null, titleId); }
+    }
+
+    /// <summary>The Xbox app's cached list or Hybrid Launcher's own disk cache (no network).</summary>
     public static (AchievementSet? Set, string? TitleId)? ReadCache(Game game)
     {
+        var saved = ReadSavedCache(game);
         var file = CacheFile;
-        if (file is null) return null;
+        if (file is null) return saved;
         var pfn = Pfn(game);
         var key = (pfn ?? "") + "|" + game.Name;
         try
         {
             var wal = file + "-wal";
             var stamp = new[] { File.GetLastWriteTimeUtc(file), File.Exists(wal) ? File.GetLastWriteTimeUtc(wal) : DateTime.MinValue }.Max();
-            lock (Cache) if (Cache.TryGetValue(key, out var c) && c.Stamp == stamp) return (c.Set, c.TitleId);
+            lock (Cache) if (Cache.TryGetValue(key, out var c) && c.Stamp == stamp && c.Set is not null) return (c.Set, c.TitleId);
             var (set, titleId) = WithDb(file, db => Read(db, pfn, game.Name));
-            lock (Cache) Cache[key] = (stamp, set, titleId);
-            return (set, titleId);
+            if (titleId is not null) RememberTitleId(game, titleId);
+            var chosen = set is not null ? (set, titleId) : saved is { Set: not null } s ? s : (set, titleId);
+            lock (Cache) Cache[key] = (stamp, chosen.Item1, chosen.Item2);
+            return chosen;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
         {
             Log.Warn($"Xbox app cache ({game.Name}): {ex.Message}");
-            return null;
+            return saved;
         }
     }
 
@@ -402,11 +494,13 @@ public static class XboxAccount
         return byName;
     }
 
-    /// <summary>The account's achievements for a title, live (null when the title has none).</summary>
+    /// <summary>The account's achievements for a title, live (saved to disk cache on success; null when the title has none).</summary>
     public static async Task<AchievementSet?> AchievementsAsync(string titleId, CancellationToken ct)
     {
         var t = await TokensAsync(ct);
         var json = await GetAsync($"https://achievements.xboxlive.com/users/xuid({Xuid(t)})/achievements?titleId={titleId}&maxItems=1000", "2", ct);
-        return XboxAchievements.Parse(titleId, json);
+        var set = XboxAchievements.Parse(titleId, json);
+        if (set is not null) XboxAchievements.SaveAchJson(titleId, json);
+        return set;
     }
 }

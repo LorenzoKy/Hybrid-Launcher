@@ -1,12 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using HybridLauncher.Core;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 
 namespace HybridLauncher.Helpers;
 
@@ -17,10 +11,8 @@ namespace HybridLauncher.Helpers;
 /// 1. The UI thread busy (a stall): a watchdog thread asks the UI thread for a tiny job every few ms; a job that runs late means
 ///    the thread was doing something else. While a stall lasts the watchdog reads which <see cref="Scope"/> the UI thread is in,
 ///    so the log names the code (a page being built, a list redrawn) instead of only saying "something was slow".
-/// 2. An interaction answered late: for every click, key or controller press, the time from the input to the first frame drawn
-///    after the UI thread was free again (what the eye sees), and the frames missed in the half second after it (a page that
-///    appears, then hitches while it fills).
-/// 3. Frames missed while nothing was asked (an animation stuttering): the frame clock's gaps while the frame clock is kept awake.
+/// 2. An interaction answered late, and 3. frames missed: since 3.0 the pages are web pages, and they measure these themselves
+///    (WebTiming: first frame after a click, frames missed after it), logged as "Web page …".
 ///
 /// Always on at a coarse level (stalls of 120 ms and more, interactions slower than 200 ms go to the log, a line each, so a user's
 /// log shows where it hurt). HL_PERF=1 (the self-test sets it) logs every interaction and stalls from 24 ms, and keeps the numbers
@@ -35,7 +27,6 @@ public static class UiPerf
     const double CoarseSlowMs = 200;
 
     static DispatcherQueue? _ui;
-    static UIElement? _root;
     static Func<string>? _where;
     static int _uiThread;
 
@@ -50,17 +41,14 @@ public static class UiPerf
     public static void EnableDetailed() => Detailed = true;
 
     /// <param name="where">Describes the page shown (for the log lines).</param>
-    public static void Attach(DispatcherQueue ui, UIElement root, Func<string> where)
+    public static void Attach(DispatcherQueue ui, Func<string> where)
     {
         if (_ui is not null) return;
         _ui = ui;
-        _root = root;
         _where = where;
         _uiThread = Environment.CurrentManagedThreadId;
         Log.Info($"UI thread: managed {_uiThread}, native {GetCurrentThreadId()} (for traces)");
         UiRecovery.TrackThread(GetCurrentThreadId());
-        root.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((s, e) => OnInput("click", e.OriginalSource, e.GetCurrentPoint(null).Timestamp)), true);
-        root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((s, e) => OnInput("key " + e.Key, e.OriginalSource, 0)), true);
         new Thread(Watchdog) { IsBackground = true, Name = "UI watchdog", Priority = ThreadPriority.AboveNormal }.Start();
     }
 
@@ -76,18 +64,6 @@ public static class UiPerf
         var outer = _scope;
         _scope = outer is null ? name : outer + " > " + name;
         return new ScopeToken(name, outer, Stopwatch.GetTimestamp());
-    }
-
-    /// <summary>
-    /// In detailed mode (the perf and snappy self-tests), lays <paramref name="root"/> out now, inside a scope named
-    /// "Layout &lt;what&gt;": XAML's own layout otherwise shows up in the stall log only as "no scope", with nothing to say which
-    /// change caused it. Outside detailed mode it does nothing (the frame lays the page out as usual).
-    /// </summary>
-    public static void Layout(UIElement? root, string what)
-    {
-        if (!Detailed || root is null) return;
-        using var _ = Scope("Layout " + what);
-        try { root.UpdateLayout(); } catch { }
     }
 
     public readonly struct ScopeToken(string? name, string? outer, long started) : IDisposable
@@ -133,7 +109,7 @@ public static class UiPerf
             while (!done.Wait(4))
             {
                 if (Stopwatch.GetElapsedTime(sent).TotalMilliseconds < 12) continue;
-                var s = _scope ?? "(no scope: XAML layout, rendering or an unmarked handler)";
+                var s = _scope ?? "(no scope: the browser's messages or an unmarked handler)";
                 counts[s] = counts.TryGetValue(s, out var c) ? c + 1 : 1;
                 if (counts[s] > seenCount) { seenCount = counts[s]; seen = s; }
                 if (Stopwatch.GetElapsedTime(sent).TotalSeconds > 20) break;
@@ -175,118 +151,11 @@ public static class UiPerf
 
     // ---------- interactions ----------
 
-    static long _lastInput;
-
-    static void OnInput(string kind, object? source, ulong inputMicros)
-    {
-        try
-        {
-            long now = Stopwatch.GetTimestamp();
-            // Two inputs within a frame (a key repeat, a release right after a press) count as one.
-            if (Stopwatch.GetElapsedTime(_lastInput, now).TotalMilliseconds < 8) return;
-            _lastInput = now;
-            // The input's own time (microseconds since boot, like the performance counter): the handlers that ran before this
-            // one (a button's Click) are part of the wait.
-            double handledMs = 0;
-            if (inputMicros > 0)
-            {
-                double nowMicros = now * 1_000_000.0 / Stopwatch.Frequency;
-                double d = (nowMicros - inputMicros) / 1000.0;
-                if (d is >= 0 and < 5000) handledMs = d;
-            }
-            long start = now - (long)(handledMs * Stopwatch.Frequency / 1000);
-            string what = Describe(source as DependencyObject);
-            string page = _where?.Invoke() ?? "";
-            Track(kind, what, page, start);
-        }
-        catch (Exception ex) { Log.Warn($"UI perf: {ex.Message}"); }
-    }
-
-    /// <summary>Gamepad presses come from a poller, not the root: measured the same way.</summary>
+    /// <summary>A controller press (from the poller): logged in detailed mode with the page it went to.</summary>
     public static void Controller(string button)
     {
-        if (_ui is null) return;
-        Track("pad " + button, "", _where?.Invoke() ?? "", Stopwatch.GetTimestamp());
+        if (Detailed) Log.Info($"Perf pad {button} on {_where?.Invoke() ?? "?"}");
     }
-
-    static void Track(string kind, string what, string page, long start)
-    {
-        if (_ui is null) return;
-        FrameWarmth.Poke();
-        double busy = -1, frame = -1;
-        var gaps = new List<double>();
-        long last = 0;
-        int frames = 0;
-        // The UI thread is free again when a low-priority job runs (after input, layout and anything the click queued).
-        _ui.TryEnqueue(DispatcherQueuePriority.Low, () => busy = Ms(start));
-        EventHandler<object>? onFrame = null;
-        onFrame = (_, _) =>
-        {
-            long t = Stopwatch.GetTimestamp();
-            if (busy >= 0 && frame < 0) frame = Ms(start);
-            if (last != 0 && frame >= 0) gaps.Add((t - last) * 1000.0 / Stopwatch.Frequency);
-            last = t;
-            frames++;
-            // Watched for half a second after the first frame that shows the answer.
-            if (frame >= 0 && Ms(start) > frame + 500)
-            {
-                CompositionTarget.Rendering -= onFrame;
-                Report(kind, what, page, busy, frame, gaps);
-            }
-            else if (Ms(start) > 5000)
-            {
-                CompositionTarget.Rendering -= onFrame;
-                Report(kind, what, page, busy, frame, gaps);
-            }
-        };
-        CompositionTarget.Rendering += onFrame;
-    }
-
-    static void Report(string kind, string what, string page, double busy, double frame, List<double> gaps)
-    {
-        double period = FrameSync.PeriodMs;
-        int dropped = 0;
-        double worst = 0;
-        foreach (var g in gaps)
-        {
-            if (g > period * 1.6) dropped += (int)Math.Round(g / period) - 1;
-            worst = Math.Max(worst, g);
-        }
-        bool slow = frame > CoarseSlowMs || busy > CoarseSlowMs;
-        if (!Detailed && !slow) return;
-        var line = $"{(slow ? "Slow " : "")}{kind} on {(what.Length > 0 ? what : "?")} ({page}): UI free after {busy:0} ms, shown at {frame:0} ms" +
-                   (dropped > 0 ? $", then {dropped} frame(s) missed (worst gap {worst:0} ms)" : ", then smooth");
-        Log.Info("Perf " + line);
-        if (Detailed) lock (Interactions) Interactions.Add((kind.Split(' ')[0], what, frame, busy, dropped));
-    }
-
-    static double Ms(long from) => (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
-
-    /// <summary>What was clicked, in words: the nearest named element (or a button's or list item's text) and its type.</summary>
-    static string Describe(DependencyObject? d)
-    {
-        string type = d?.GetType().Name ?? "";
-        for (int i = 0; d is not null && i < 12; i++, d = VisualTreeHelper.GetParent(d))
-        {
-            string name = d is FrameworkElement fe ? fe.Name : "";
-            string auto = d is UIElement u ? AutomationProperties.GetName(u) : "";
-            string text = d switch
-            {
-                ContentControl { Content: string s } => s,
-                TextBlock tb when i < 3 => tb.Text,
-                _ => "",
-            };
-            if (name.Length > 0 && !name.StartsWith("Part", StringComparison.Ordinal) && name != "ContentPresenter")
-                return $"{d.GetType().Name} {name}" + (text.Length > 0 ? $" \"{Short(text)}\"" : "");
-            if (auto.Length > 0) return $"{d.GetType().Name} \"{Short(auto)}\"";
-            if (text.Length > 0 && d is not TextBlock) return $"{d.GetType().Name} \"{Short(text)}\"";
-            if (d is NavigationViewItem or ListViewItem or GridViewItem or Button or ToggleSwitch or ComboBox or CheckBox)
-                return d.GetType().Name;
-        }
-        return type;
-    }
-
-    static string Short(string s) => s.Length > 40 ? s[..40] + "…" : s;
 
     // ---------- summary ----------
 

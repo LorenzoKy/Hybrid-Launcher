@@ -125,7 +125,7 @@ public sealed partial class IniDocument
     [GeneratedRegex(@"^(?<opts>.+?)\s+-\s+Default", RegexOptions.IgnoreCase)]
     private static partial Regex OptionsPart();
 
-    [GeneratedRegex(@"^[A-Za-z0-9_.]+")]
+    [GeneratedRegex(@"^[A-Za-z0-9_.\-]+")]
     private static partial Regex Word();
 
     [GeneratedRegex(@"\([^)]*\)")]
@@ -210,7 +210,16 @@ public sealed partial class IniDocument
                 foreach (var c in comments)
                 {
                     var colon = c.IndexOf(':');
-                    if (colon < 0 || WordList(c[(colon + 1)..]) is not { } labelled || !Fits(labelled, value, def)) continue;
+                    if (colon < 0) continue;
+                    var after = c[(colon + 1)..];
+                    var labelled = WordList(after);
+                    if (labelled is null)
+                    {
+                        var commaParts = Parenthetical().Replace(after, "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                        if (commaParts.Length >= 2 && commaParts.All(p => p.Length <= 24 && Word().Match(p) is { Success: true } w && w.Length == p.Length))
+                            labelled = commaParts.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    }
+                    if (labelled is null || !Fits(labelled, value, def)) continue;
                     options = labelled;
                     kind = IniValueKind.Choice;
                     break;
@@ -268,7 +277,7 @@ public sealed partial class IniDocument
         for (int i = 0; i < comments.Count; i++)
         {
             var c = comments[i];
-            if (needsDefaultAfter && (i + 1 >= comments.Count || !comments[i + 1].TrimStart().StartsWith("Default", StringComparison.OrdinalIgnoreCase))) continue;
+            if (needsDefaultAfter && !comments.Skip(i + 1).Any(next => next.TrimStart().StartsWith("Default", StringComparison.OrdinalIgnoreCase))) continue;
             var parts = Parenthetical().Replace(c, "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length >= 2 && parts.All(p => p.Length <= 24 && Word().Match(p) is { Success: true } w && w.Length == p.Length))
                 return parts.Distinct(StringComparer.OrdinalIgnoreCase).ToList();

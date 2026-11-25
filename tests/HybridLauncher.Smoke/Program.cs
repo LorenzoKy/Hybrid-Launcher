@@ -6,6 +6,8 @@ using HybridLauncher.Core.Accounts;
 //   dotnet run -- spotlight         the Dashboard Spotlight rule on made-up posts (featured, major, recent update)
 //   dotnet run -- wiki              OptiScaler wiki page matching for a few known game names
 //   dotnet run -- info [appid] [name]  game overview data: Steam store details, PCGamingWiki, HowLongToBeat, OptiScaler wiki
+//   dotnet run -- upscalerscan <dir>  read-only: the upscaler libraries a game folder ships (mods' folders left out)
+//   dotnet run -- steamdepots <appid> read-only, signed in: a game's public build and depot manifests beside Steam's record
 //   dotnet run -- hw                hardware overview (cpu, gpu, memory, displays, system, drives)
 //   dotnet run -- api               graphics API per detected game (PCGamingWiki, exe imports) and Xbox package logos
 //   dotnet run -- ach [appid]       Steam achievements read from appcache\stats (read-only)
@@ -1207,6 +1209,42 @@ switch (cmd)
                 Directory.Delete(lib, true);
             }
         }
+        break;
+    }
+    case "upscalerscan":
+    {
+        // Read-only: the upscaler libraries a game folder ships, as the covers and the game page tag them.
+        var dir = args.Length > 1 ? args[1] : ".";
+        var files = UpscalerFiles.Scan(dir);
+        foreach (var f in files) Console.WriteLine($"  {f.Tag}: {f.RelativePath} {f.Version}");
+        Console.WriteLine(files.Count == 0 ? "no upscaler libraries" : $"{files.Count} libraries");
+        break;
+    }
+    case "steamdepots":
+    {
+        // Read-only: a game's public build and depot manifests on Steam beside what its app manifest on this PC records.
+        var appId = args.Length > 1 ? args[1] : "480";
+        var install = LauncherUpdates.Scan().FirstOrDefault(i => i.Id == "steam:" + appId);
+        var (build, manifests) = await SteamAccount.LatestDepotsAsync(appId, install?.Depots.Keys ?? [], CancellationToken.None);
+        Console.WriteLine($"public build {build}");
+        Console.WriteLine(install is null ? "not installed by Steam" : $"installed build {install.Version}, busy {install.Busy}");
+        foreach (var (d, m) in install?.Depots ?? new Dictionary<uint, ulong>())
+            Console.WriteLine($"  depot {d}: installed {m}, public {(manifests.TryGetValue(d, out var p) ? p.ToString() : "-")}{(manifests.TryGetValue(d, out var q) && q != m ? "  CHANGED" : "")}");
+        if (install is not null) Console.WriteLine($"update found: {LauncherUpdates.ChangedDepots(install, manifests).Count > 0 || build != LauncherUpdates.Installed(install)}");
+        if (install is not null && args.Contains("plan"))
+        {
+            // The update's plan only (file lists, nothing downloaded or written): what would change in the game's folder.
+            var game = (await SteamAccount.LibraryAsync(CancellationToken.None)).FirstOrDefault(g => g.Id == install.Id);
+            if (game is null) Console.WriteLine("not in the account's library");
+            else
+            {
+                var plan = await SteamAccount.PlanAsync(game, Path.Combine(Path.GetTempPath(), "hl-plan-only"), CancellationToken.None, install.Depots);
+                var changed = plan.Files.Where(f => !f.Directory && !f.Unchanged).ToList();
+                Console.WriteLine($"plan: {plan.Files.Count} entries, {changed.Count} files to bring ({changed.Sum(f => f.Size) / 1048576.0:0.0} MB), build {plan.Version}");
+                foreach (var f in changed.Take(10)) Console.WriteLine($"  {f.Path} {f.Size / 1048576.0:0.0} MB");
+            }
+        }
+        Environment.Exit(0); // the Steam session's thread keeps the process up otherwise
         break;
     }
     case "steamprobe":
@@ -2852,6 +2890,67 @@ switch (cmd)
         var diff = before.Keys.Union(after.Keys).Where(k => !before.TryGetValue(k, out var a) || !after.TryGetValue(k, out var b) || a != b).ToList();
         foreach (var d in diff) Console.WriteLine($"  differs: {d}");
         Check(diff.Count == 0, "folder restored byte for byte after uninstall");
+        break;
+    }
+    case "offlinecache":
+    {
+        var gogGame = new Game { Id = "gog:1207658924", Name = "Cyberpunk 2077", Store = GameStore.Gog, InstallDir = @"C:\Games\CP2077" };
+        var gogJson = """{"items":[{"achievement_key":"LEGEND","name":"Legend of Night City","description":"Complete all gigs","image_url_unlocked":"https://example.invalid/ach1.png","image_url_locked":"https://example.invalid/ach1_g.png","visible":true,"rarity":12.5,"date_unlocked":"2026-10-01T18:30:00Z"}]}""";
+        var gogDir = AppInfo.Ensure(Path.Combine(AppInfo.CacheDir, "gog"));
+        File.WriteAllText(Path.Combine(gogDir, "ach-1207658924.json"), gogJson);
+        SettingsStore.Current.ReadGogAchievements = true;
+        var gogRead = HybridLauncher.Core.Steam.SteamAchievements.ReadFor(gogGame);
+        Check(gogRead is { Total: 1, UnlockedCount: 1 } && gogRead.Items[0].Name == "Legend of Night City" && gogRead.Items[0].GlobalPercent == 12.5,
+            "GOG achievements load cleanly from disk cache offline");
+
+        var xboxDir = AppInfo.Ensure(Path.Combine(AppInfo.CacheDir, "xbox"));
+        File.WriteAllText(Path.Combine(xboxDir, "titles.json"), """{"Pub.Game_1234":"998877"}""");
+        File.WriteAllText(Path.Combine(xboxDir, "ach-998877.json"), """{"achievements":[{"id":"1","name":"First Step","description":"Begin","unlocked":true,"progressState":"Achieved","progression":{"timeUnlocked":"2026-10-02T10:00:00Z"},"rewards":[{"type":"Gamerscore","value":"15"}]}]}""");
+        var xboxGame = new Game { Id = "xbox:Pub.Game_1234!App", Name = "Xbox Game", Store = GameStore.Xbox, InstallDir = @"C:\Games\XboxGame", XboxAumid = "Pub.Game_1234!App" };
+        SettingsStore.Current.ReadXboxAchievements = true;
+        var xboxRead = HybridLauncher.Core.Steam.SteamAchievements.ReadFor(xboxGame);
+        Check(xboxRead is { Total: 1, UnlockedCount: 1 } && xboxRead.Items[0].Points == 15,
+            "Xbox saved achievements cache loads cleanly without Xbox app DB");
+
+        var customGame = new Game { Id = "custom:offline-test", Name = "Offline Game", Store = GameStore.Custom, InstallDir = @"C:\Games\Offline" };
+        var set = new HybridLauncher.Core.Steam.AchievementSet("12345", [
+            new HybridLauncher.Core.Steam.Achievement
+            {
+                Key = "k1", ApiName = "A_1", Name = "Survivor", Description = "Play without Wi-Fi",
+                IconUrl = "https://example.invalid/s1.png", Unlocked = true, UnlockedAt = DateTime.Now, GlobalPercent = 4.2, ProgressNow = 1, ProgressMax = 1
+            }
+        ]);
+        AchievementCache.Save(customGame, set);
+        var snap = HybridLauncher.Core.Steam.SteamAchievements.ReadFor(customGame);
+        Check(snap is { Total: 1, UnlockedCount: 1 } && snap.Items[0].Name == "Survivor" && snap.Items[0].IconUrl == "https://example.invalid/s1.png",
+            "Unified AchievementCache snapshot roundtrips offline");
+
+        // Offline cooldown instant stale return + MediaCache offline lookup
+        var staleFile = Path.Combine(AppInfo.CacheDir, "store", "stale-offline-test.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(staleFile)!);
+        File.WriteAllText(staleFile, """{"ok":true}""");
+        File.SetLastWriteTimeUtc(staleFile, DateTime.UtcNow.AddDays(-30));
+        HybridLauncher.Core.Net.Http.NoteNetworkFailure();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var staleRead = await HybridLauncher.Core.Net.Http.GetCachedAsync("https://192.0.2.1/never-called", Path.Combine("store", "stale-offline-test.json"), TimeSpan.FromMinutes(10));
+        sw.Stop();
+        Check(staleRead == """{"ok":true}""" && sw.ElapsedMilliseconds < 1000, $"Http.GetCachedAsync returns stale cache instantaneously offline ({sw.ElapsedMilliseconds} ms)");
+
+        var fakePngUrl = "https://example.invalid/test-ach-icon.png";
+        var achImgDir = MediaCache.DirFor("ach");
+        var achImgPath = Path.Combine(achImgDir, MediaCache.KeyOf(fakePngUrl) + ".png");
+        File.WriteAllBytes(achImgPath, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        Check(MediaCache.TryCachedPath(fakePngUrl, "ach") == achImgPath, "MediaCache finds cached achievement icon synchronously");
+        Check(await MediaCache.GetOrFetchAsync(fakePngUrl, "ach") == achImgPath, "MediaCache serves cached achievement icon while offline");
+        Check(MediaCache.SniffImageExtension([0x3C, 0x68, 0x74, 0x6D, 0x6C, 0x3E]) is null, "MediaCache rejects captive-portal HTML bytes");
+
+        // Protected cache survival across 200-day timestamp
+        var oldAchFile = Path.Combine(gogDir, "ach-1207658924.json");
+        File.SetLastWriteTimeUtc(oldAchFile, DateTime.UtcNow.AddDays(-250));
+        await CacheJanitor.RunAsync();
+        Check(File.Exists(oldAchFile), "CacheJanitor preserves offline achievement files past 180 days");
+
+        HybridLauncher.Core.Net.Http.NoteOnline();
         break;
     }
 }

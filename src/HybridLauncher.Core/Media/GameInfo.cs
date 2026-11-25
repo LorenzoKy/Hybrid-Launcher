@@ -328,35 +328,62 @@ public static class GameInfo
         return edition ?? remaster;
     }
 
-    /// <summary>Downloads an image once into the image cache. Returns the local path, or null if it does not exist.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<string?>> ImageInFlight = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Downloads an image once into the image cache (deduplicated across callers). Returns the local path, or null.</summary>
     public static async Task<string?> CacheImageAsync(string url, string fileName, CancellationToken ct)
     {
         var path = Path.Combine(AppInfo.ImageCacheDir, fileName);
-        var missing = path + ".missing";
         if (File.Exists(path)) { CacheJanitor.Touch(path); return path; }
+        if (Http.IsLikelyOffline) return null;
+        var missing = path + ".missing";
         if (File.Exists(missing) && DateTime.UtcNow - File.GetLastWriteTimeUtc(missing) < TimeSpan.FromDays(7)) return null;
+
+        var task = ImageInFlight.GetOrAdd(path, _ => FetchImageAsync(url, path, missing));
+        _ = task.ContinueWith(_ => ImageInFlight.TryRemove(new KeyValuePair<string, Task<string?>>(path, task)), TaskScheduler.Default);
+        return await task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    static async Task<string?> FetchImageAsync(string url, string path, string missing)
+    {
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(20));
-            using var resp = await Http.Client.GetAsync(url, cts.Token);
-            if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentType?.MediaType?.StartsWith("image/") != true)
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            using var resp = await Http.Client.GetAsync(url, cts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
             {
-                // Only a picture that is not there is remembered as missing (a week): a busy server (429, 5xx) is asked again
-                // next time (2.1: owned covers stayed empty for a week after one busy moment of the CDN).
-                if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone or System.Net.HttpStatusCode.Forbidden
-                    || resp.IsSuccessStatusCode)
-                    await File.WriteAllTextAsync(missing, "", ct);
+                // Only genuinely removed/missing URLs (404/410) are remembered for a week; busy CDNs (429/5xx) or 403 retry later.
+                if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
+                    try { await File.WriteAllTextAsync(missing, "").ConfigureAwait(false); } catch { }
                 return null;
             }
-            var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token);
-            // The banner and the library grid can fetch the same image at once: each writes its own temp file.
+            var mediaType = resp.Content.Headers.ContentType?.MediaType;
+            var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
+            if (bytes.Length == 0 || (MediaCache.SniffImageExtension(bytes) is null && mediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true))
+                return null;
+            Http.NoteOnline();
             var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
-            await File.WriteAllBytesAsync(tmp, bytes, ct);
-            File.Move(tmp, path, overwrite: true);
+            await File.WriteAllBytesAsync(tmp, bytes).ConfigureAwait(false);
+            try { File.Move(tmp, path, overwrite: true); }
+            catch (Exception) when (File.Exists(path))
+            {
+                try { File.Delete(tmp); } catch { }
+            }
+            try { if (File.Exists(missing)) File.Delete(missing); } catch { }
             return path;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (HttpRequestException ex)
+        {
+            if (ex.StatusCode is null) Http.NoteNetworkFailure();
+            Log.Warn($"Image {url} failed: {ex.Message}");
+            return null;
+        }
+        catch (TaskCanceledException)
+        {
+            Http.NoteNetworkFailure();
+            return null;
+        }
+        catch (Exception ex)
         {
             Log.Warn($"Image {url} failed: {ex.Message}");
             return null;

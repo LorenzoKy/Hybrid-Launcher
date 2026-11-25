@@ -1,5 +1,3 @@
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.UI;
 
 namespace HybridLauncher.Helpers;
@@ -93,25 +91,65 @@ public static class BackdropPainter
 
     static byte Byte(double v) => (byte)Math.Clamp(Math.Round(v), 0, 255);
 
-    static int _run;
+    /// <summary>The background as a PNG (the web pages draw it under themselves, see Web/WebFiles "backdrop"). Any thread.</summary>
+    public static async Task<byte[]> PngAsync(Recipe recipe, int width, int height)
+    {
+        var pixels = Paint(recipe, width, height);
+        using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied,
+            (uint)width, (uint)height, 96, 96, pixels);
+        await encoder.FlushAsync();
+        var bytes = new byte[stream.Size];
+        stream.Seek(0);
+        using var reader = new Windows.Storage.Streams.DataReader(stream);
+        await reader.LoadAsync((uint)stream.Size);
+        reader.ReadBytes(bytes);
+        return bytes;
+    }
 
     /// <summary>
-    /// Paints the background for a window of <paramref name="dipWidth"/> × <paramref name="dipHeight"/> at <paramref name="scale"/>
-    /// and hands back a brush (null when a newer paint started meanwhile). The bitmap is at most 2560 pixels wide; above that it
-    /// is stretched, which the dither survives.
+    /// The same background as CSS gradients for the web pages: the browser draws (and dithers) them at the window's full
+    /// resolution on the GPU, where the painted PNG stretched from half size showed blotchy noise and blurry banding. Each
+    /// layer is blended over the page's base (<paramref name="baseColor"/>) at the recipe's alpha, as the PNG was; the
+    /// glows fade in many stops along the painter's falloff, interpolated in Oklab so the hue shifts evenly into the base.
     /// </summary>
-    public static async Task<Brush?> BrushAsync(Palette palette, double dipWidth, double dipHeight, double scale)
+    public static string Css(Recipe recipe, Color baseColor)
     {
-        int run = ++_run;
-        double k = Math.Min(scale, 2560 / Math.Max(1, dipWidth));
-        int w = Math.Max(16, (int)Math.Round(dipWidth * k)), h = Math.Max(16, (int)Math.Round(dipHeight * k));
-        var recipe = For(palette);
-        var pixels = await Task.Run(() => Paint(recipe, w, h));
-        if (run != _run) return null;
-        var bitmap = new WriteableBitmap(w, h);
-        using (var stream = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsStream(bitmap.PixelBuffer))
-            await stream.WriteAsync(pixels);
-        bitmap.Invalidate();
-        return new ImageBrush { ImageSource = bitmap, Stretch = Stretch.Fill };
+        double a = recipe.Alpha / 255.0;
+        Color Over(Color c) => Color.FromArgb(255, (byte)Math.Round(c.R * a + baseColor.R * (1 - a)),
+            (byte)Math.Round(c.G * a + baseColor.G * (1 - a)), (byte)Math.Round(c.B * a + baseColor.B * (1 - a)));
+        static string Rgba(Color c, double alpha) =>
+            $"rgba({c.R},{c.G},{c.B},{Math.Round(alpha, 4).ToString(System.Globalization.CultureInfo.InvariantCulture)})";
+        static string Pct(double v) => Math.Round(v * 100, 2).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+        string Glow(Color g, double strength, string size, string at)
+        {
+            var stops = new List<string>();
+            for (int i = 0; i <= 12; i++)
+            {
+                double d = i / 12.0;
+                stops.Add($"{Rgba(g, strength * a * Falloff(d))} {Pct(d)}");
+            }
+            return $"radial-gradient(in oklab circle {size} at {at}, {string.Join(", ", stops)})";
+        }
+        var layers = new List<string>
+        {
+            // The vignette: the corners about 18% deeper.
+            "radial-gradient(in oklab farthest-corner at 50% 45%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.012) 25%, rgba(0,0,0,0.045) 50%, rgba(0,0,0,0.1) 75%, rgba(0,0,0,0.17) 100%)",
+        };
+        if (recipe.Glow is { } g1) layers.Add(Glow(g1, 0.20, "95vw", "105% -15%"));
+        if (recipe.Glow2 is { } g2) layers.Add(Glow(g2, 0.09, "70vw", "-5% 105%"));
+        var top = Over(recipe.Top); var bottom = Over(recipe.Bottom);
+        var baseStops = new List<string>();
+        for (int i = 0; i <= 8; i++)
+        {
+            double v = i / 8.0, t = v * v * (3 - 2 * v);
+            baseStops.Add($"{Rgba(Mix(top, bottom, t), 1)} {Pct(v)}");
+        }
+        layers.Add($"linear-gradient(in oklab 180deg, {string.Join(", ", baseStops)})");
+        return string.Join(", ", layers);
     }
+
+    /// <summary>The glows' fade from the centre (0) to the edge (1): smoother than (1-d²)², with no shoulder at the rim.</summary>
+    static double Falloff(double d) { if (d >= 1) return 0; double f = 1 - d * d; return f * f * (1 - 0.35 * d * d); }
 }

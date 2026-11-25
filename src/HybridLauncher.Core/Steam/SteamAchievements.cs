@@ -153,34 +153,48 @@ public static class SteamAchievements
     /// The achievements of any game: Steam's for Steam games, the Steam emulator's (Goldberg / GSE) for games run through one
     /// when Settings → Features allows it. No network.
     /// </summary>
-    public static AchievementSet? ReadFor(Game game) => game switch
+    public static AchievementSet? ReadFor(Game game) => (game switch
     {
         { Store: GameStore.Steam, SteamAppId: { } id } => SettingsStore.Current.ReadSteamAchievements ? Read(id) : null,
         { EmulatorAppId: { } emu } when SettingsStore.Current.ReadSteamEmulator =>
             Achievements.LocalAchievements.Read(emu, game.EmulatorSettingsDir) is { Total: > 0 } set ? set : null,
         _ when Achievements.XboxAchievements.Applies(game) => Achievements.XboxAchievements.ReadCache(game)?.Set,
+        { Store: GameStore.Gog } when SettingsStore.Current.ReadGogAchievements && Accounts.GogAchievements.ProductId(game) is { } gogId =>
+            Accounts.GogAchievements.ReadCached(gogId),
         { Store: GameStore.Epic } => Accounts.EpicStats.ReadCached(game),
         _ => null,
-    };
+    }) ?? Achievements.AchievementCache.Read(game);
 
-    /// <summary><see cref="ReadFor"/>, plus Steam's global percentages when online.</summary>
+    /// <summary><see cref="ReadFor"/>, plus online sources and global percentages when reachable, saving an offline snapshot.</summary>
     public static async Task<AchievementSet?> LoadForAsync(Game game, CancellationToken ct = default)
     {
-        if (game is { Store: GameStore.Steam, SteamAppId: { } id }) return SettingsStore.Current.ReadSteamAchievements ? await LoadAsync(id, ct) : null;
-        if (Achievements.XboxAchievements.Applies(game)) return await Achievements.XboxAchievements.LoadAsync(game, ct);
-        if (Accounts.GogAchievements.ProductId(game) is { } gogId && await Accounts.GogAchievements.ReadAsync(gogId, ct) is { } gogSet) return gogSet;
-        if (game.Store == GameStore.Epic) return await Accounts.EpicStats.ReadAsync(game, ct);
-        var set = game is { EmulatorAppId: { } emu } && SettingsStore.Current.ReadSteamEmulator
-            ? await Achievements.LocalAchievements.LoadAsync(emu, game.EmulatorSettingsDir, ct)
-            : await Task.Run(() => ReadFor(game), ct);
-        if (set is null) return null;
-        try
+        AchievementSet? set = null;
+        if (game is { Store: GameStore.Steam, SteamAppId: { } id })
+            set = SettingsStore.Current.ReadSteamAchievements ? await LoadAsync(id, ct) : null;
+        else if (Achievements.XboxAchievements.Applies(game))
+            set = await Achievements.XboxAchievements.LoadAsync(game, ct);
+        else if (Accounts.GogAchievements.ProductId(game) is { } gogId && SettingsStore.Current.ReadGogAchievements)
+            set = await Accounts.GogAchievements.ReadAsync(gogId, ct);
+        else if (game.Store == GameStore.Epic)
+            set = await Accounts.EpicStats.ReadAsync(game, ct);
+        else
         {
-            var percents = await GlobalPercentagesAsync(set.AppId, ct);
-            foreach (var a in set.Items)
-                if (percents.TryGetValue(a.ApiName, out var p)) a.GlobalPercent = p;
+            set = game is { EmulatorAppId: { } emu } && SettingsStore.Current.ReadSteamEmulator
+                ? await Achievements.LocalAchievements.LoadAsync(emu, game.EmulatorSettingsDir, ct)
+                : await Task.Run(() => ReadFor(game), ct);
+            if (set is { Items.Count: > 0 })
+            {
+                try
+                {
+                    var percents = await GlobalPercentagesAsync(set.AppId, ct);
+                    foreach (var a in set.Items)
+                        if (percents.TryGetValue(a.ApiName, out var p)) a.GlobalPercent = p;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"Global achievement stats {set.AppId}: {ex.Message}"); }
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"Global achievement stats {set.AppId}: {ex.Message}"); }
+        if (set is { Total: > 0 }) Achievements.AchievementCache.Save(game, set);
+        else set = await Task.Run(() => ReadFor(game), ct);
         return set;
     }
 
@@ -188,9 +202,17 @@ public static class SteamAchievements
     public static async Task<AchievementSet?> LoadAsync(string appId, CancellationToken ct = default)
     {
         // Steam caches a game's achievements on this PC only once its own client has loaded them (2.0.0-rc.14: Cyberpunk 2077
-        // and others showed none): without that file, the account's public achievements page is read instead.
-        // All of it on a worker: the page's download continues where it was awaited, and its parse must not land on the UI thread.
-        var set = await Task.Run(async () => HasSchema(appId) ? Read(appId) : await CommunityAsync(appId, ct).ConfigureAwait(false) ?? Read(appId), ct);
+        // and others showed none): without that file, try the community page, then Steam's public achievement list (works offline
+        // on subsequent visits and even when the user's profile is private).
+        var set = await Task.Run(async () =>
+        {
+            if (HasSchema(appId)) return Read(appId);
+            if (await CommunityAsync(appId, ct).ConfigureAwait(false) is { } comm) return comm;
+            if (Read(appId) is { } localOrCached) return localOrCached;
+            try { await Achievements.SteamSchema.FetchAsync(appId, ct).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn($"Steam public schema {appId}: {ex.Message}"); }
+            return Read(appId);
+        }, ct);
         if (set is null || set.Items.Count == 0) return set;
         try
         {
@@ -203,22 +225,36 @@ public static class SteamAchievements
     }
 
     /// <summary>
-    /// Schema + unlocked state, no network. Without Steam's schema on this PC, the achievements last read from the account's
-    /// community page (<see cref="CommunityAsync"/>), if any; null otherwise.
+    /// Schema + unlocked state, no network. Checks Steam's client schema + user unlocks, else the community XML cache,
+    /// else Steam's public schema cache merged with any local unlock flags.
     /// </summary>
     public static AchievementSet? Read(string appId)
     {
         var schema = Schema(appId);
-        if (schema is null) return ReadCommunity(appId);
-        var unlocked = ReadUnlocked(appId);
-        var items = schema.Select(s => new Achievement
+        if (schema is not null)
         {
-            Key = s.Key, ApiName = s.ApiName, Name = s.Name, Description = s.Description, Hidden = s.Hidden,
-            IconUrl = s.IconUrl, IconGrayUrl = s.IconGrayUrl,
-            Unlocked = unlocked.ContainsKey(s.Key),
-            UnlockedAt = unlocked.TryGetValue(s.Key, out var t) ? t : null,
-        }).ToList();
-        return new AchievementSet(appId, items);
+            var unlocked = ReadUnlocked(appId);
+            var items = schema.Select(s => new Achievement
+            {
+                Key = s.Key, ApiName = s.ApiName, Name = s.Name, Description = s.Description, Hidden = s.Hidden,
+                IconUrl = s.IconUrl, IconGrayUrl = s.IconGrayUrl,
+                Unlocked = unlocked.ContainsKey(s.Key),
+                UnlockedAt = unlocked.TryGetValue(s.Key, out var t) ? t : null,
+            }).ToList();
+            return new AchievementSet(appId, items);
+        }
+        if (ReadCommunity(appId) is { } comm) return comm;
+        if (Achievements.SteamSchema.Cached(appId) is { Count: > 0 } pub)
+        {
+            // Keep global percentages already fetched on SteamSchema when no user stats bin unlocked info exists.
+            var items = pub.Select(s => new Achievement
+            {
+                Key = s.Key, ApiName = s.ApiName, Name = s.Name, Description = s.Description, Hidden = s.Hidden,
+                IconUrl = s.IconUrl, IconGrayUrl = s.IconGrayUrl, GlobalPercent = s.GlobalPercent,
+            }).ToList();
+            return new AchievementSet(appId, items);
+        }
+        return null;
     }
 
     /// <summary>The unlocked achievements as "statId:bit" keys with their unlock time (null when Steam has none).</summary>
@@ -348,6 +384,7 @@ public static class SteamAchievements
 
     // Read from several workers at once (one per game): added to under a lock.
     static readonly HashSet<string> CommunityWarned = [];
+    static int _unreadableWarned;
     static bool FirstWarning(string appId) { lock (CommunityWarned) return CommunityWarned.Add(appId); }
 
     public static AchievementSet? ParseCommunity(string appId, string xml, bool quiet = false)
@@ -357,7 +394,8 @@ public static class SteamAchievements
         catch (System.Xml.XmlException)
         {
             // An HTML page instead of the XML (Steam's error or sign-in page).
-            if (!quiet && FirstWarning(appId)) Log.Warn($"Steam achievements of {appId}: the community page is not readable");
+            if (!quiet && FirstWarning(appId) && Interlocked.Increment(ref _unreadableWarned) <= 1)
+                Log.Info($"Steam achievements of {appId}: the community page is not readable (private or unavailable; suppressing further repeats)");
             return null;
         }
         var root = doc.Root;

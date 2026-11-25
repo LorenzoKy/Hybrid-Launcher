@@ -1,0 +1,138 @@
+// The web pages. Each page is made the first time it is shown and then kept: going from one to the other, or back to one,
+// only changes which shows (the snappy rule "a return never rebuilds"), and each keeps its scroll where it was left.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { fire, routeAt, useStore } from "./bridge";
+import { ContextMenu } from "./components/ContextMenu";
+import { CustomizeModal } from "./components/CustomizeModal";
+import { Properties } from "./components/Properties";
+import { FiltersPopover } from "./components/FiltersPopover";
+import { FriendsModal } from "./components/FriendsModal";
+import { ScrollToTop } from "./components/ScrollToTop";
+import { Sidebar } from "./components/Sidebar";
+import { TitleBar } from "./components/TitleBar";
+import { ToastStack } from "./components/ToastStack";
+import { ModJobBar } from "./components/ModJobBar";
+import { Downloads } from "./pages/Downloads";
+import { Game } from "./pages/Game";
+import { GameFluent } from "./pages/GameFluent";
+import { GameShadcn } from "./pages/GameShadcn";
+import { Home } from "./pages/Home";
+import { Modals } from "./components/Modal";
+import { Tour } from "./components/Tour";
+import { FeaturePicker } from "./components/FeaturePicker";
+import { Hardware } from "./pages/Hardware";
+import { Library } from "./pages/Library";
+import { Profile } from "./pages/Profile";
+import { Settings } from "./pages/Settings";
+import { BigPicture } from "./bigpicture/BigPicture";
+import { BpProperties } from "./bigpicture/BpProperties";
+import { playBpSound } from "./bigpicture/bpAudio";
+import { measureShow } from "./timing";
+import { onScaleChange, pageWidth } from "./scale";
+
+// Which drawing of the game page: the build's VITE_GAME_STYLE (fluent, shadcn or classic), or ?style= in the browser.
+const gameStyle = new URLSearchParams(location.search).get("style") ?? (import.meta.env.VITE_GAME_STYLE as string | undefined) ?? "shadcn";
+
+export function App() {
+  const ready = useStore((s) => s.ready);
+  const route = useStore((s) => s.route);
+  const routeId = useStore((s) => s.routeId);
+  const shell = useStore((s) => s.shell);
+  const stageRef = useRef<HTMLElement>(null);
+  const [made] = useState(() => new Set<string>(["library", "downloads"]));
+  const [compact, setCompact] = useState(() => pageWidth() < 760);
+  const [paneOpen, setPaneOpen] = useState(true);
+  const [paneWidth, setPaneWidth] = useState(312);
+  const [sbResizing, setSbResizing] = useState(false);
+
+  useEffect(() => {
+    if (shell?.sidebar) {
+      setPaneOpen(shell.sidebar.open);
+      setPaneWidth(shell.sidebar.width || 312);
+    }
+  }, [shell?.sidebar.open, shell?.sidebar.width]);
+
+  useEffect(() => {
+    const onResize = () => setCompact(pageWidth() < 760);
+    window.addEventListener("resize", onResize);
+    const off = onScaleChange(onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      off();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (shell?.window.bigPicture) return;
+      if (e.key === "F11" || (e.altKey && e.key === "Enter")) {
+        e.preventDefault();
+        fire("shell.bigPicture", { on: true });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shell?.window.bigPicture]);
+
+  if (route) made.add(route);
+  useLayoutEffect(() => {
+    if (ready && route && routeAt() > 0) measureShow(route, routeAt());
+  }, [ready, route]);
+  const bigPicture = !!shell?.window.bigPicture;
+  const prevBpRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    if ((prevBpRef.current === null && bigPicture) || (prevBpRef.current !== null && prevBpRef.current !== bigPicture)) {
+      playBpSound(bigPicture ? "enter" : "exit");
+    }
+    prevBpRef.current = bigPicture;
+  }, [ready, bigPicture]);
+
+  if (!ready) return null;
+
+  return (
+    <div className={"shell-root" + (sbResizing ? " sb-resizing" : "")}>
+      {!bigPicture && <TitleBar paneWidth={paneWidth} paneOpen={paneOpen} compact={compact} />}
+      <div className="shell-body">
+        {!bigPicture && (
+          <Sidebar
+            width={paneWidth}
+            open={compact ? false : paneOpen}
+            compact={compact}
+            onResizingChange={setSbResizing}
+            onWidthChange={(w, save) => {
+              setPaneWidth(w);
+              if (save) fire("shell.pane", { width: w, save: true });
+            }}
+            onToggleOpen={() => {
+              const next = !paneOpen;
+              setPaneOpen(next);
+              fire("shell.pane", { open: next });
+            }}
+          />
+        )}
+        <main className="page-stage" ref={stageRef}>
+          {made.has("library") && <Library active={route === "library"} />}
+          {made.has("downloads") && <Downloads active={route === "downloads"} />}
+          {made.has("hardware") && <Hardware active={route === "hardware"} />}
+          {made.has("profile") && <Profile active={route === "profile"} />}
+          {made.has("settings") && <Settings active={route === "settings"} />}
+          {made.has("game") && (gameStyle === "classic" ? <Game active={route === "game"} /> : gameStyle === "shadcn" ? <GameShadcn active={route === "game"} /> : <GameFluent active={route === "game"} />)}
+          {made.has("home") && <Home active={route === "home"} />}
+          <ScrollToTop stageRef={stageRef} route={route} routeId={routeId} />
+        </main>
+      </div>
+      {bigPicture && <BigPicture />}
+      <ContextMenu />
+      <FiltersPopover />
+      <FriendsModal />
+      <ToastStack />
+      <ModJobBar bigPicture={bigPicture} />
+      {bigPicture ? <BpProperties /> : <Properties />}
+      <CustomizeModal />
+      <FeaturePicker />
+      <Modals />
+      <Tour />
+    </div>
+  );
+}

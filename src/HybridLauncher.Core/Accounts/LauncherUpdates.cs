@@ -139,6 +139,19 @@ public static class LauncherUpdates
             count++;
             try
             {
+                if (install.Store == GameStore.Steam)
+                {
+                    // A new build, or new files under the same build in a depot Steam put in (3.0.0-rc.1: Apex Legends' EA installer).
+                    var (build, manifests) = await SteamAccount.LatestDepotsAsync(install.Id["steam:".Length..], install.Depots.Keys, ct);
+                    if (build is not { Length: > 0 }) continue;
+                    var changed = ChangedDepots(install, manifests);
+                    if (!build.Equals(Installed(install) ?? "", StringComparison.OrdinalIgnoreCase) || changed.Count > 0)
+                    {
+                        if (changed.Count > 0) Log.Info($"Update check: {install.Name} has new files in depot(s) {string.Join(", ", changed)} (build {build})");
+                        found.Add(new LauncherUpdate(install, game, build));
+                    }
+                    continue;
+                }
                 var latest = await LatestAsync(install, game, ct);
                 if (latest is { Length: > 0 } && !latest.Equals(Installed(install) ?? "", StringComparison.OrdinalIgnoreCase))
                     found.Add(new LauncherUpdate(install, game, latest));
@@ -149,6 +162,10 @@ public static class LauncherUpdates
             : "Update check: " + string.Join(", ", found.Select(u => $"{u.Install.Name} ({u.Install.Store}) {Installed(u.Install) ?? "?"} → {u.Latest}")));
         return found;
     }
+
+    /// <summary>The depots Steam put in whose public manifest is not the one installed (a depot Steam no longer lists is left alone).</summary>
+    public static List<uint> ChangedDepots(LauncherInstall install, IReadOnlyDictionary<uint, ulong> latest) =>
+        install.Depots.Where(d => d.Value != 0 && latest.TryGetValue(d.Key, out var m) && m != d.Value).Select(d => d.Key).OrderBy(d => d).ToList();
 
     /// <summary>
     /// After Hybrid Launcher updated a launcher's game: the launcher's record says the new build where Hybrid Launcher can write it

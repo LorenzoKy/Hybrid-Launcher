@@ -4,14 +4,6 @@ using HybridLauncher.Core.Accounts;
 using HybridLauncher.Core.Achievements;
 using HybridLauncher.Core.Steam;
 using HybridLauncher.Helpers;
-using Microsoft.UI;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 
 namespace HybridLauncher;

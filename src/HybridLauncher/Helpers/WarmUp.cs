@@ -1,7 +1,6 @@
 using HybridLauncher.Core;
 using HybridLauncher.Core.Media;
 using HybridLauncher.Core.Opti;
-using Microsoft.UI.Dispatching;
 
 namespace HybridLauncher.Helpers;
 
@@ -30,6 +29,7 @@ public static class WarmUp
             .ThenByDescending(g => AppState.IsPinned(g.Id))
             .ThenByDescending(g => s.For(g.Id).LastPlayed ?? DateTime.MinValue)
             .ToList();
+        CacheJanitor.SetProtectedAppIds(games.Where(g => !g.NotInstalled).Select(g => g.SteamAppId ?? g.EmulatorAppId));
         bool first = !s.CacheWarmed;
         var exes = games.ToDictionary(g => g.Id, g => Core.Detection.GameScanner.EffectiveExe(g, s.For(g.Id)), StringComparer.OrdinalIgnoreCase);
         _ = Task.Run(async () =>
@@ -75,9 +75,14 @@ public static class WarmUp
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var ct = cts.Token;
-        var art = await GameInfo.GetAsync(game, ct);
+        var artTask = GameInfo.GetAsync(game, ct);
+        var achTask = Core.Steam.SteamAchievements.LoadForAsync(game, ct);
+        var art = await artTask;
         var appId = art.SteamAppId ?? game.SteamAppId;
+        if (!game.NotInstalled && appId is not null) CacheJanitor.Touch(Path.Combine(AppInfo.CacheDir, "store", $"app-{appId}.json"));
         var name = GameNames.PlainOrClean(GameNames.LookupName(game));
+        var storeTask = appId is not null ? StoreDetails.GetAsync(appId, ct) : Task.FromResult<StoreDetails?>(null);
+        var eventsTask = appId is not null ? GameEvents.ForAppAsync(appId, ct) : Task.FromResult<List<GameEvent>>([]);
         var work = new List<Task>
         {
             Pcgw.GetAsync(game, appId, ct),
@@ -85,17 +90,41 @@ public static class WarmUp
             HowLongToBeat.GetAsync(name, ct),
             // The library's cover and the Dashboard's achievements card.
             GameInfo.GetCoverAsync(game, ct),
-            Core.Steam.SteamAchievements.LoadForAsync(game, ct),
+            achTask,
+            storeTask,
+            eventsTask,
         };
         if (!game.NotInstalled) work.Add(GraphicsApi.GetAsync(game, exe, appId, ct));
-        if (appId is not null)
-        {
-            work.Add(StoreDetails.GetAsync(appId, ct));
-            work.Add(SteamReviews.GetAsync(appId, ct));
-            // The Dashboard's news and updates.
-            work.Add(GameEvents.ForAppAsync(appId, ct));
-        }
+        if (appId is not null) work.Add(SteamReviews.GetAsync(appId, ct));
         try { await Task.WhenAll(work); }
         catch (Exception ex) when (ex is not OperationCanceledException) { Log.Info($"Warm-up of {game.Name}: {ex.GetBaseException().Message}"); }
+
+        if (Core.Net.Http.IsLikelyOffline) return;
+
+        // Pre-cache viewable screenshots & spotlight images first for installed games (few items, fast),
+        // then achievement icons onto disk with its own timeout so large icon lists cannot starve media.
+        if (!game.NotInstalled)
+        {
+            var mediaUrls = new List<string?>();
+            if (storeTask.IsCompletedSuccessfully && storeTask.Result is { } store)
+            {
+                foreach (var sc in store.Screenshots.Take(6)) mediaUrls.Add(sc.Thumbnail);
+                foreach (var sc in store.Screenshots.Take(3)) mediaUrls.Add(sc.Full);
+                foreach (var mv in store.Movies.Take(3)) mediaUrls.Add(mv.Thumbnail);
+            }
+            if (eventsTask.IsCompletedSuccessfully && GameEvents.Spotlight(eventsTask.Result) is { } spot)
+                mediaUrls.Add(spot.Image ?? (appId is not null ? GameNews.SteamHeader(appId) : null));
+            using var mediaCts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            await MediaCache.PrefetchAsync(mediaUrls, "media", maxCount: 16, mediaCts.Token);
+        }
+
+        if (achTask.IsCompletedSuccessfully && achTask.Result is { Items.Count: > 0 } achSet)
+        {
+            var iconUrls = achSet.Items
+                .OrderByDescending(a => a.Unlocked)
+                .SelectMany(a => new[] { a.Unlocked ? a.IconUrl : a.IconGrayUrl ?? a.IconUrl, a.IconUrl });
+            using var achCts = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            await MediaCache.PrefetchAsync(iconUrls, "ach", maxCount: game.NotInstalled ? 40 : 250, achCts.Token);
+        }
     }
 }

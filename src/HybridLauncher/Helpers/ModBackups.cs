@@ -1,6 +1,4 @@
 using HybridLauncher.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace HybridLauncher.Helpers;
 
@@ -28,27 +26,19 @@ public static class ModBackups
             case "replace": return false;
             case not "ask": return true;
         }
-        if (App.Window?.Content?.XamlRoot is not { } root) return true;
-        var dialog = new ContentDialog
+        // The web pages ask with their own window.
         {
-            XamlRoot = root,
-            RequestedTheme = (App.Window.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default,
-            Title = L.F("Install {0} in {1}", mod, game),
-            Content = new TextBlock
+            var modal = Web.WebDialogs.Open(new System.Text.Json.Nodes.JsonObject
             {
-                TextWrapping = TextWrapping.Wrap,
-                Text = L.T("Files of the game that the mod replaces can be backed up first: uninstalling the mod then puts them back. Without a backup they are simply replaced, and uninstalling only removes the mod's files."),
-            },
-            PrimaryButtonText = L.T("Back up and install"),
-            SecondaryButtonText = L.T("Just replace"),
-            CloseButtonText = L.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-        };
-        return await dialog.ShowOnceAsync() switch
-        {
-            ContentDialogResult.Primary => true,
-            ContentDialogResult.Secondary => false,
-            _ => null,
-        };
+                ["title"] = L.F("Install {0} in {1}", mod, game),
+                ["body"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode)L.T("Files of the game that the mod replaces can be backed up first: uninstalling the mod then puts them back. Without a backup they are simply replaced, and uninstalling only removes the mod's files.")),
+                ["buttons"] = new System.Text.Json.Nodes.JsonArray(
+                    (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("cancel", L.T("Cancel")),
+                    (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("replace", L.T("Just replace")),
+                    (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("backup", L.T("Back up and install"), "accent")),
+                ["default"] = "backup",
+            });
+            return Web.WebBridge.Str(await modal.NextAsync(), "button") switch { "backup" => true, "replace" => false, _ => null };
+        }
     }
 }

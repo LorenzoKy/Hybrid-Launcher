@@ -1,0 +1,200 @@
+/* The game page's Dashboard (DashboardView): the main column of flat sections beside the coloured side cards. */
+
+/* A card's own fill under its colour wash: the theme's card with body enough to read on any painted background or art
+   (the theme's 5% white alone vanished on light art and bright palettes). */
+:root {
+  --dashFill: linear-gradient(var(--card), var(--card)), color-mix(in srgb, var(--solidBase) 55%, transparent);
+  /* RowStyle: the rows inside cards (activity, news, tiles) as one family, matching WinUI LayerOnAcrylicFillColorDefaultBrush (#13FFFFFF). */
+  --rowFill: var(--layer, rgba(255, 255, 255, 0.075));
+}
+:root[data-theme="light"] {
+  --dashFill: linear-gradient(var(--card), var(--card)), color-mix(in srgb, var(--solidBase) 70%, transparent);
+  --rowFill: color-mix(in srgb, var(--solidBase) 55%, rgba(0, 0, 0, 0.03));
+}
+
+.dash { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 500px); column-gap: 40px; row-gap: 30px; max-width: 1840px; margin: 0 auto; width: 100%; padding: 6px 4px 0; align-items: start; }
+@container gp (max-width: 1100px) { .dash { grid-template-columns: minmax(0, 1fr); } }
+.dash-main { display: flex; flex-direction: column; gap: 30px; min-width: 0; }
+.dash-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dash-flat { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dash-flat.media { gap: 8px; }
+.dash-rule { height: 1px; margin: 12px 0 2px; }
+.dash-card { border-radius: 10px; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; box-shadow: inset 0 0 0 1px var(--cardStrokeSoft); }
+.dash-card.spot { padding: 18px 20px 20px; }
+.dash-head { display: flex; align-items: center; gap: 10px; padding: 2px 0 2px 6px; margin: -2px 0 -2px -6px; border-radius: 6px; min-height: 30px; }
+.dash-head:hover { background: var(--subtle3); }
+.dash-head.media { justify-content: flex-end; }
+.dash-title { flex: 1; min-width: 0; font-size: calc(19px * (1 + var(--tsx, 0) * 1)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-head.flat .dash-title { font-size: calc(20px * (1 + var(--tsx, 0) * 1)); font-weight: 600; }
+.dash-extra { display: flex; align-items: center; gap: 8px; }
+.dash-chev { padding: 6px 8px; display: inline-flex; transition: transform 0.18s; transform: rotate(-90deg); opacity: 0.85; }
+.dash-chev.open { transform: rotate(0deg); }
+.dash-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.dash-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; animation: dashIn 0.18s ease-out; }
+@keyframes dashIn { from { opacity: 0; } }
+.dash-cap { font-size: calc(11px * (1 + var(--tsx, 0) * 1)); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px; }
+.dash-day { font-size: calc(11px * (1 + var(--tsx, 0) * 1)); text-transform: uppercase; letter-spacing: 0.08em; margin: 6px 0; }
+.act-wrap:first-child .dash-day { margin-top: 0; }
+
+/* The media viewer: compact and centered like WinUI, one picture/trailer over a strip of thumbnails. */
+.dash-media { display: flex; flex-direction: column; gap: 10px; max-width: 780px; width: 100%; margin: 0 auto; }
+
+/* Steam-style About this game: centered column with LEFT-aligned prose, hairline under title, compressed preview. */
+.dash-about { max-width: 760px; width: 100%; margin: 0 auto; text-align: left; }
+.dash-about-head {
+  font-size: calc(15px * (1 + var(--tsx, 0) * 0.6)); font-weight: 600; color: var(--text);
+  padding-bottom: 8px; margin-bottom: 14px;
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, color-mix(in srgb, var(--accentText) 42%, rgba(255, 255, 255, 0.16)), rgba(255, 255, 255, 0.08) 55%, transparent) 1;
+}
+.dash-about .gp-rich { text-align: left; font-size: calc(14px * (1 + var(--tsx, 0) * 1)); line-height: 1.62; color: var(--text2); }
+:root[data-theme="light"] .dash-about .gp-rich { color: var(--text2); }
+.dash-about .gp-rich p { margin: 0 0 11px; }
+.dash-about .gp-rich-h { font-size: calc(14.5px * (1 + var(--tsx, 0) * 1)); font-weight: 600; color: var(--text); margin: 16px 0 6px; }
+.dash-about .gp-rich-li { padding-left: 12px; margin-bottom: 5px; }
+.dash-about .gp-rich img { margin: 12px auto; border-radius: 8px; }
+.dash-about .gp-more { max-height: 290px; -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
+.dash-about .gp-more.open { max-height: none; -webkit-mask-image: none; mask-image: none; }
+.dash-stage { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: rgba(0, 0, 0, 0.35); box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.8); }
+.dash-stage.skeleton { background: var(--subtle3); }
+.dash-stage img, .dash-stage video { width: 100%; height: 100%; object-fit: cover; display: block; animation: dashIn 0.25s ease-out; }
+.dash-stage video { object-fit: contain; background: #000; }
+.dash-stage-play { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; border-radius: 38px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(12px); color: #fff; display: flex; align-items: center; justify-content: center; }
+.dash-stage-play:hover { background: rgba(0, 0, 0, 0.72); }
+.dash-strip-wrap { position: relative; }
+.dash-strip { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+.dash-thumb { position: relative; flex: none; width: calc((100% - 48px) / 7); min-width: 120px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; scroll-snap-align: start; opacity: 0.78; transition: opacity 0.15s; }
+.dash-thumb:hover, .dash-thumb.on { opacity: 1; }
+.dash-thumb.on::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 82%, transparent); }
+.dash-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dash-thumb-play { position: absolute; inset: 0; margin: auto; width: 30px; height: 30px; border-radius: 15px; background: rgba(0, 0, 0, 0.55); color: #fff; display: flex; align-items: center; justify-content: center; }
+.dash-strip-next { position: absolute; right: 0; top: 0; bottom: 0; width: 28px; color: #fff; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.55)); border-radius: 0 6px 6px 0; display: flex; align-items: center; justify-content: center; }
+
+/* The Spotlight. */
+.spot-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: 20px; align-items: center; }
+@container gp (max-width: 900px) { .spot-grid { grid-template-columns: minmax(0, 1fr); } }
+.spot-pic { width: 100%; max-width: 440px; min-height: 170px; max-height: 250px; object-fit: cover; border-radius: 8px; }
+.spot-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.solid-pill { padding: 3px 8px; border-radius: 4px; color: #111; font-size: calc(12px * (1 + var(--tsx, 0) * 1)); font-weight: 600; letter-spacing: 0.06em; }
+.spot-title { font-size: calc(21px * (1 + var(--tsx, 0) * 1)); font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.spot-title.major { font-size: calc(24px * (1 + var(--tsx, 0) * 1)); }
+.spot-lead { font-size: calc(15px * (1 + var(--tsx, 0) * 1)); line-height: 1.55; color: var(--text2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.spot-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@container gp (max-width: 900px) { .spot-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.spot-tile { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 9px 12px 10px; border-radius: 8px; background: var(--rowFill); box-shadow: inset 0 0 0 1px var(--rowStrokeSoft); min-width: 0; }
+.spot-tile:hover { background: var(--subtle2); }
+.spot-tile b { font-size: calc(14.5px * (1 + var(--tsx, 0) * 1)); font-weight: 600; }
+.spot-tile span { font-size: calc(13.5px * (1 + var(--tsx, 0) * 1)); line-height: 1.5; color: var(--text2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dash-bullets { display: flex; flex-direction: column; gap: 5px; }
+.dash-bullets div { display: flex; gap: 10px; align-items: baseline; }
+.dash-bullets i { width: 6px; height: 6px; border-radius: 3px; flex: none; transform: translateY(-2px); }
+
+/* News and updates: WinUI inline flat underline tabs + Version history pill in header. */
+.dash-news-controls { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dash-tabs { display: inline-flex; align-items: center; gap: 2px; }
+.dash-tab {
+  position: relative; padding: 4px 10px 6px; border-radius: 5px;
+  font-size: calc(13px * (1 + var(--tsx, 0) * 0.8)); font-weight: 500; color: var(--text2);
+  transition: color var(--duration-quick) var(--ease-smooth-out), background var(--duration-quick) var(--ease-smooth-out);
+}
+.dash-tab:hover { color: var(--text); background: var(--subtle3); }
+.dash-tab.on { color: var(--text); font-weight: 600; }
+.dash-tab.on::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px;
+  border-radius: 2px; background: var(--accent);
+}
+.dash-history-pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 10px; border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--control));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--text); font-size: calc(12.5px * (1 + var(--tsx, 0) * 0.8)); font-weight: 500;
+  transition: background var(--duration-quick) var(--ease-smooth-out);
+}
+.dash-history-pill:hover { background: color-mix(in srgb, var(--accent) 24%, var(--control2)); }
+.dash-history-count {
+  padding: 1px 6px; border-radius: 4px; font-size: calc(11px * (1 + var(--tsx, 0) * 0.5)); font-weight: 600;
+  background: rgba(255, 255, 255, 0.12); color: var(--text);
+}
+.dash-news { display: flex; gap: 14px; padding: 10px; border-radius: 8px; text-align: left; background: var(--rowFill); box-shadow: inset 0 0 0 1px var(--rowStrokeSoft); }
+.dash-news:hover { background: var(--subtle2); }
+.dash-news img { width: 184px; aspect-ratio: 184 / 69; object-fit: cover; border-radius: 6px; flex: none; }
+.dash-kind { font-size: calc(11px * (1 + var(--tsx, 0) * 1)); font-weight: 600; letter-spacing: 0.08em; }
+.dash-news-title { font-weight: 600; font-size: calc(14.5px * (1 + var(--tsx, 0) * 1)); margin-top: 2px; }
+.dash-news-ex { color: var(--text2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: calc(13px * (1 + var(--tsx, 0) * 1)); margin-top: 2px; }
+.dash-news-pts { display: flex; flex-direction: column; gap: 2px; margin-top: 5px; }
+.dash-news-ver { display: flex; align-items: center; gap: 6px; font-size: calc(12px * (1 + var(--tsx, 0) * 0.8)); color: var(--text2); min-width: 0; }
+.dash-news-ver i { width: 4px; height: 4px; border-radius: 2px; flex: none; background: var(--accentText); }
+.dash-reqs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+
+/* Achievements (WinUI DashboardView.FillAchievements parity). */
+.ach-top { display: flex; gap: 18px; align-items: center; }
+.ach-ring { position: relative; width: 86px; height: 86px; flex: none; }
+.ach-ring-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: calc(21px * (1 + var(--tsx, 0) * 0.8)); font-weight: 600; color: var(--text); }
+.ach-ring-num small { font-size: 0.55em; margin-top: 0.25em; margin-left: 1px; }
+.ach-count { font-size: calc(26px * (1 + var(--tsx, 0) * 1)); font-weight: 600; line-height: 1.2; }
+.ach-count span { font-size: 0.7em; font-weight: 600; color: var(--text2); }
+.gold-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.13); margin-top: 2px; overflow: hidden; }
+.gold-bar div { height: 100%; border-radius: 3px; background: linear-gradient(90deg, rgb(182, 110, 18), var(--tintGold) 80%, #FFF1C4); }
+.tier-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px 4px 9px; border-radius: 12px; background: rgba(255, 255, 255, 0.11); }
+.ach-prev { position: relative; display: flex; gap: 14px; align-items: center; padding: 12px; border-radius: 12px; overflow: hidden; background: linear-gradient(135deg, rgba(242, 184, 46, 0.2), rgba(242, 184, 46, 0.05)); }
+.ach-prev-glow { position: absolute; left: -8px; top: 50%; width: 104px; height: 104px; margin-top: -52px; border-radius: 50%; background: radial-gradient(closest-side, rgba(242, 184, 46, 0.44), transparent); pointer-events: none; }
+.ach-prev-icon { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; flex: none; display: flex; align-items: center; justify-content: center; }
+.ach-prev-icon img { width: 100%; height: 100%; object-fit: cover; }
+.ach-prev-name { font-size: calc(15px * (1 + var(--tsx, 0) * 1)); font-weight: 600; }
+.ach-prev-desc { color: var(--text2); font-size: calc(13px * (1 + var(--tsx, 0) * 1)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ach-icons { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.ach-tile { aspect-ratio: 1; max-width: 64px; width: 100%; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.ach-tile img { width: 100%; height: 100%; object-fit: cover; }
+.ach-tile.more { background: rgba(128, 128, 128, 0.18); font-size: 15px; font-weight: 600; opacity: 0.88; }
+.ach-tile.more:hover { background: rgba(128, 128, 128, 0.28); }
+
+/* Activity (compact WinUI sizing), Mods, Controllers, Scores. */
+.act-wrap { display: flex; flex-direction: column; }
+.act-wrap .dash-day { font-size: calc(11px * (1 + var(--tsx, 0) * 0.8)); margin: 4px 0 3px; }
+.act-wrap:first-child .dash-day { margin-top: 0; }
+.act-row { display: flex; align-items: center; gap: 9px; padding: 6px 10px 6px 9px; border-radius: 8px; background: var(--rowFill); box-shadow: inset 0 0 0 1px var(--rowStrokeSoft); margin-bottom: 4px; }
+.act-pic { width: 26px; height: 26px; border-radius: 5px; object-fit: cover; flex: none; }
+.act-lead { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; flex: none; }
+.act-title { font-weight: 600; font-size: calc(13px * (1 + var(--tsx, 0) * 0.9)); line-height: 1.25; }
+.act-detail { color: var(--text2); font-size: calc(11.5px * (1 + var(--tsx, 0) * 0.9)); line-height: 1.25; }
+.act-time { font-size: 11px; opacity: 0.6; flex: none; }
+.mod-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; background: var(--rowFill); box-shadow: inset 0 0 0 1px var(--rowStrokeSoft); text-align: left; min-width: 0; }
+.mod-row:hover { background: var(--subtle2); }
+.mod-row i { width: 8px; height: 8px; border-radius: 4px; flex: none; }
+.mod-row .gp-dim { margin-left: auto; }
+.tone-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; }
+.tone-pill { padding: 4px 9px; border-radius: 10px; font-size: calc(12px * (1 + var(--tsx, 0) * 1)); font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; }
+.hltb-tile {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 14px; border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--rowStrokeSoft);
+}
+.hltb-lbl { font-size: calc(15px * (1 + var(--tsx, 0) * 1)); font-weight: 600; color: var(--text); }
+.hltb-val { font-size: calc(20px * (1 + var(--tsx, 0) * 0.6)); font-weight: 600; white-space: nowrap; }
+
+.score-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.score-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.score-box {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; width: 100%; min-width: 0;
+  box-shadow: inset 0 0 0 1px var(--rowStrokeSoft);
+  transition: filter var(--duration-quick) var(--ease-smooth-out);
+}
+.score-box:hover { filter: brightness(1.1); }
+.score-badge {
+  width: 44px; height: 44px; border-radius: 8px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #0b1110; font-size: calc(16px * (1 + var(--tsx, 0) * 0.5)); font-weight: 700;
+}
+.score-badge.round { border-radius: 22px; }
+.score-k { font-size: calc(10.5px * (1 + var(--tsx, 0) * 1)); font-weight: 600; letter-spacing: 0.07em; color: var(--text3); }
+.score-v { font-size: calc(13.5px * (1 + var(--tsx, 0) * 1)); font-weight: 600; line-height: 1.25; }
+
+.dash-details { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dash-detail-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: baseline; min-width: 0; }
+.dash-detail-k { font-size: calc(11px * (1 + var(--tsx, 0) * 1)); font-weight: 600; letter-spacing: 0.06em; color: var(--text3); }
+.dash-detail-v { font-size: calc(13px * (1 + var(--tsx, 0) * 1)); color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.dash-url { max-width: 100%; display: block; text-align: left; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * (1 + var(--tsx, 0) * 1)); }
+
+/* Cards follow WinUI CardStyle (var(--card) flat, var(--cardGrad) when Shading is on). */
+.dash-card .muted { font-size: calc(13px * (1 + var(--tsx, 0) * 1)); }
+.btn.small { height: auto; padding: 3px 9px 4px; min-height: 0; font-size: calc(13px * (1 + var(--tsx, 0) * 1)); gap: 5px; }
