@@ -44,7 +44,7 @@
 }
 
 .bp-root .small {
-  font-size: 13px;
+  font-size: var(--bp-deck-tiny, 14px);
 }
 
 .bp-root,
@@ -2187,50 +2187,7 @@ body.in-bp * {
   letter-spacing: -0.025em;
 }
 
-.bp-dl-subtabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.bp-dl-subtab {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 13px 22px;
-  border-radius: 16px;
-  font-size: 16.5px;
-  font-weight: 700;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.8);
-  transition: background var(--bp-dur-ui) var(--bp-ease), border-color var(--bp-dur-ui) var(--bp-ease), color var(--bp-dur-ui) var(--bp-ease);
-}
-
-.bp-dl-subtab:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
-}
-
-.bp-dl-subtab.on {
-  background: color-mix(in srgb, var(--accent, #783ce6) 28%, rgba(255, 255, 255, 0.1));
-  border-color: color-mix(in srgb, var(--accentText, #be96ff) 64%, rgba(255, 255, 255, 0.35));
-  color: #ffffff;
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent, #783ce6) 28%, transparent);
-}
-
-.bp-dl-subtab-pill {
-  padding: 2px 9px;
-  border-radius: 99px;
-  font-size: 13px;
-  font-weight: 700;
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.bp-dl-subtab.on .bp-dl-subtab-pill {
-  background: var(--accent, #783ce6);
-  color: var(--onAccent, #ffffff);
-}
+/* The Downloads list on the left is drawn as Settings' categories (bp-settings.css); its old boxed tabs went in rc.10. */
 
 .bp-dl-stats {
   display: grid;
@@ -3446,158 +3403,7 @@ body.pad-focus .bp-root .bp-play-btn:focus {
   flex: none;
 }
 
-.bp-auto-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.bp-auto-hero {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--accent, #783ce6) 15%, rgba(18, 20, 32, 0.92)), rgba(10, 12, 20, 0.94));
-}
-
-.bp-auto-hero-top {
-  display: grid;
-  grid-template-columns: minmax(280px, 1.15fr) minmax(260px, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.bp-auto-plan-box {
-  padding: 14px 18px;
-  border-radius: 16px;
-  background: rgba(8, 10, 18, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-}
-
-.bp-auto-plan-lbl {
-  font-size: 13px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.68);
-}
-
-.bp-auto-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding-top: 6px;
-}
-
-.bp-auto-shell {
-  display: grid;
-  grid-template-columns: 340px 1fr;
-  gap: 22px;
-  align-items: start;
-}
-
-.bp-auto-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 18px;
-  border-radius: 22px;
-  background: rgba(14, 16, 26, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.bp-auto-nav-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 6px 8px;
-  font-size: 13px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.68);
-}
-
-.bp-auto-mod-row {
-  width: 100%;
-  text-align: left;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 15px 16px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-  transition: background var(--bp-dur-ui) var(--bp-ease), border-color var(--bp-dur-ui) var(--bp-ease);
-}
-
-.bp-auto-mod-row:hover,
-.bp-auto-mod-row.focused {
-  background: color-mix(in srgb, var(--accent, #783ce6) 18%, rgba(255, 255, 255, 0.08));
-  border-color: color-mix(in srgb, var(--accentText, #be96ff) 52%, rgba(255, 255, 255, 0.22));
-}
-
-.bp-auto-mod-row.on {
-  border-color: color-mix(in srgb, var(--accentText, #be96ff) 48%, rgba(255, 255, 255, 0.18));
-}
-
-.bp-auto-mod-row.remove {
-  border-color: rgba(255, 95, 95, 0.45);
-}
-
-.bp-auto-mod-copy {
-  flex: 1;
-  min-width: 0;
-}
-
-.bp-auto-mod-name {
-  display: block;
-  font-size: 16.5px;
-  font-weight: 700;
-  color: #ffffff;
-}
-
-.bp-auto-mod-sub {
-  margin-top: 2px;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.68);
-}
-
-.bp-auto-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.bp-auto-mod-hero {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.bp-auto-ic {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-
-.bp-auto-ic.lg {
-  width: 54px;
-  height: 54px;
-  border-radius: 15px;
-}
-
-.bp-auto-opts {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
+/* The Auto setup tab's own styles: bp-auto.css (rc.10). */
 
 .bp-stepper-btn {
   width: 100%;

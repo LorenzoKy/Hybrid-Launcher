@@ -1,0 +1,272 @@
+/* Big Picture's game Properties (3.0.0-rc.10) in the flat look of Settings: a whole-screen page on the dark base instead
+   of a boxed window, the categories as a rail with no boxes (the chosen one on a soft band with a bar), the rows on the
+   background with thin lines between them, text sized for the sofa. Loaded after bp.css, which keeps the structure. */
+
+.bp-props-modal {
+  --pp-text: clamp(19px, 2.2vh, 32px);
+  --pp-small: clamp(15px, 1.75vh, 25px);
+  --pp-dim: rgba(255, 255, 255, 0.68);
+  --pp-line: rgba(255, 255, 255, 0.1);
+  padding: 0;
+  background: color-mix(in srgb, var(--bp-base, #0c0d14) 94%, transparent);
+  backdrop-filter: blur(24px);
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+.bp-props-shell {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  grid-template-columns: minmax(300px, 26vw) minmax(0, 1fr);
+}
+
+.bp-props-nav {
+  gap: 2px;
+  padding: clamp(40px, 7vh, 110px) clamp(18px, 1.6vw, 34px) clamp(24px, 4vh, 60px) clamp(32px, 4vw, 90px);
+  background: none;
+  border-right: 1px solid var(--pp-line);
+}
+
+.bp-props-game-tag {
+  font-size: var(--pp-small);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--pp-dim);
+}
+
+.bp-props-game-title {
+  margin: 4px 0 clamp(18px, 3vh, 44px);
+  font-size: clamp(30px, 3.3vh, 50px);
+  font-weight: 300;
+  letter-spacing: 0;
+}
+
+.bp-props-cat {
+  position: relative;
+  min-height: clamp(54px, 6vh, 88px);
+  gap: clamp(12px, 1.1vw, 22px);
+  padding: 0 clamp(14px, 1.2vw, 24px);
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: var(--pp-text);
+  font-weight: 400;
+}
+
+.bp-props-cat svg,
+.bp-props-cat .glyph {
+  width: clamp(22px, 2.4vh, 32px);
+  height: clamp(22px, 2.4vh, 32px);
+  flex: none;
+}
+
+.bp-props-cat:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+}
+
+.bp-props-cat.on {
+  background: rgba(255, 255, 255, 0.09);
+  border: 0;
+  color: #ffffff;
+}
+
+.bp-props-cat.on::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 2px;
+  background: #ffffff;
+}
+
+.bp-props-nav > .bp-props-cat:last-child {
+  margin-top: auto;
+  color: var(--pp-dim);
+}
+
+.bp-props-body {
+  gap: 0;
+  padding: clamp(40px, 7vh, 110px) clamp(32px, 5vw, 120px) clamp(40px, 8vh, 120px) clamp(28px, 3vw, 64px);
+  max-width: 1500px;
+}
+
+.bp-props-head {
+  margin: 0 0 clamp(10px, 1.6vh, 24px);
+}
+
+.bp-props-head h2 {
+  font-size: clamp(30px, 3.3vh, 50px);
+  font-weight: 300;
+  letter-spacing: 0;
+}
+
+.bp-props-row {
+  min-height: clamp(62px, 6.8vh, 100px);
+  padding: clamp(10px, 1.2vh, 18px) clamp(14px, 1.2vw, 24px);
+  border: 0;
+  border-bottom: 1px solid var(--pp-line);
+  border-radius: 0;
+  background: none;
+}
+
+.bp-props-row:last-child { border-bottom: 0; }
+
+.bp-props-row-title {
+  font-size: var(--pp-text);
+  font-weight: 400;
+}
+
+.bp-props-row-detail {
+  margin-top: 4px;
+  font-size: var(--pp-small);
+  line-height: 1.4;
+  color: var(--pp-dim);
+}
+
+.bp-props-row.muted.small {
+  font-size: var(--pp-small);
+  color: var(--pp-dim);
+}
+
+.bp-props-heading {
+  margin: clamp(22px, 3.4vh, 48px) 0 8px;
+  padding: 0 clamp(14px, 1.2vw, 24px);
+  font-size: var(--pp-small);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--pp-dim);
+}
+
+.bp-props-input {
+  min-height: clamp(54px, 6vh, 84px);
+  padding: 0 clamp(14px, 1.2vw, 24px);
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 6px 6px 0 0;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: var(--pp-text);
+}
+
+.bp-props-input:focus {
+  outline: none;
+  border-bottom-color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.bp-props-body .bp-action-btn {
+  min-height: clamp(44px, 4.8vh, 66px);
+  padding: 0 clamp(18px, 1.5vw, 30px);
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+  color: #ffffff;
+  font-size: var(--pp-small);
+  font-weight: 500;
+}
+
+.bp-props-body .bp-action-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.bp-props-body .bp-action-btn:focus-visible { background: #ffffff; color: #101218; outline: none; }
+.bp-props-body .bp-action-btn.danger { color: #ff8a8a; }
+
+/* Artwork: the four kinds as a row of tabs, the preview flat. */
+.bp-props-body .bp-sgdb-kinds {
+  gap: 0;
+  border-bottom: 1px solid var(--pp-line);
+}
+
+.bp-props-body .bp-sgdb-kind {
+  position: relative;
+  padding: clamp(10px, 1.4vh, 20px) clamp(12px, 1vw, 20px);
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  font-size: var(--pp-text);
+}
+
+.bp-props-body .bp-sgdb-kind .muted,
+.bp-props-body .bp-sgdb-kind small {
+  font-size: var(--pp-small);
+  color: var(--pp-dim);
+}
+
+.bp-props-body .bp-sgdb-kind:hover { background: rgba(255, 255, 255, 0.05); }
+
+.bp-props-body .bp-sgdb-kind.on {
+  background: rgba(255, 255, 255, 0.08);
+  border: 0;
+}
+
+.bp-props-body .bp-sgdb-kind.on::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 2px;
+  background: #ffffff;
+}
+
+.bp-props-body .bp-sgdb-preview {
+  margin-top: clamp(12px, 2vh, 28px);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.bp-props-body .bp-panel {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.bp-props-body .bp-empty,
+.bp-props-body .muted.small {
+  font-size: var(--pp-small);
+  color: var(--pp-dim);
+}
+
+.bp-props-body .bp-sgdb-kind-name { font-size: var(--pp-text); font-weight: 400; }
+
+/* Switch rows: flat like the other rows. */
+.bp-props-body .bp-qam-toggle {
+  width: 100%;
+  min-height: clamp(62px, 6.8vh, 100px);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: clamp(10px, 1.2vh, 18px) clamp(14px, 1.2vw, 24px);
+  border: 0;
+  border-bottom: 1px solid var(--pp-line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+  color: #ffffff;
+}
+.bp-props-body .bp-qam-toggle:hover { background: rgba(255, 255, 255, 0.05); }
+.bp-props-body .bp-qam-toggle .bp-props-row-detail { font-weight: 400; }
+
+.bp-props-body .bp-props-row .bp-chip-btn {
+  min-height: clamp(44px, 4.8vh, 66px);
+  padding: 0 clamp(18px, 1.5vw, 30px);
+  border: 0;
+  border-radius: 999px;
+  font-size: var(--pp-small);
+  color: #101218;
+  background: rgba(255, 255, 255, 0.92);
+}
+.bp-props-body > .muted.small { padding: 4px clamp(14px, 1.2vw, 24px) 10px !important; line-height: 1.45; }

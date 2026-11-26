@@ -35,6 +35,8 @@ public static class DashboardCards
         new("time", "How long to beat", "\uE916", false),
         // Scores above Details (1.4.0-rc.20).
         new("game", "Scores", "", false),
+        // Will it run? (3.0.0-rc.9): this PC against the store's minimum and recommended.
+        new("runcheck", "Will it run?", "", false),
         new("details", "Details", "", false),
         new("languages", "Languages", "", false),
     ];
@@ -67,6 +69,7 @@ public static class DashboardCards
         "media" => CardTints.Red,
         "about" => CardTints.Pink,
         "details" => CardTints.Violet,
+        "runcheck" => CardTints.Green,
         "controllers" => CardTints.Blue,
         "wikis" => CardTints.Teal,
         "requirements" => CardTints.Orange,
@@ -115,7 +118,8 @@ public static class DashboardCards
         "game" => L.T("Steam reviews and Metacritic scores."),
         "media" => L.T("The store's trailers and screenshots."),
         "about" => L.T("The store's description of the game."),
-        "details" => L.T("Developer, publisher, release date, genres and website."),
+        "details" => L.T("Developer, publisher, release date, genres, Steam Deck, controller, features, size and website."),
+        "runcheck" => L.T("This PC's graphics card, processor, memory and space against what the game asks for."),
         "controllers" => L.T("Controller support, and the game's layout in Steam Input."),
         "wikis" => L.T("What the OptiScaler wiki and PCGamingWiki say about the game."),
         "requirements" => L.T("Minimum and recommended PC."),

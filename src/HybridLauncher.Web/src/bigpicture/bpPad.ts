@@ -21,6 +21,8 @@ export interface BpInputHandlers {
   onBack: () => void;
   onPlay: () => void;
   onOptions: (anchor?: HTMLElement | null) => void;
+  /** Y on a game tile: the game's details (A on a tile starts the game, or installs one that is not installed). */
+  onDetails?: (anchor: HTMLElement) => void;
   onSearch: () => void;
   onQam: () => void;
   onShoulder: (dir: -1 | 1) => void;
@@ -85,6 +87,22 @@ export function subscribeBpPadState(fn: (s: BpPadStateSnapshot) => void) {
 
 export function onNativeBpPadState(snapshot: BpPadStateSnapshot) {
   stateListeners.forEach((fn) => fn(snapshot));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The controller test (Settings → Controller) takes the controller for itself: while it runs, no button moves the focus,
+// opens a menu or goes back, so every press shows on the tester only. It stops with the Home button, by holding B, or with
+// the mouse or Esc on the keyboard (BigPicture's key handler).
+
+let padCapture: ((key: BpButtonKey) => void) | null = null;
+
+/** Gives every controller button to fn until it is called again with null. */
+export function setBpPadCapture(fn: ((key: BpButtonKey) => void) | null) {
+  padCapture = fn;
+}
+
+export function bpPadCaptured(): boolean {
+  return padCapture !== null;
 }
 
 function isVisible(el: HTMLElement): boolean {
@@ -632,6 +650,10 @@ function closeSubMenu(): boolean {
 export function onNativeBpPadKey(key: BpButtonKey) {
   document.body.classList.add("pad-focus");
   window.dispatchEvent(new Event("hl-pad-input"));
+  if (padCapture) {
+    padCapture(key);
+    return;
+  }
   const scope = activeScope();
   if (!scope) return;
 
@@ -645,6 +667,11 @@ export function onNativeBpPadKey(key: BpButtonKey) {
     case "A": {
       if (!cur) {
         bpEnsureFocus();
+        return;
+      }
+      // A on a game tile starts the game straight away (the console's way); Y opens its details.
+      if (cur.hasAttribute("data-bp-tile") && activeHandlers) {
+        activeHandlers.onPlay();
         return;
       }
       if (!cur.hasAttribute("data-bp-quiet")) {
@@ -685,6 +712,14 @@ export function onNativeBpPadKey(key: BpButtonKey) {
           return;
         }
       }
+      if (cur?.closest("[data-bp-zone='dl-body']")) {
+        const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='dl-nav']");
+        const navTarget = navZone?.querySelector<HTMLElement>(".bp-ps-cat.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
+        if (navTarget) {
+          bpFocusElement(navTarget);
+          return;
+        }
+      }
       if (cur?.closest("[data-bp-zone='auto-body']")) {
         const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='auto-nav']");
         const navTarget = navZone?.querySelector<HTMLElement>(".bp-auto-mod-row.focused, .bp-auto-mod-row.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
@@ -703,6 +738,10 @@ export function onNativeBpPadKey(key: BpButtonKey) {
       }
       const own = focusedPadActions().y;
       if (own) { playBpSound("select"); own.run(); return; }
+      if (cur?.hasAttribute("data-bp-tile") && activeHandlers?.onDetails) {
+        activeHandlers.onDetails(cur);
+        return;
+      }
       activeHandlers?.onPlay();
       break;
     }

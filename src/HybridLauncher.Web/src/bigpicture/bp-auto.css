@@ -1,0 +1,229 @@
+/* Big Picture's Auto setup tab (BpAutoSetup.tsx), in the flat look of Settings (bp-settings.css gives the rows): the
+   run button and what it will do on top, the mods on the left, the chosen mod's rows on the right. */
+
+.bp-auto-ps {
+  padding: clamp(4px, 1vh, 16px) 0 6vh;
+}
+
+.bp-auto-wait {
+  display: flex;
+  justify-content: center;
+  padding: 12vh 0;
+}
+
+.bp-auto-ps .bp-ps-cat-title {
+  padding-top: 0;
+}
+
+.bp-auto-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: clamp(16px, 2vw, 40px);
+  padding: 0 clamp(8px, 2vw, 40px);
+}
+
+.bp-auto-top-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bp-auto-top-copy .bp-ps-cat-title {
+  padding-left: var(--ps-pad-x);
+  font-size: clamp(26px, 2.8vh, 42px);
+  font-weight: 300;
+}
+
+.bp-auto-facts {
+  padding: 0 var(--ps-pad-x);
+  font-size: var(--ps-small);
+  line-height: 1.45;
+  color: var(--ps-dim);
+}
+
+.bp-auto-go {
+  flex: none;
+  display: flex;
+  gap: clamp(10px, 0.9vw, 16px);
+}
+
+/* The console's buttons: a flat pill, white with dark type for the main one. */
+.bp-auto-go-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: clamp(48px, 5vh, 72px);
+  padding: 0 clamp(22px, 2vw, 38px);
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font: inherit;
+  font-size: calc(var(--ps-text) * 0.92);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.bp-auto-go-btn.primary {
+  background: #ffffff;
+  color: #101114;
+}
+
+.bp-auto-go-btn.danger {
+  color: #ff9c9c;
+}
+
+.bp-auto-go-btn:disabled {
+  opacity: 0.4;
+}
+
+.bp-auto-go-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.bp-auto-go-btn.primary:hover:not(:disabled) {
+  background: #e9e9ee;
+}
+
+body.pad-focus .bp-root .bp-auto-ps .bp-auto-go-btn:focus,
+.bp-auto-ps .bp-auto-go-btn:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.6), 0 0 0 5px #ffffff, 0 0 24px rgba(255, 255, 255, 0.18) !important;
+}
+
+/* What the button will do: the steps in order, then the status and the progress. */
+.bp-auto-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 22px;
+  margin: clamp(12px, 1.6vh, 22px) clamp(8px, 2vw, 40px) 0;
+  padding: 0 var(--ps-pad-x);
+  font-size: var(--ps-small);
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.bp-auto-plan-steps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bp-auto-plan-arrow {
+  margin: 0 8px 0 2px;
+  color: var(--ps-dim);
+}
+
+.bp-auto-plan-status {
+  color: var(--ps-dim);
+}
+
+.bp-auto-plan-bar {
+  flex: 1 1 240px;
+  max-width: 520px;
+}
+
+.bp-auto-plan-bar > span.busy {
+  animation: bp-auto-busy 1.4s ease-in-out infinite;
+}
+
+@keyframes bp-auto-busy {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(270%, 0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp-auto-plan-bar > span.busy { animation: none; }
+}
+
+.bp-auto-page {
+  margin-top: clamp(16px, 2.4vh, 36px);
+}
+
+/* The list of mods: a category row each, with its state under the name and a tick on the right. */
+.bp-auto-nav .bp-auto-mod-row {
+  min-height: var(--ps-row);
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.bp-auto-nav .bp-ps-copy {
+  gap: 2px;
+}
+
+.bp-auto-nav .bp-auto-mod-row .bp-ps-desc {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.bp-auto-nav .bp-auto-mod-row.on .bp-ps-desc,
+.bp-auto-nav .bp-auto-mod-row.ticked .bp-ps-desc {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.bp-auto-tick {
+  flex: none;
+  width: clamp(24px, 2.5vh, 32px);
+  height: clamp(24px, 2.5vh, 32px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.32);
+  color: #101114;
+}
+
+.bp-auto-tick.on {
+  background: #ffffff;
+  box-shadow: none;
+}
+
+.bp-auto-ok {
+  color: #8fe3b0;
+}
+
+.bp-auto-fail {
+  color: #ff9c9c;
+}
+
+/* The game's Mods tab, in the same rows. */
+.bp-mods-ps {
+  padding: clamp(4px, 1vh, 16px) clamp(8px, 2vw, 40px) 6vh;
+}
+
+.bp-mods-ps .bp-ps-body {
+  max-width: 1320px;
+}
+
+.bp-mods-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.bp-mods-tech .tech-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.bp-cloud-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The mods are things to read, not categories: names in white, the state in grey. */
+.bp-auto-nav .bp-auto-mod-row {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.bp-auto-nav .bp-auto-mod-row .bp-ps-label {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.bp-auto-plan-lbl {
+  margin-right: 12px;
+  color: var(--ps-dim);
+}

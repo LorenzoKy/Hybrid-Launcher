@@ -132,7 +132,10 @@ internal static class WebHost
                 // process otherwise sizes it from the card's own memory (hundreds of MB on a gaming card).
                 // Colours as XAML draws them: XAML does not colour-manage, the browser maps sRGB to the display's profile, which
                 // on a wide-gamut or HDR-calibrated screen washes covers and banners out next to the old pages.
-                AdditionalBrowserArguments = "--disable-features=msSmartScreenProtection,OverscrollHistoryNavigation --disable-pinch --force-gpu-mem-available-mb=192 --force-color-profile=srgb",
+                // Arguments set here replace WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the variable's own (the test scripts'
+                // DevTools port) are added on the end.
+                AdditionalBrowserArguments = ("--disable-features=msSmartScreenProtection,OverscrollHistoryNavigation --disable-pinch --force-gpu-mem-available-mb=192 --force-color-profile=srgb "
+                    + Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")).Trim(),
             };
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppInfo.DataRoot, "WebView2"), options);
             _env = env;

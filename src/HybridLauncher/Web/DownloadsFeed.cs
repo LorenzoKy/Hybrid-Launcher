@@ -439,13 +439,29 @@ internal static class DownloadsFeed
         using var __perf = UiPerf.Scope("DownloadsFeed.Owned");
         var installed = OwnedLibrary.InstalledIds();
         var items = new JsonArray();
-        foreach (var g in OwnedLibrary.Owned())
+        var owned = OwnedLibrary.Owned().ToList();
+        // Size, "runs on this PC" and Steam Deck for the filters, filled in the background (RunInfo).
+        RunInfo.Ensure(owned, PushOwned);
+        foreach (var g in owned)
+        {
+            var facts = RunInfo.FactsOf(g.Id);
             items.Add((JsonNode)new JsonObject
             {
                 ["id"] = g.Id, ["name"] = g.Name, ["store"] = g.Store.ToString(),
                 ["cover"] = WebFiles.Url("owned", g.Id, Core.Media.ArtOverrides.Get(g.Id, Core.Media.ArtKind.Cover) is { } art ? ((uint)art.GetHashCode()).ToString("x") : null),
                 ["installed"] = installed.Contains(g.Id),
+                // For the page's filters (Favorites, a collection): the same lists the library's filters use.
+                ["fav"] = GameCollections.IsFavorite(g.Id),
+                ["cols"] = new JsonArray(GameCollections.All.Where(c => c.Games.Contains(g.Id, StringComparer.OrdinalIgnoreCase)).Select(c => (JsonNode?)c.Id).ToArray()),
+                ["sizeGb"] = facts?.SizeGb is { } sz ? Math.Round(sz, 1) : null,
+                ["run"] = facts is null ? null : RunInfo.Verdict(facts.Run),
+                ["deck"] = facts is null ? null : RunInfo.Deck(facts.Deck),
             });
+        }
+        var (factsDone, factsTotal) = RunInfo.Progress(owned);
+        var collections = new JsonArray();
+        foreach (var c in GameCollections.All)
+            collections.Add((JsonNode)new JsonObject { ["id"] = c.Id, ["name"] = c.Name, ["color"] = WebTheme.Css(LibraryRules.CollectionColor(c.Id)) });
         var stores = new JsonArray();
         foreach (var s in OwnedLibrary.All.Keys.Where(OwnedLibrary.Linked).OrderBy(s => s))
         {
@@ -458,6 +474,6 @@ internal static class DownloadsFeed
             });
         }
         bool anyLinked = OwnedLibrary.Stores.Any(s => s != GameStore.Xbox && OwnedLibrary.Linked(s));
-        WebFeeds.Send("downloads.owned", new JsonObject { ["loaded"] = OwnedLibrary.IsLoaded, ["anyLinked"] = anyLinked, ["items"] = items, ["stores"] = stores });
+        WebFeeds.Send("downloads.owned", new JsonObject { ["loaded"] = OwnedLibrary.IsLoaded, ["anyLinked"] = anyLinked, ["items"] = items, ["stores"] = stores, ["collections"] = collections, ["factsDone"] = factsDone, ["factsTotal"] = factsTotal });
     }
 }

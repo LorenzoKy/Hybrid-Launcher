@@ -8,6 +8,7 @@ import { fs } from "../../scale";
 import { f, t } from "../../strings";
 import { notify } from "../../components/ToastStack";
 import { FlyItem, FlySep, Flyout } from "../../components/Flyout";
+import type { RunCheckData } from "../../components/RunCheck";
 import type { GameState, GameTabInfo, RichLineData } from "../../types";
 
 // ---------- reading a section ----------
@@ -154,7 +155,12 @@ export function Rich({ lines, max }: { lines: RichLineData[]; max?: number }) {
 
 // ---------- Dashboard ----------
 
-export interface About { short: string; lines: RichLineData[]; developers: string; publishers: string; genres: string; release: string | null; metacritic: number | null; website: string | null; storeUrl: string | null }
+export interface About {
+  short: string; lines: RichLineData[]; developers: string; publishers: string; genres: string; release: string | null; metacritic: number | null; website: string | null; storeUrl: string | null;
+  // rc.9: the Details card's extra facts and Will it run?
+  deck?: string; deckLabel?: string; controller?: string | null; features?: string[]; languages?: number; size?: string | null; folder?: string | null; appId?: string | null;
+  runCheck?: RunCheckData | null;
+}
 export interface Media { shots: { thumb: string; full: string }[]; movies: { name: string; thumb: string; url: string; hls?: string | null }[] }
 export interface Reqs { min: { name: string; value: string }[]; rec: { name: string; value: string }[] }
 export interface Reviews { label: string; recentLabel: string; up: number; down: number; share: number; url: string; top: Review[]; recent: Review[] }

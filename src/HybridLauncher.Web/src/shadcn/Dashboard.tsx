@@ -2,6 +2,7 @@
 // game.dash / game.section / game.achievements / game.activity calls), drawn with shadcn Card, Button, Tabs and Tailwind classes.
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { call, fire, useStore } from "../bridge";
+import { PostGameSummary } from "../components/PostGameSummary";
 import { Glyph, PlatinumTrophy, StoreMark, Trophy } from "../icons";
 import { TechTag } from "../components/bits";
 import { f, t } from "../strings";
@@ -596,7 +597,10 @@ export const ShadcnDashboard = memo(function ShadcnDashboard({ game, onOpenTab }
   return (
     <div className="sh-dash">
       <div className="flex min-w-0 flex-col gap-[30px]">{cards.filter((c) => c.wide).map(part)}</div>
-      <div className="sh-side">{cards.filter((c) => !c.wide).map(part)}</div>
+      <div className="sh-side">
+        <PostGameSummary gameId={game.id} data={game.postGame} total={game.playTime} onOpenAch={() => onOpenTab("ach")} />
+        {cards.filter((c) => !c.wide).map(part)}
+      </div>
       <VersionHistoryModal
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}

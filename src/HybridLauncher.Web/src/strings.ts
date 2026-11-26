@@ -983,7 +983,7 @@ const english = {
   bpSelect: "Select",
   bpToggle: "Toggle",
   bpSearch: "Search",
-  bpQuick: "Quick access",
+  bpQuick: "Hub",
   bpGameHub: "Game hub",
   bpPower: "Power",
   bpSwitchTab: "Switch tab",

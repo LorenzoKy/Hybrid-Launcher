@@ -872,6 +872,11 @@ internal static class GameFeed
         return arr;
     }
 
+    static string? ControllerText(StoreDetails s) =>
+        s.XboxFull ? (s.DualSense ? L.T("Full, with DualSense") : L.T("Full"))
+        : s.XboxPartial ? L.T("Partial")
+        : s.DualSense || s.DualShock ? L.T("PlayStation pads") : null;
+
     static JsonArray Requirements(IEnumerable<Requirement> list)
     {
         var arr = new JsonArray();
@@ -933,6 +938,8 @@ internal static class GameFeed
             {
                 if (appId is null) return new JsonObject { ["short"] = x.Art?.Description ?? "", ["lines"] = new JsonArray() };
                 var store = await StoreDetails.GetAsync(appId, ct);
+                var deck = await DeckCompat.GetAsync(appId, ct);
+                var gs = AppState.Settings.For(g.Id);
                 return new JsonObject
                 {
                     ["short"] = store?.ShortDescription ?? x.Art?.Description ?? "",
@@ -944,6 +951,16 @@ internal static class GameFeed
                     ["metacritic"] = store?.Metacritic,
                     ["website"] = store?.Website,
                     ["storeUrl"] = store?.StoreUrl,
+                    // Details card (rc.9): Steam Deck, controller, the store's features, size and folder, and Will it run.
+                    ["deck"] = RunInfo.Deck(deck),
+                    ["deckLabel"] = RunInfo.DeckLabel(deck),
+                    ["controller"] = store is null ? null : ControllerText(store),
+                    ["features"] = new JsonArray([.. (store?.CategoryNames ?? []).Take(14).Select(c => (JsonNode)JsonValue.Create(c)!)]),
+                    ["languages"] = store?.Languages.Count ?? 0,
+                    ["size"] = gs.SizeBytes is { } sb ? DiskUsage.Format(sb) : null,
+                    ["folder"] = g.NotInstalled ? null : g.InstallDir,
+                    ["appId"] = appId,
+                    ["runCheck"] = RunInfo.Card(store, !g.NotInstalled, g.NotInstalled ? Core.Accounts.Downloads.InstallRootFor(g.Store) : g.InstallDir),
                 };
             }
             case "media":
@@ -2086,6 +2103,7 @@ internal static class GameFeed
         var art = await GameInfo.GetAsync(g, CancellationToken.None);
         var appId = art?.SteamAppId ?? g.SteamAppId;
         var store = appId is not null ? await StoreDetails.GetAsync(appId, CancellationToken.None) : null;
+        DeckRating? deckRating = appId is not null ? await DeckCompat.GetAsync(appId, CancellationToken.None) : null;
 
         var details = await Task.Run(() =>
         {
@@ -2154,6 +2172,11 @@ internal static class GameFeed
                 ["release"] = store?.ReleaseDate ?? "",
                 ["metacritic"] = store?.Metacritic,
                 ["size"] = settings.SizeBytes is { } b ? DiskUsage.Format(b) : "",
+                ["runCheck"] = RunInfo.Card(store, !g.NotInstalled, g.NotInstalled ? Core.Accounts.Downloads.InstallRootFor(g.Store) : g.InstallDir),
+                ["deck"] = deckRating is { } dr ? RunInfo.Deck(dr) : "",
+                ["deckLabel"] = deckRating is { } dl ? RunInfo.DeckLabel(dl) : "",
+                ["features"] = new JsonArray([.. (store?.CategoryNames ?? []).Take(10).Select(c => (JsonNode)JsonValue.Create(c)!)]),
+                ["controller"] = store is null ? null : ControllerText(store),
                 ["screenshots"] = shots,
                 ["achievements"] = achList,
                 ["tech"] = techList,

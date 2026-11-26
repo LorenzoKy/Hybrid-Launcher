@@ -1,21 +1,23 @@
-// Big Picture's Settings, laid out as the PS5's: no cards, everything on the background.
-// - The first screen: a large light title and one centred column of categories (icon and name), a thin line between them.
-// - A category: its title, the list of its sections on the left in grey (the open one white), and on the right full-width
-//   rows: the name on the left, the value in grey on the right (a choice opens its list over the row), a switch for on/off.
-// - The row in focus is outlined in white with a soft lighter fill.
-// B goes back: from the rows to the sections, from the sections to the first screen (backRef, called by BigPicture).
+// Big Picture's Settings: flat rows on the background as the PS5's, but with as few presses as possible.
+// - The categories stay on the left all the time; moving onto one shows all of its rows on the right at once (no
+//   sub-pages, no second list of sections: a category's parts follow each other under small headings).
+// - The first category, Quick, holds what is changed most from the sofa (Night light, HDR, brightness, refresh rate, menu
+//   sounds, button icons, start options, the PC's power), so those are one press away.
+// - Rows: the name on the left, the value in grey on the right (a choice opens its list over the row), a switch for on/off.
+// B goes back from the rows to the categories (bpPad), then out of Settings.
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import "./bp-settings.css";
 import { call, fire, useStore } from "../bridge";
 import { Glyph, StoreMark } from "../icons";
-import { t, tx } from "../strings";
-import { Combo } from "../components/Flyout";
-import { BP_SOUND_KINDS, getBpSoundVolume, isBpSoundEnabled, playBpSound, setBpSoundEnabled, setBpSoundVolume, type BpSoundKind } from "./bpAudio";
+import { ftx, t, tx } from "../strings";
+import { BP_SOUND_KINDS, bpOwnSoundKinds, getBpSoundVolume, isBpSoundEnabled, playBpSound, setBpOwnSounds, setBpSoundEnabled, setBpSoundVolume, warmBpOwnSounds, type BpSoundKind } from "./bpAudio";
 import { bpEnsureFocus, type BpPadStateSnapshot } from "./bpPad";
 import { BpThemePicker } from "./BpThemePicker";
+import { Head, Note, RowAction, RowChoice, RowInfo, RowToggle } from "./BpRows";
+import { bpPopupPrefs } from "./BpPopups";
 import { ControllerIcon, PadLogo, type ControllerVisualKind, type PadLayout } from "./GamepadGlyphs";
 
-export type SettingsCat = "display" | "sound" | "controller" | "cloud" | "system" | "power";
+export type SettingsCat = "quick" | "display" | "sound" | "controller" | "cloud" | "system" | "power";
 
 export interface ConfirmModeState {
   gdi: string;
@@ -25,6 +27,7 @@ export interface ConfirmModeState {
 }
 
 const CATS: { id: SettingsCat; glyph: string; label: () => string }[] = [
+  { id: "quick", glyph: "E945", label: () => tx("Quick settings") },
   { id: "display", glyph: "E7F4", label: () => tx("Screen and video") },
   { id: "sound", glyph: "E767", label: () => tx("Sound and theme") },
   { id: "controller", glyph: "E7FC", label: () => tx("Controller") },
@@ -39,12 +42,13 @@ const SOUND_NAMES: Record<BpSoundKind, () => string> = {
   back: () => tx("Back"),
   tab: () => tx("Switch tab"),
   toggle: () => tx("Switch on or off"),
-  qamOpen: () => tx("Open Quick access"),
-  qamClose: () => tx("Close Quick access"),
+  qamOpen: () => tx("Open the Hub"),
+  qamClose: () => tx("Close the Hub"),
   launch: () => tx("Start a game"),
   enter: () => tx("Start Big Picture"),
   exit: () => tx("Leave Big Picture"),
   error: () => tx("Not possible"),
+  notify: () => tx("Notification"),
 };
 
 const markOf = (st: string, sz: number) => <StoreMark store={st} size={sz} color="#fff" />;
@@ -53,97 +57,10 @@ export type PcAction = "sleep" | "hibernate" | "restart" | "shutdown";
 
 let pendingPower: PcAction | null = null;
 
-/** Asks for a PC power action from elsewhere (Quick access): Settings → Power opens with the question on screen. */
+/** Asks for a PC power action from elsewhere (the Hub): Settings → Power opens with the question on screen. */
 export function requestBpPower(a: PcAction): void {
   pendingPower = a;
   window.dispatchEvent(new Event("bp-ask-power"));
-}
-
-/* ---------- Rows ---------- */
-
-function Copy({ label, desc }: { label: ReactNode; desc?: ReactNode }) {
-  return (
-    <span className="bp-ps-copy">
-      <span className="bp-ps-label">{label}</span>
-      {desc && <span className="bp-ps-desc">{desc}</span>}
-    </span>
-  );
-}
-
-function RowToggle(p: { label: ReactNode; desc?: ReactNode; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={p.on}
-      aria-pressed={p.on}
-      disabled={p.disabled}
-      className={"bp-ps-row" + (p.on ? " on" : "")}
-      onClick={() => p.onChange(!p.on)}
-    >
-      <Copy label={p.label} desc={p.desc} />
-      <span className="bp-switch" aria-hidden />
-    </button>
-  );
-}
-
-function RowChoice(p: {
-  label: ReactNode;
-  desc?: ReactNode;
-  value: string | number | null | undefined;
-  options: { value: string; label: string }[];
-  disabled?: boolean;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className={"bp-ps-row bp-ps-choice" + (p.disabled ? " is-disabled" : "")}>
-      <Copy label={p.label} desc={p.desc} />
-      <Combo
-        size="large"
-        variant="row"
-        className="bp-ps-combo"
-        title={typeof p.label === "string" ? p.label : undefined}
-        value={p.value}
-        disabled={p.disabled}
-        options={p.options}
-        onChange={p.onChange}
-      />
-    </div>
-  );
-}
-
-function RowAction(p: { label: ReactNode; desc?: ReactNode; value?: ReactNode; glyph?: string; icon?: ReactNode; danger?: boolean; disabled?: boolean; quiet?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" disabled={p.disabled} data-bp-quiet={p.quiet ? "1" : undefined} className={"bp-ps-row bp-ps-action" + (p.danger ? " danger" : "")} onClick={p.onClick}>
-      {(p.icon || p.glyph) && <span className="bp-ps-icon">{p.icon ?? <Glyph code={p.glyph!} size={24} />}</span>}
-      <Copy label={p.label} desc={p.desc} />
-      {p.value !== undefined && <span className="bp-ps-value">{p.value}</span>}
-    </button>
-  );
-}
-
-function RowInfo({ label, value, bar }: { label: ReactNode; value: ReactNode; bar?: number }) {
-  return (
-    <div className="bp-ps-row bp-ps-info">
-      <Copy label={label} />
-      <span className="bp-ps-value">
-        {value}
-        {bar !== undefined && (
-          <span className="bp-ps-bar" aria-hidden>
-            <span style={{ width: `${Math.round(Math.max(0, Math.min(1, bar)) * 100)}%` }} />
-          </span>
-        )}
-      </span>
-    </div>
-  );
-}
-
-function Head({ children }: { children: ReactNode }) {
-  return <div className="bp-ps-head">{children}</div>;
-}
-
-function Note({ children }: { children: ReactNode }) {
-  return <p className="bp-ps-note">{children}</p>;
 }
 
 /* ---------- The dialog (display mode kept, PC power) ---------- */
@@ -175,6 +92,18 @@ function PsDialog(p: { title: string; text?: ReactNode; focusLast?: boolean; act
   );
 }
 
+/** A big square button for the PC's power, four in a row (Quick settings). */
+function PowerTile(p: { glyph: string; label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="bp-ps-power" onClick={p.onClick}>
+      <Glyph code={p.glyph} size={26} />
+      <span>{p.label}</span>
+    </button>
+  );
+}
+
+const BODY_FIRST = ".bp-ps-body .bp-ps-row:not(.bp-ps-info), .bp-ps-body .bp-ps-combo, .bp-ps-body button";
+
 /* ---------- Settings ---------- */
 
 export function BpSettings(p: {
@@ -191,19 +120,31 @@ export function BpSettings(p: {
   padTesterOn: boolean;
   setPadTesterOn: (on: boolean) => void;
   padLive: BpPadStateSnapshot;
+  /** 0..1 while B is held during the controller test (1 stops it). */
+  padHoldB: number;
 }) {
   const shell = useStore((s) => s.shell);
   const hw = useStore((s) => s.hardware);
   const settings = useStore((s) => s.settings);
   const profile = useStore((s) => s.profile);
-  const [section, setSection] = useState(0);
+  const cat: SettingsCat = p.cat ?? "quick";
   const [soundsOn, setSoundsOn] = useState(() => isBpSoundEnabled());
   const [soundVol, setSoundVol] = useState(() => getBpSoundVolume());
+  const [ownCount, setOwnCount] = useState(() => bpOwnSoundKinds().length);
+  const [popOn, setPopOn] = useState(() => bpPopupPrefs.on);
+  const [popWin, setPopWin] = useState(() => bpPopupPrefs.windows);
+  const takeOwn = (r: { kinds?: string[]; stamp?: string } | null | undefined) => {
+    if (!r) return;
+    setBpOwnSounds(r.kinds ?? [], r.stamp ?? "");
+    setOwnCount((r.kinds ?? []).length);
+    warmBpOwnSounds();
+  };
+  const loadOwnSounds = async () => takeOwn(await call<{ kinds: string[]; stamp: string }>("bpSounds.loadFolder"));
+  const clearOwnSounds = async () => takeOwn(await call<{ kinds: string[]; stamp: string }>("bpSounds.clear", {}));
   const [askPower, setAskPower] = useState<PcAction | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudText, setCloudText] = useState<string | null>(null);
   const [caps, setCaps] = useState<{ sleep: boolean; hibernate: boolean } | null>(null);
-  const lastCat = useRef<SettingsCat | null>(null);
 
   useEffect(() => {
     const take = () => {
@@ -221,26 +162,14 @@ export function BpSettings(p: {
   const padName = shell?.system?.gamepad.names[0];
 
   useEffect(() => {
-    if (p.cat === "power" && !caps) {
+    if ((cat === "power" || cat === "quick") && !caps) {
       call<{ sleep: boolean; hibernate: boolean }>("shell.powerCaps")
         .then((c) => setCaps(c ?? { sleep: true, hibernate: false }))
         .catch(() => setCaps({ sleep: true, hibernate: false }));
     }
-  }, [p.cat, caps]);
+  }, [cat, caps]);
 
-  // Opening a category starts at its first section with the focus on it; closing one puts the focus back on its line.
-  useEffect(() => {
-    setSection(0);
-    if (p.cat) {
-      lastCat.current = p.cat;
-      window.setTimeout(() => bpEnsureFocus(".bp-ps-sec.on, .bp-ps-body .bp-ps-row:not(.bp-ps-info):not(.bp-ps-choice), .bp-ps-body .bp-ps-combo"), 50);
-    } else if (lastCat.current) {
-      const c = lastCat.current;
-      window.setTimeout(() => bpEnsureFocus(`.bp-ps-cat[data-cat="${c}"]`), 50);
-    }
-  }, [p.cat]);
-
-  // B: a dialog closes, then a category goes back to the first screen.
+  // B: a dialog closes first; going from the rows back to the categories is bpPad's (settings-body → settings-nav).
   useEffect(() => {
     p.backRef.current = () => {
       if (askPower) {
@@ -248,10 +177,6 @@ export function BpSettings(p: {
         return true;
       }
       if (p.confirmMode) return true; // the display mode question waits for an answer (or its countdown)
-      if (p.cat) {
-        p.setCat(null);
-        return true;
-      }
       return false;
     };
     return () => {
@@ -266,8 +191,94 @@ export function BpSettings(p: {
   };
 
   const sections = useMemo<{ name: string; body: () => ReactNode }[]>(() => {
-    if (!p.cat) return [];
-    switch (p.cat) {
+    switch (cat) {
+      case "quick": {
+        const d = hw?.displays.find((x) => x.primary) ?? hw?.displays[0];
+        const rates = d ? d.modes.find((m) => m.w === d.currentW && m.h === d.currentH)?.rates ?? [] : [];
+        const f = settings?.features;
+        return [
+          {
+            name: tx("Screen"),
+            body: () => (
+              <>
+                {hw?.switches.nightLight !== null && hw?.switches.nightLight !== undefined && (
+                  <RowToggle label={tx("Night light")} desc={tx("Warmer colours, easier on the eyes at night")} on={!!hw.switches.nightLight} onChange={(on) => fire("hw.setNightLight", { on })} />
+                )}
+                {d?.hdrSupported && <RowToggle label="HDR" desc={d.name} on={d.hdrOn} onChange={(on) => void call("hw.setHdr", { gdi: d.gdi, on })} />}
+                {d?.brightnessReady && d.brightness !== null && (
+                  <RowChoice
+                    label={tx("Brightness")}
+                    value={String(Math.round(d.brightness / 10) * 10)}
+                    options={Array.from({ length: 11 }, (_, i) => ({ value: String(i * 10), label: `${i * 10}%` }))}
+                    onChange={(v) => fire("hw.setBrightness", { gdi: d.gdi, value: Number(v) })}
+                  />
+                )}
+                {d && rates.length > 0 && (
+                  <RowChoice
+                    label={tx("Refresh rate")}
+                    desc={`${d.currentW} × ${d.currentH}`}
+                    value={String(d.currentHz)}
+                    options={rates.map((hz) => ({ value: String(hz), label: `${hz} Hz` }))}
+                    onChange={(v) => p.setDisplayMode(d.gdi, d.currentW, d.currentH, d.currentHz, d.currentW, d.currentH, Number(v))}
+                  />
+                )}
+                {!hw && <Note>{tx("Reading the screens…")}</Note>}
+              </>
+            ),
+          },
+          {
+            name: tx("Sound and controller"),
+            body: () => (
+              <>
+                <RowToggle
+                  label={tx("Menu sounds")}
+                  on={soundsOn}
+                  onChange={(on) => {
+                    setSoundsOn(on);
+                    setBpSoundEnabled(on);
+                    if (on) playBpSound("toggle");
+                  }}
+                />
+                <RowChoice
+                  label={tx("Button icons")}
+                  value={p.glyphPref}
+                  options={[
+                    { value: "auto", label: tx("Same as the controller") },
+                    { value: "playstation", label: "PlayStation" },
+                    { value: "xbox", label: "Xbox" },
+                  ]}
+                  onChange={(v) => p.setGlyphMode(v as "auto" | PadLayout)}
+                />
+              </>
+            ),
+          },
+          ...(f
+            ? [
+                {
+                  name: tx("Start"),
+                  body: () => (
+                    <>
+                      <RowToggle label={tx("Start in Big Picture")} on={f.startInBigPicture} onChange={(on) => fire("settings.set", { key: "startInBigPicture", value: on })} />
+                      <RowToggle label={tx("Step aside while a game runs")} desc={tx("Big Picture comes back when the game closes")} on={f.hideWhilePlaying} onChange={(on) => fire("settings.set", { key: "hideWhilePlaying", value: on })} />
+                    </>
+                  ),
+                },
+              ]
+            : []),
+          {
+            name: tx("Power"),
+            body: () => (
+              <div className="bp-ps-power-row">
+                {(caps?.sleep ?? true) && <PowerTile glyph="E708" label={tx("Sleep")} onClick={() => setAskPower("sleep")} />}
+                <PowerTile glyph="E777" label={tx("Restart")} onClick={() => setAskPower("restart")} />
+                <PowerTile glyph="E7E8" label={tx("Turn off")} onClick={() => setAskPower("shutdown")} />
+                <PowerTile glyph="E7F4" label={tx("Desktop")} onClick={() => fire("shell.power", { action: "desktop" })} />
+              </div>
+            ),
+          },
+        ];
+      }
+
       case "display": {
         const out: { name: string; body: () => ReactNode }[] = (hw?.displays ?? []).map((d) => ({
           name: d.name + (d.primary && (hw?.displays.length ?? 0) > 1 ? ` (${tx("main")})` : ""),
@@ -314,7 +325,8 @@ export function BpSettings(p: {
           },
         }));
         if (hw?.switches.nightLight !== null && hw?.switches.nightLight !== undefined) {
-          out.push({
+          // First, before the screens: it is the switch people look for most.
+          out.unshift({
             name: tx("Night light"),
             body: () => (
               <>
@@ -360,10 +372,52 @@ export function BpSettings(p: {
                     window.setTimeout(() => playBpSound("select"), 60);
                   }}
                 />
+                <RowAction
+                  label={tx("My sounds")}
+                  desc={tx("Load a folder of your own sound files. Files named after a sound (Navigation, Navigation_Enter, Navigation_Back, Control Center_On ...) replace it; the others stay as they are.")}
+                  glyph="E8B7"
+                  value={ownCount > 0 ? ftx("{0} of {1}", ownCount, BP_SOUND_KINDS.length) : tx("Built-in")}
+                  onClick={() => void loadOwnSounds()}
+                />
+                {ownCount > 0 && <RowAction quiet label={tx("Use the built-in sounds again")} glyph="E777" onClick={() => void clearOwnSounds()} />}
                 <Head>{tx("Hear each sound")}</Head>
                 {BP_SOUND_KINDS.map((k) => (
-                  <RowAction key={k} quiet label={SOUND_NAMES[k]()} glyph="E768" disabled={!soundsOn} onClick={() => playBpSound(k)} />
+                  <RowAction
+                    key={k}
+                    quiet
+                    label={SOUND_NAMES[k]()}
+                    value={bpOwnSoundKinds().includes(k) ? tx("Your file") : undefined}
+                    glyph="E768"
+                    disabled={!soundsOn}
+                    onClick={() => playBpSound(k)}
+                  />
                 ))}
+              </>
+            ),
+          },
+          {
+            name: tx("Notifications"),
+            body: () => (
+              <>
+                <RowToggle
+                  label={tx("Notification pop-ups")}
+                  desc={tx("A small card at the top right when something new arrives")}
+                  on={popOn}
+                  onChange={(on) => {
+                    setPopOn(on);
+                    bpPopupPrefs.set("on", on);
+                  }}
+                />
+                <RowToggle
+                  label={tx("Include Windows notifications")}
+                  desc={tx("Also show what Windows and your other apps send (read only, from the notification centre)")}
+                  on={popWin}
+                  disabled={!popOn}
+                  onChange={(on) => {
+                    setPopWin(on);
+                    bpPopupPrefs.set("windows", on);
+                  }}
+                />
               </>
             ),
           },
@@ -388,13 +442,17 @@ export function BpSettings(p: {
                     </span>
                   </span>
                 </div>
-                <RowAction
-                  label={p.padTesterOn ? tx("Stop the test") : tx("Test the buttons and sticks")}
-                  glyph="E7FC"
-                  value={p.padTesterOn ? tx("On") : undefined}
-                  onClick={() => p.setPadTesterOn(!p.padTesterOn)}
+                <RowToggle
+                  label={tx("Test the buttons and sticks")}
+                  desc={
+                    p.padTesterOn
+                      ? ftx("The controller only feeds the test now. To stop, hold {0} or press the Home button.", p.padLayout === "playstation" ? "○" : "B")
+                      : tx("While the test is on, buttons and sticks move nothing else on the screen")
+                  }
+                  on={p.padTesterOn}
+                  onChange={(on) => p.setPadTesterOn(on)}
                 />
-                {p.padTesterOn && <PadTester live={p.padLive} />}
+                {p.padTesterOn && <PadTester live={p.padLive} layout={p.padLayout} holdB={p.padHoldB} />}
                 <RowChoice
                   label={tx("Button icons")}
                   desc={tx("The buttons shown at the bottom of the screen")}
@@ -628,10 +686,9 @@ export function BpSettings(p: {
         return out;
       }
     }
-  }, [p, hw, settings, profile, soundsOn, soundVol, caps, padConnected, padName, cloudBusy, cloudText]);
+  }, [p, cat, hw, settings, profile, soundsOn, soundVol, ownCount, popOn, popWin, caps, padConnected, padName, cloudBusy, cloudText]);
 
-  const sec = sections[Math.min(section, Math.max(0, sections.length - 1))];
-  const catInfo = CATS.find((c) => c.id === p.cat);
+  const catInfo = CATS.find((c) => c.id === cat) ?? CATS[0];
   const powerText: Record<PcAction, { title: string; go: string }> = {
     sleep: { title: tx("Put the PC to sleep?"), go: tx("Sleep") },
     hibernate: { title: tx("Hibernate the PC?"), go: tx("Hibernate") },
@@ -641,59 +698,44 @@ export function BpSettings(p: {
 
   return (
     <div className="bp-ps-settings">
-      {!p.cat || !catInfo ? (
-        <>
+      <div className="bp-ps-page">
+        <nav className="bp-ps-rail" data-bp-zone="settings-nav" aria-label={tx("Settings")}>
           <h1 className="bp-ps-title">{tx("Settings")}</h1>
-          <div className="bp-ps-root" data-bp-zone="settings-root">
-            {CATS.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                data-cat={c.id}
-                className="bp-ps-row bp-ps-cat"
-                onClick={() => {
-                  playBpSound("select");
+          {CATS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              data-cat={c.id}
+              aria-current={c.id === cat ? "page" : undefined}
+              className={"bp-ps-cat bp-settings-cat" + (c.id === cat ? " on" : "")}
+              onFocus={() => {
+                if (c.id !== cat) p.setCat(c.id);
+              }}
+              onClick={() => {
+                if (c.id !== cat) {
+                  playBpSound("tab");
                   p.setCat(c.id);
-                }}
-              >
-                <span className="bp-ps-icon">
-                  {c.id === "controller" ? <ControllerIcon kind={p.controllerKind} size={26} /> : <Glyph code={c.glyph} size={24} />}
-                </span>
-                <span className="bp-ps-label">{c.label()}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      ) : (
-        <>
-          <h1 className="bp-ps-title">{catInfo.label()}</h1>
-          <div className={"bp-ps-page" + (sections.length > 1 ? "" : " single")}>
-            {sections.length > 1 && (
-              <nav className="bp-ps-secs" data-bp-zone="settings-nav">
-                {sections.map((s, i) => (
-                  <button
-                    key={s.name + i}
-                    type="button"
-                    className={"bp-ps-sec" + (i === section ? " on" : "")}
-                    onFocus={() => {
-                      if (i !== section) setSection(i);
-                    }}
-                    onClick={() => {
-                      setSection(i);
-                      window.setTimeout(() => bpEnsureFocus(".bp-ps-body .bp-ps-row:not(.bp-ps-info), .bp-ps-body .bp-ps-combo, .bp-ps-body button"), 30);
-                    }}
-                  >
-                    {s.name}
-                  </button>
-                ))}
-              </nav>
-            )}
-            <section className="bp-ps-body" data-bp-zone="settings-body" key={p.cat + ":" + section}>
-              {sec?.body()}
-            </section>
-          </div>
-        </>
-      )}
+                }
+                window.setTimeout(() => bpEnsureFocus(BODY_FIRST), 30);
+              }}
+            >
+              <span className="bp-ps-icon">
+                {c.id === "controller" ? <ControllerIcon kind={p.controllerKind} size={26} /> : <Glyph code={c.glyph} size={22} />}
+              </span>
+              <span className="bp-ps-label">{c.label()}</span>
+            </button>
+          ))}
+        </nav>
+        <section className="bp-ps-body" data-bp-zone="settings-body" key={cat} aria-label={catInfo.label()}>
+          <h2 className="bp-ps-cat-title">{catInfo.label()}</h2>
+          {sections.map((sec, i) => (
+            <div key={sec.name + i} className="bp-ps-group">
+              {(sections.length > 1 || sec.name !== catInfo.label()) && <Head>{sec.name}</Head>}
+              {sec.body()}
+            </div>
+          ))}
+        </section>
+      </div>
 
       {p.confirmMode && (
         <PsDialog
@@ -734,39 +776,64 @@ export function BpSettings(p: {
   );
 }
 
-function PadTester({ live }: { live: BpPadStateSnapshot }) {
+/** The controller drawn from above: every button lights while pressed, the sticks move, the triggers fill. */
+function PadTester({ live, layout, holdB }: { live: BpPadStateSnapshot; layout: PadLayout; holdB: number }) {
+  const ps = layout === "playstation";
+  const on = (k: string) => live.pressed.includes(k);
+  const face: Record<string, string> = ps ? { Y: "△", X: "□", B: "○", A: "✕" } : { Y: "Y", X: "X", B: "B", A: "A" };
+  const key = (k: string, label: string, cls = "") => (
+    <span key={k} className={"bp-pt-key " + cls + (on(k) ? " hit" : "")}>{label}</span>
+  );
   const stick = (label: string, x: number, y: number, pressed: boolean) => {
-    const px = Math.max(-1, Math.min(1, x)) * 28;
-    const py = Math.max(-1, Math.min(1, -y)) * 28;
+    const px = Math.max(-1, Math.min(1, x)) * 34;
+    const py = Math.max(-1, Math.min(1, -y)) * 34;
     return (
-      <div className="bp-stick-wrap">
-        <div className={"bp-stick-pad" + (pressed ? " hit" : "")}>
-          <div className="bp-stick-dot" style={{ transform: `translate(${px}px, ${py}px)` }} />
+      <div className="bp-pt-stick-wrap">
+        <div className={"bp-pt-stick" + (pressed ? " hit" : "")}>
+          <span className="bp-pt-stick-dot" style={{ transform: `translate(${px}px, ${py}px)` }} />
         </div>
-        <div className="bp-ps-desc">{label}</div>
+        <span className="bp-pt-cap">{label}</span>
       </div>
     );
   };
+  const trigger = (label: string, v: number) => (
+    <div className="bp-pt-trigger">
+      <span className="bp-pt-cap">{label}</span>
+      <span className="bp-pt-tbar"><span style={{ width: `${Math.round(v * 100)}%` }} /></span>
+      <span className="bp-pt-num">{Math.round(v * 100)}%</span>
+    </div>
+  );
   return (
-    <div className="bp-ps-tester">
-      <div className="bp-sticks">
-        {stick(tx("Left Stick"), live.lx, live.ly, live.pressed.includes("L3"))}
-        {stick(tx("Right Stick"), live.rx, live.ry, live.pressed.includes("R3"))}
+    <div className="bp-ps-tester" aria-live="off">
+      <div className="bp-pt-top">
+        {trigger(ps ? "L2" : "LT", live.lt)}
+        {key("LB", ps ? "L1" : "LB", "wide")}
+        <span className="bp-pt-mid">
+          {key("View", ps ? "Create" : "View", "pill")}
+          {key("Menu", ps ? "Options" : "Menu", "pill")}
+        </span>
+        {key("RB", ps ? "R1" : "RB", "wide")}
+        {trigger(ps ? "R2" : "RT", live.rt)}
       </div>
-      <div className="bp-triggers">
-        <div>
-          <div className="bp-ps-desc">L2 / LT {Math.round(live.lt * 100)}%</div>
-          <div className="bp-ps-bar"><span style={{ width: `${Math.round(live.lt * 100)}%` }} /></div>
+      <div className="bp-pt-body">
+        <div className="bp-pt-cross">
+          {key("Up", "▲", "n")}
+          {key("Left", "◀", "w")}
+          {key("Right", "▶", "e")}
+          {key("Down", "▼", "s")}
         </div>
-        <div>
-          <div className="bp-ps-desc">R2 / RT {Math.round(live.rt * 100)}%</div>
-          <div className="bp-ps-bar"><span style={{ width: `${Math.round(live.rt * 100)}%` }} /></div>
+        {stick(ps ? "L3" : "LS", live.lx, live.ly, on("L3"))}
+        {stick(ps ? "R3" : "RS", live.rx, live.ry, on("R3"))}
+        <div className="bp-pt-cross face">
+          {key("Y", face.Y, "n y")}
+          {key("X", face.X, "w x")}
+          {key("B", face.B, "e b")}
+          {key("A", face.A, "s a")}
         </div>
       </div>
-      <div className="bp-btn-viz">
-        {["Up", "Down", "Left", "Right", "A", "B", "X", "Y", "LB", "RB", "View", "Menu", "L3", "R3"].map((k) => (
-          <span key={k} className={"bp-viz-key" + (live.pressed.includes(k) ? " hit" : "")}>{k}</span>
-        ))}
+      <div className={"bp-pt-hold" + (holdB > 0 ? " on" : "")}>
+        <span className="bp-pt-hold-bar"><span style={{ width: `${Math.round(holdB * 100)}%` }} /></span>
+        <span>{ftx("Hold {0} to stop the test", face.B)}</span>
       </div>
     </div>
   );

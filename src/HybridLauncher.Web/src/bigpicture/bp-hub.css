@@ -1,0 +1,544 @@
+/* Big Picture's Hub (QuickAccessMenu.tsx): a drawer on the right, the same language as Settings (bp-settings.css): flat on
+   a dark glass, light type, thin lines between rows, the focus a white outline over a lighter fill. Sizes follow the screen
+   height so it reads the same from the sofa on any screen. Overrides the older .bp-qam drawer rules in bp.css. */
+
+.bp-hub-veil.bp-qam-backdrop {
+  padding: 0;
+  background: rgba(4, 5, 9, 0.5);
+  backdrop-filter: blur(4px);
+}
+
+.bp-qam.bp-hub {
+  --hub-pad: clamp(22px, 2.2vw, 40px);
+  --hub-text: clamp(17px, 1.85vh, 26px);
+  --hub-small: clamp(13px, 1.35vh, 19px);
+  --hub-line: rgba(255, 255, 255, 0.09);
+  --hub-dim: rgba(255, 255, 255, 0.56);
+  width: clamp(520px, 34vw, 720px);
+  min-width: 0;
+  height: 100%;
+  border-radius: 0;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--solidBase, #12141c) 90%, transparent);
+  backdrop-filter: blur(30px) saturate(130%);
+  box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.94);
+  animation: bp-hub-in 300ms var(--bp-ease) both;
+}
+
+@keyframes bp-hub-in {
+  from { transform: translate3d(48px, 0, 0); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp-qam.bp-hub { animation: none; }
+}
+
+/* ---------- Top: time and status ---------- */
+
+.bp-hub-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: clamp(26px, 3.4vh, 48px) var(--hub-pad) clamp(16px, 2vh, 28px);
+}
+
+.bp-hub-time {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bp-hub-name {
+  font-size: var(--hub-small);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accentText, #ffffff);
+}
+
+.bp-hub-clock {
+  margin-top: 4px;
+  font-size: clamp(52px, 6.4vh, 92px);
+  font-weight: 200;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.bp-hub-date {
+  margin-top: 8px;
+  font-size: var(--hub-text);
+  font-weight: 300;
+  color: var(--hub-dim);
+  text-transform: capitalize;
+}
+
+.bp-hub-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.bp-hub-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: var(--hub-small);
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.bp-hub-chip.dim {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.bp-hub-close {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.bp-hub-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- The four switches ---------- */
+
+.bp-hub-switches {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(8px, 0.8vw, 14px);
+  padding: 0 var(--hub-pad) clamp(18px, 2.4vh, 32px);
+}
+
+.bp-hub-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: clamp(104px, 11.5vh, 156px);
+  padding: clamp(14px, 1.6vh, 22px) clamp(12px, 1vw, 18px);
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  text-align: left;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.bp-hub-switch:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.bp-hub-switch.on {
+  background: color-mix(in srgb, var(--accent, #783ce6) 78%, #ffffff 4%);
+  color: var(--onAccent, #ffffff);
+}
+
+.bp-hub-switch-ic {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  margin-bottom: auto;
+}
+
+.bp-hub-hdr {
+  padding: 2px 6px;
+  border: 1.5px solid currentColor;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.bp-hub-switch-lbl {
+  margin-top: 12px;
+  font-size: var(--hub-small);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.bp-hub-switch-state {
+  font-size: calc(var(--hub-small) * 0.92);
+  opacity: 0.68;
+}
+
+/* ---------- Parts: a row of icons ---------- */
+
+.bp-hub-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 var(--hub-pad);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hub-line);
+}
+
+.bp-hub-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 2px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: calc(var(--hub-small) * 0.9);
+  color: rgba(255, 255, 255, 0.5);
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.bp-hub-tab:hover {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.bp-hub-tab.on {
+  color: #ffffff;
+}
+
+.bp-hub-tab.on::after {
+  content: "";
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  bottom: -11px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accentText, #ffffff);
+}
+
+.bp-hub-badge {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 8px);
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff4f64;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+}
+
+.bp-hub-badge.good {
+  background: #2ea043;
+}
+
+/* ---------- Body ---------- */
+
+.bp-qam-body.bp-hub-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px var(--hub-pad) clamp(28px, 4vh, 56px);
+  display: flex;
+  flex-direction: column;
+  animation: bp-hub-body-in 200ms ease both;
+}
+
+@keyframes bp-hub-body-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.bp-hub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: clamp(16px, 2.2vh, 28px) 12px 8px;
+  font-size: var(--hub-small);
+  color: var(--hub-dim);
+}
+
+.bp-hub-head-acts {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.bp-hub-sub {
+  padding: 14px 12px 4px;
+  font-size: calc(var(--hub-small) * 0.92);
+  color: var(--hub-dim);
+}
+
+.bp-hub-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: calc(var(--hub-small) * 0.92);
+}
+
+.bp-hub-link:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.bp-hub-link:disabled {
+  opacity: 0.4;
+}
+
+.bp-hub-row,
+.bp-hub-stat {
+  position: relative;
+  width: 100%;
+  min-height: clamp(58px, 6vh, 84px);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+.bp-hub-row::after,
+.bp-hub-stat::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 1px;
+  background: var(--hub-line);
+}
+
+.bp-hub-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.bp-hub-row.unread .bp-hub-row-lbl::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: 2px;
+  background: var(--accentText, #ffffff);
+}
+
+.bp-hub-row.danger .bp-hub-row-lbl {
+  color: #ff8a8a;
+}
+
+.bp-hub-row-ic {
+  flex: none;
+  width: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.bp-hub-row-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bp-hub-row-lbl {
+  font-size: var(--hub-text);
+  font-weight: 400;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.94);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bp-hub-row-sub {
+  font-size: var(--hub-small);
+  line-height: 1.4;
+  color: var(--hub-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.bp-hub-row-val {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--hub-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--hub-dim);
+}
+
+.bp-hub-row-val .bp-switch.on {
+  background: var(--accent, #783ce6);
+}
+
+.bp-hub-row-val .bp-switch.on::after {
+  transform: translateX(22px);
+}
+
+.bp-hub-field-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bp-hub-meter {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.bp-hub-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.bp-hub-field {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 12px 18px;
+  border-bottom: 1px solid var(--hub-line);
+}
+
+.bp-hub-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bp-hub-pill {
+  min-width: 84px;
+  height: clamp(40px, 4.2vh, 54px);
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: var(--hub-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.bp-hub-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.bp-hub-pill.on {
+  background: #ffffff;
+  color: #0d0f14;
+  font-weight: 600;
+}
+
+.bp-hub-alert {
+  margin: 8px 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent, #783ce6) 22%, transparent);
+  font-size: var(--hub-small);
+}
+
+.bp-hub-alert-acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.bp-hub-power {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 4px 0 6px;
+}
+
+.bp-hub-power-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: clamp(96px, 10.5vh, 140px);
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: var(--hub-small);
+}
+
+.bp-hub-power-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.bp-hub-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: clamp(36px, 6vh, 80px) 12px;
+  font-size: var(--hub-text);
+  text-align: center;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.bp-hub-empty > svg,
+.bp-hub-empty > .glyph {
+  opacity: 0.5;
+}
+
+.bp-hub-theme {
+  padding: 4px 0;
+}
+
+/* ---------- Focus (controller) and keyboard: as Settings ---------- */
+
+body.pad-focus .bp-root .bp-hub button:focus,
+body.pad-focus .bp-hub button:focus,
+body.pad-focus .bp-hub input:focus,
+.bp-hub button:focus-visible,
+.bp-hub input:focus-visible {
+  outline: none !important;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.92), 0 0 22px rgba(255, 255, 255, 0.1) !important;
+}
+
+body.pad-focus .bp-hub .bp-hub-row:focus,
+body.pad-focus .bp-hub .bp-hub-tab:focus,
+.bp-hub .bp-hub-row:focus-visible,
+.bp-hub .bp-hub-tab:focus-visible {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff;
+}
+
+.bp-hub-row:focus::after,
+.bp-hub-row:has(+ .bp-hub-row:focus)::after {
+  opacity: 0;
+}

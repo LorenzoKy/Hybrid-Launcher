@@ -208,39 +208,10 @@ export function OptiWikiSection({ gameId }: { gameId: string }) {
       </div>
     );
   }
-  const leftCards: NonNullable<WikiFullData["cards"]> = [];
-  const rightCards: NonNullable<WikiFullData["cards"]> = [];
-  if (wiki.cards) {
-    let lw = 0;
-    let rw = 0;
-    for (const c of wiki.cards) {
-      const words = 1 + c.lines.reduce((acc, l) => acc + 1 + Math.floor((l.runs?.reduce((s, r) => s + r.t.length, 0) ?? 0) / 60), 0);
-      if (lw <= rw) {
-        leftCards.push(c);
-        lw += words;
-      } else {
-        rightCards.push(c);
-        rw += words;
-      }
-    }
-  }
-  const renderWikiCard = (c: NonNullable<WikiFullData["cards"]>[number]) => (
-    <section
-      key={c.name}
-      className="gp-card"
-      style={c.tone === "partial" ? { background: "color-mix(in srgb, var(--partial) 12%, var(--card))" } : undefined}
-    >
-      <div className="gp-card-head">
-        <span className="gp-tab-badge" style={{ color: c.tone === "partial" ? "var(--partial)" : "var(--accentText)" }}>
-          <GI code={c.glyph} size={20} />
-        </span>
-        <div className="gp-h">{c.name}</div>
-      </div>
-      <Rich lines={c.lines} />
-    </section>
-  );
+  // One card: the facts in a row at the top, then the page's parts as flat sections that flow in columns (each as tall as
+  // its own text, never stretched to the one beside it); a part that warns keeps an amber line on its left.
   return (
-    <div id="sec-opti-wiki" className="col" style={{ gap: 12 }}>
+    <div id="sec-opti-wiki">
       <Card
         glyph="E736"
         tint="#22B8B0"
@@ -249,23 +220,30 @@ export function OptiWikiSection({ gameId }: { gameId: string }) {
         right={wiki.url ? <button className="btn" onClick={() => open(wiki.url)}>{t("oOpenGithub")} <GI code="E8A7" size={12} /></button> : null}
       >
         {wiki.summary && wiki.summary.length > 0 && (
-          <div className="row wrap" style={{ gap: 8 }}>
+          <div className="ow-facts">
             {wiki.summary.map((s) => (
-              <div key={s.name} className="op-wiki-fact">
-                <div className="group-header">{s.name.toUpperCase()}</div>
-                <div className="selectable" style={{ fontWeight: 600 }}>{s.value}</div>
+              <div key={s.name} className="ow-fact">
+                <span className="ow-fact-k">{s.name}</span>
+                <span className="ow-fact-v selectable">{s.value}</span>
               </div>
             ))}
           </div>
         )}
+        {wiki.cards && wiki.cards.length > 0 && (
+          <div className="ow-parts">
+            {wiki.cards.map((c) => (
+              <section key={c.name} className={"ow-part" + (c.tone === "partial" ? " warn" : "")}>
+                <div className="ow-part-head">
+                  <GI code={c.glyph} size={16} />
+                  <span>{c.name}</span>
+                </div>
+                <div className="ow-part-body selectable"><Rich lines={c.lines} /></div>
+              </section>
+            ))}
+          </div>
+        )}
+        <div className="muted small">{t("oWikiFooter")}</div>
       </Card>
-      {wiki.cards && wiki.cards.length > 0 && (
-        <div className="op-wiki-cols">
-          <div className="col" style={{ gap: 12 }}>{leftCards.map(renderWikiCard)}</div>
-          <div className="col" style={{ gap: 12 }}>{rightCards.map(renderWikiCard)}</div>
-        </div>
-      )}
-      <div className="muted small">{t("oWikiFooter")}</div>
     </div>
   );
 }
@@ -273,7 +251,7 @@ export function OptiWikiSection({ gameId }: { gameId: string }) {
 export function OptiNotesSection({ o }: { o: OptiState }) {
   const [data, setData] = useState<NotesFullData | null>(null);
   const [busy, setBusy] = useState(false);
-  const [openTags, setOpenTags] = useState<Record<string, boolean>>({});
+  const [picked, setPicked] = useState<string | null>(null);
   const lastGame = useRef(o.id);
 
   const load = async (channel = "", repo = "", reset = false) => {
@@ -283,9 +261,7 @@ export function OptiNotesSection({ o }: { o: OptiState }) {
       const r = await call<NotesFullData | null>("opti.notes", { channel, repo }).catch(() => null);
       if (r) {
         setData(r);
-        const init: Record<string, boolean> = {};
-        r.releases.forEach((rel, idx) => { if (idx < 2 || rel.installed) init[rel.tag] = true; });
-        setOpenTags(init);
+        setPicked(null);
       }
     } finally {
       setBusy(false);
@@ -298,10 +274,12 @@ export function OptiNotesSection({ o }: { o: OptiState }) {
     void load("", "", newGame);
   }, [o.id, o.channel]);
 
-  const toggle = (tag: string) => setOpenTags((m) => ({ ...m, [tag]: !m[tag] }));
+  // One release read at a time: the newest unless picked in the list (the installed one is marked there).
+  const releases = data?.releases ?? [];
+  const r = releases.find((x) => x.tag === picked) ?? releases[0];
 
   return (
-    <div id="sec-opti-notes" className="col" style={{ gap: 10, opacity: busy ? 0.78 : 1, transition: "opacity var(--duration-quick) var(--ease-smooth-out)" }}>
+    <div id="sec-opti-notes" style={{ opacity: busy ? 0.78 : 1, transition: "opacity var(--duration-quick) var(--ease-smooth-out)" }}>
       <Card
         glyph="E8F2"
         tint="#22B8B0"
@@ -330,61 +308,61 @@ export function OptiNotesSection({ o }: { o: OptiState }) {
         )}
         {!data ? <Loading /> : data.error ? (
           <div className="muted">{data.error}</div>
-        ) : data.releases.length === 0 ? (
+        ) : releases.length === 0 || !r ? (
           <div className="muted">{t("oNoChannelReleases")}</div>
         ) : (
-          <div className="col" style={{ gap: 10 }}>
-            {data.releases.map((r) => {
-              const isOpen = !!openTags[r.tag];
-              return (
-                <div key={r.tag} className={"op-expander" + (isOpen ? " open" : "")}>
-                  <button className="op-expander-head op-rel-head" aria-expanded={isOpen} onClick={() => toggle(r.tag)}>
-                    <div className="grow op-rel-head-text">
-                      <b className="op-rel-title">{r.title}</b>
-                      <div className="muted small">{r.tag}  ·  {r.date}</div>
-                      {r.commits && <div className="op-rel-commits">{r.commits}</div>}
-                    </div>
-                    {r.installed && <span className="pill good">{t("oInstalledBadge")}</span>}
-                    <GI code="E70D" size={12} className={"ini-chev" + (isOpen ? " open" : "")} />
-                  </button>
-                  {isOpen && (
-                    <div className="op-rel-body">
-                      {r.blocks.length === 0 ? (
-                        <div className="muted small">{t("oNoNotes")}</div>
-                      ) : r.blocks.map((b, bi) => b.kind === "rich" ? (
-                        <Rich key={bi} lines={b.lines} />
-                      ) : (
-                        <div key={bi} className={"op-commit" + (bi % 2 === 0 ? " odd" : "")}>
-                          <div className="op-commit-row">
-                            <button className="link op-commit-hash" title={t("oOpenCommit")} onClick={() => open(b.url)}>{b.hash}</button>
-                            <div className="grow min-0 op-commit-msg"><Rich lines={b.lines} /></div>
-                            {b.author && (
-                              <span
-                                className="op-author-tag"
-                                style={{
-                                  color: b.color ?? "#22B8B0",
-                                  background: `color-mix(in srgb, ${b.color ?? "#22B8B0"} 15%, transparent)`,
-                                }}
-                              >
-                                {b.author}
-                              </span>
-                            )}
-                          </div>
-                          {b.detail && b.detail.length > 0 && (
-                            <div className="op-commit-detail"><Rich lines={b.detail} /></div>
-                          )}
-                        </div>
-                      ))}
-                      {r.pageUrl && (
-                        <div>
-                          <button className="btn" onClick={() => open(r.pageUrl)}>{t("oOpenGithub")} <GI code="E8A7" size={11} /></button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+          <div className="rn">
+            <div className="rn-list" role="listbox" aria-label={t("oReleaseNotes")}>
+              {releases.map((x) => (
+                <button
+                  key={x.tag}
+                  role="option"
+                  aria-selected={x.tag === r.tag}
+                  className={"rn-item" + (x.tag === r.tag ? " on" : "")}
+                  onClick={() => setPicked(x.tag)}
+                >
+                  <span className="rn-item-title ellipsis">{x.title}</span>
+                  <span className="rn-item-meta">
+                    <span className="ellipsis">{x.date}</span>
+                    {x.installed && <span className="rn-installed">{t("oInstalledBadge")}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <article className="rn-read" key={r.tag}>
+              <header className="rn-head">
+                <div className="grow min-0">
+                  <h3 className="rn-title">{r.title}</h3>
+                  <div className="rn-meta">
+                    {r.tag !== r.title && <span className="rn-tag">{r.tag}</span>}
+                    <span>{r.date}</span>
+                    {r.commits && <span className="rn-commits">{r.commits}</span>}
+                  </div>
                 </div>
-              );
-            })}
+                {r.pageUrl && (
+                  <button className="btn" onClick={() => open(r.pageUrl)}>{t("oOpenGithub")} <GI code="E8A7" size={11} /></button>
+                )}
+              </header>
+              <div className="rn-body selectable">
+                {r.blocks.length === 0 ? (
+                  <div className="muted">{t("oNoNotes")}</div>
+                ) : r.blocks.map((b, bi) => b.kind === "rich" ? (
+                  <div key={bi} className="rn-rich"><Rich lines={b.lines} /></div>
+                ) : (
+                  <div key={bi} className="rn-commit">
+                    <span className="rn-dot" style={{ background: b.color ?? "#22B8B0" }} />
+                    <div className="grow min-0">
+                      <div className="rn-commit-msg"><Rich lines={b.lines} /></div>
+                      {b.detail && b.detail.length > 0 && <div className="rn-commit-detail"><Rich lines={b.detail} /></div>}
+                      <div className="rn-commit-meta">
+                        <button className="link rn-hash" title={t("oOpenCommit")} onClick={() => open(b.url)}>{b.hash}</button>
+                        {b.author && <span style={{ color: b.color ?? "#22B8B0" }}>{b.author}</span>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </article>
           </div>
         )}
       </Card>

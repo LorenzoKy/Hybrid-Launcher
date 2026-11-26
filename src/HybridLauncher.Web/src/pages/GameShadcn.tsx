@@ -19,7 +19,6 @@ import { OptiTab } from "./game/Opti";
 import { UltraTab } from "./game/Ultra";
 import { Floor, TabIcon } from "./Game";
 import { CloudBtn, HdrButton, Pop, barFlat } from "../shadcn/BarMenus";
-import { PostGameSummary } from "../components/PostGameSummary";
 
 export function GameShadcn({ active }: { active: boolean }) {
   const game = useStore((s) => s.game);
@@ -124,7 +123,6 @@ function Body({ game }: { game: GameState }) {
         </div>
       </div>
       <div className="flex flex-col gap-3 px-5">
-        {info?.id === "overview" && <PostGameSummary gameId={game.id} data={game.postGame} onOpenAch={() => open("ach")} />}
         {!info ? null : info.id === "overview" ? <ShadcnDashboard game={game} onOpenTab={open} />
           : info.id === "auto" ? <ShadcnAuto game={game} info={info} onOpenTab={open} />
           : info.id === "ach" ? <Achievements game={game} />

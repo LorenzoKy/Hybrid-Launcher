@@ -4,13 +4,14 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { fire, useStore } from "../bridge";
 import { Glyph, StoreMark, StoreTile } from "../icons";
-import { Combo, FlyItem, Flyout, FlyoutHere } from "../components/Flyout";
+import { FlyItem, Flyout, FlyoutHere } from "../components/Flyout";
 import { Meter, SectionLabel, toneVar } from "../components/bits";
 import { OwnedCover } from "../components/Cover";
+import { DeckMark } from "../components/DeckMark";
 import { VirtualGrid } from "../components/VirtualGrid";
 import { sharp, useSize } from "../hooks";
-import { f, t } from "../strings";
-import type { Account, DownloadsState, Job, OwnedList, Root, Tone } from "../types";
+import { f, ftx, t, tx } from "../strings";
+import type { Account, DownloadsState, Job, OwnedItem, OwnedList, Root, Tone } from "../types";
 import { fs, toPage } from "../scale";
 
 const MIN_TILE = 150, MAX_TILE = 230, GAP = 16, DONE_SHOWN = 3;
@@ -376,85 +377,225 @@ function GamesBar({ d, onToggle }: { d: DownloadsState; onToggle: () => void }) 
   );
 }
 
-const YourGames = memo(function YourGames({ list, tile, cols }: { list: OwnedList | null; tile: number; cols: number }) {
+const RAIL = 248, RAIL_GAP = 28;
+
+type SortKey = "name" | "nameDesc" | "launcher" | "installedFirst" | "sizeDesc" | "sizeAsc";
+
+// rc.9: size, Will it run? and Steam Deck come in the background (RunInfo, Steam games), so these filters grow as it reads.
+type SizeBand = "any" | "s" | "m" | "l" | "xl";
+const SIZE_BANDS: [SizeBand, string, (gb: number) => boolean][] = [
+  ["s", "Under 10 GB", (gb) => gb < 10],
+  ["m", "10–30 GB", (gb) => gb >= 10 && gb < 30],
+  ["l", "30–70 GB", (gb) => gb >= 30 && gb < 70],
+  ["xl", "Over 70 GB", (gb) => gb >= 70],
+];
+const inSize = (g: OwnedItem, b: SizeBand) => b === "any" || (g.sizeGb != null && SIZE_BANDS.find((x) => x[0] === b)![2](g.sizeGb));
+const runsHere = (g: OwnedItem) => g.run === "great" || g.run === "well";
+
+/** One line of the filter column: an icon or mark, the name, how many games it leaves; lit when chosen. */
+function RailItem({ on, icon, label, count, onClick }: { on: boolean; icon?: ReactNode; label: ReactNode; count?: number; onClick: () => void }) {
+  return (
+    <button type="button" className={"dl-rail-item" + (on ? " on" : "")} aria-pressed={on} onClick={onClick}>
+      {icon !== undefined && <span className="dl-rail-ic">{icon}</span>}
+      <span className="dl-rail-lbl ellipsis">{label}</span>
+      {count !== undefined && <span className="dl-rail-count">{count}</span>}
+    </button>
+  );
+}
+
+const inShow = (g: OwnedItem, s: number) => (s === 0 ? !g.installed : s === 1 ? g.installed : true);
+const inStore = (g: OwnedItem, s: string) => s === "all" || g.store === s;
+const inColl = (g: OwnedItem, c: string) => c === "all" || (c === "fav" ? !!g.fav : !!g.cols?.includes(c));
+
+const YourGames = memo(function YourGames({ list, width }: { list: OwnedList | null; width: number }) {
   const [show, setShow] = useState(0);
   const [store, setStore] = useState("all");
-  const [sort, setSort] = useState(0);
+  const [coll, setColl] = useState("all");
+  const [sort, setSort] = useState<SortKey>("name");
   const [search, setSearch] = useState("");
+  const [size, setSize] = useState<SizeBand>("any");
+  const [runs, setRuns] = useState(false);
+  const [deck, setDeck] = useState(false);
   // Typing waits for the covers: the list follows a moment later, never freezing the box.
   const q = useDeferredValue(search.trim().toLowerCase());
   const items = list?.items ?? [];
   const stores = list?.stores ?? [];
-  const counts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const g of items) m.set(g.store, (m.get(g.store) ?? 0) + 1);
-    return m;
-  }, [items]);
+  const collections = list?.collections ?? [];
   const pickedStore = stores.some((s) => s.store === store) ? store : "all";
+  const pickedColl = coll === "fav" || collections.some((c) => c.id === coll) ? coll : "all";
+
+  // Each group counts what it would show with the choices of the other groups kept, so a number never promises an empty grid.
+  const counts = useMemo(() => {
+    const show3 = [0, 0, 0];
+    const byStore = new Map<string, number>();
+    const byColl = new Map<string, number>();
+    let storeAll = 0, collAll = 0;
+    const bySize = new Map<SizeBand, number>();
+    let runsN = 0, deckN = 0;
+    for (const g of items) {
+      if (q.length > 0 && !g.name.toLowerCase().includes(q)) continue;
+      const base = inStore(g, pickedStore) && inColl(g, pickedColl) && inShow(g, show);
+      if (base) {
+        if (inSize(g, size) && (!deck || g.deck === "verified") && runsHere(g)) runsN++;
+        if (inSize(g, size) && (!runs || runsHere(g)) && g.deck === "verified") deckN++;
+        if ((!runs || runsHere(g)) && (!deck || g.deck === "verified")) {
+          bySize.set("any", (bySize.get("any") ?? 0) + 1);
+          for (const [k, , test] of SIZE_BANDS) if (g.sizeGb != null && test(g.sizeGb)) bySize.set(k, (bySize.get(k) ?? 0) + 1);
+        }
+      }
+      if (!inSize(g, size) || (runs && !runsHere(g)) || (deck && g.deck !== "verified")) continue;
+      const okS = inStore(g, pickedStore), okC = inColl(g, pickedColl), okShow = inShow(g, show);
+      if (okS && okC) for (let i = 0; i < 3; i++) if (inShow(g, i)) show3[i]++;
+      if (okC && okShow) {
+        storeAll++;
+        byStore.set(g.store, (byStore.get(g.store) ?? 0) + 1);
+      }
+      if (okS && okShow) {
+        collAll++;
+        if (g.fav) byColl.set("fav", (byColl.get("fav") ?? 0) + 1);
+        for (const c of g.cols ?? []) byColl.set(c, (byColl.get(c) ?? 0) + 1);
+      }
+    }
+    return { show3, byStore, byColl, storeAll, collAll, bySize, runsN, deckN };
+  }, [items, q, pickedStore, pickedColl, show, size, runs, deck]);
+
   const shown = useMemo(() => {
     const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
-    const r = items.filter((g) =>
-      (pickedStore === "all" || g.store === pickedStore)
-      && (q.length === 0 || g.name.toLowerCase().includes(q))
-      && (show === 0 ? !g.installed : show === 1 ? g.installed : true));
-    return r.sort((a, b) => (sort === 1 ? a.store.localeCompare(b.store) : 0) || collator.compare(a.name, b.name));
-  }, [items, pickedStore, q, show, sort]);
+    const r = items.filter((g) => inStore(g, pickedStore) && inColl(g, pickedColl) && (q.length === 0 || g.name.toLowerCase().includes(q)) && inShow(g, show)
+      && inSize(g, size) && (!runs || runsHere(g)) && (!deck || g.deck === "verified"));
+    return r.sort((a, b) =>
+      sort === "sizeDesc" ? (b.sizeGb ?? -1) - (a.sizeGb ?? -1) || collator.compare(a.name, b.name)
+      : sort === "sizeAsc" ? (a.sizeGb ?? 1e9) - (b.sizeGb ?? 1e9) || collator.compare(a.name, b.name)
+      :
+      sort === "launcher" ? a.store.localeCompare(b.store) || collator.compare(a.name, b.name)
+      : sort === "installedFirst" ? Number(b.installed) - Number(a.installed) || collator.compare(a.name, b.name)
+      : sort === "nameDesc" ? collator.compare(b.name, a.name)
+      : collator.compare(a.name, b.name));
+  }, [items, pickedStore, pickedColl, q, show, sort, size, runs, deck]);
+
+  const filtered = show !== 0 || pickedStore !== "all" || pickedColl !== "all" || q.length > 0 || sort !== "name" || size !== "any" || runs || deck;
+  const reset = () => {
+    setShow(0);
+    setStore("all");
+    setColl("all");
+    setSort("name");
+    setSearch("");
+    setSize("any");
+    setRuns(false);
+    setDeck(false);
+  };
+
+  // The grid gets what the column leaves.
+  const gridW = Math.max(MIN_TILE, width - RAIL - RAIL_GAP);
+  const cols = Math.max(1, Math.floor((gridW + GAP) / (MIN_TILE + GAP)));
+  const tile = Math.floor(Math.min(MAX_TILE, (gridW - GAP * (cols - 1)) / cols));
 
   const chosen = stores.find((s) => s.store === pickedStore);
   const empty = !list?.loaded ? null
     : !list.anyLinked ? t("emptyNoLink")
     : q.length > 0 ? t("emptySearch")
     : chosen?.installedOnly && chosen.problem ? (show === 0 ? chosen.problem : f("emptyStore", chosen.label, chosen.problem))
-    : show === 0 ? t("emptyAllInstalled")
+    : show === 0 && pickedColl === "all" ? t("emptyAllInstalled")
     : t("emptyNone");
 
   return (
-    <div className="reveal" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div className="row" style={{ flexWrap: "wrap", gap: 10, padding: "10px 12px", borderRadius: 4, background: "var(--layer)", boxShadow: "inset 0 0 0 1px var(--cardStroke)" }}>
-        <div className="seg">
-          {[t("notInstalledShow"), t("installedShow"), t("allGames")].map((label, i) => (
-            <button key={i} className={show === i ? "on" : ""} onClick={() => setShow(i)}>{label}</button>
-          ))}
-        </div>
-        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-          <button className={"chip-toggle" + (pickedStore === "all" ? " on" : "")} onClick={() => setStore("all")}>
-            {t("all")} <span className="count">{items.length}</span>
-          </button>
-          {stores.map((s) => (
-            <button key={s.store} className={"chip-toggle" + (pickedStore === s.store ? " on" : "")} onClick={() => setStore(s.store)}>
-              <StoreMark store={s.store} size={14} /> {s.label} <span className="count">{counts.get(s.store) ?? 0}</span>
-            </button>
-          ))}
-        </div>
-        <label className="search" style={{ width: 240 }}>
+    <div className="reveal dl-games" style={{ gridTemplateColumns: `${RAIL}px minmax(0, 1fr)`, columnGap: RAIL_GAP }}>
+      <aside className="dl-rail" aria-label={tx("Filters")}>
+        <label className="search dl-rail-search">
           <input value={search} placeholder={t("searchGames")} onChange={(e) => setSearch(e.target.value)} />
           <Glyph code="E721" size={14} style={{ opacity: 0.7 }} />
         </label>
-        <div className="row" style={{ gap: 8 }}>
-          <Glyph code="E8CB" size={14} style={{ opacity: 0.7 }} />
-          <Combo
-            style={{ minWidth: 150 }}
-            value={sort}
-            options={[
-              { value: 0, label: t("sortName") },
-              { value: 1, label: t("sortLauncher") },
-            ]}
-            onChange={(v) => setSort(Number(v))}
-          />
+
+        <div className="dl-rail-group">
+          <div className="dl-rail-head">{tx("Show")}</div>
+          {[t("notInstalledShow"), t("installedShow"), t("allGames")].map((label, i) => (
+            <RailItem key={i} on={show === i} icon={<Glyph code={["E896", "E73E", "E8A9"][i]} size={14} />} label={label} count={counts.show3[i]} onClick={() => setShow(i)} />
+          ))}
         </div>
+
+        {stores.length > 1 && (
+          <div className="dl-rail-group">
+            <div className="dl-rail-head">{t("sortLauncher")}</div>
+            <RailItem on={pickedStore === "all"} icon={<Glyph code="E71D" size={14} />} label={t("all")} count={counts.storeAll} onClick={() => setStore("all")} />
+            {stores.map((s) => (
+              <RailItem key={s.store} on={pickedStore === s.store} icon={<StoreMark store={s.store} size={14} />} label={s.label} count={counts.byStore.get(s.store) ?? 0} onClick={() => setStore(s.store)} />
+            ))}
+          </div>
+        )}
+
+        <div className="dl-rail-group">
+          <div className="dl-rail-head">{tx("Collections")}</div>
+          <RailItem on={pickedColl === "all"} icon={<Glyph code="E8F1" size={14} />} label={tx("Any")} count={counts.collAll} onClick={() => setColl("all")} />
+          <RailItem on={pickedColl === "fav"} icon={<Glyph code="E735" size={14} style={{ color: "#ff6b8a" }} />} label={tx("Favorites")} count={counts.byColl.get("fav") ?? 0} onClick={() => setColl("fav")} />
+          {collections.map((c) => (
+            <RailItem
+              key={c.id}
+              on={pickedColl === c.id}
+              icon={<span className="dl-rail-dot" style={{ background: c.color }} />}
+              label={c.name}
+              count={counts.byColl.get(c.id) ?? 0}
+              onClick={() => setColl(c.id)}
+            />
+          ))}
+        </div>
+
+        <div className="dl-rail-group">
+          <div className="dl-rail-head">{tx("Requirements")}</div>
+          <RailItem on={runs} icon={<span className="dl-rail-dot" style={{ background: "#5fd38d" }} />} label={tx("Runs on this PC")} count={counts.runsN} onClick={() => setRuns(!runs)} />
+          <RailItem on={deck} icon={<DeckMark size={14} />} label={tx("Steam Deck Verified")} count={counts.deckN} onClick={() => setDeck(!deck)} />
+        </div>
+
+        <div className="dl-rail-group">
+          <div className="dl-rail-head">{tx("Size")}</div>
+          <RailItem on={size === "any"} icon={<Glyph code="EDA2" size={14} />} label={tx("Any size")} count={counts.bySize.get("any") ?? 0} onClick={() => setSize("any")} />
+          {SIZE_BANDS.map(([k, label]) => (
+            <RailItem key={k} on={size === k} label={tx(label)} count={counts.bySize.get(k) ?? 0} onClick={() => setSize(k)} />
+          ))}
+        </div>
+
+        <div className="dl-rail-group">
+          <div className="dl-rail-head">{tx("Sort by")}</div>
+          {([
+            ["name", t("sortName") + " (A–Z)"],
+            ["nameDesc", t("sortName") + " (Z–A)"],
+            ["launcher", t("sortLauncher")],
+            ["installedFirst", tx("Installed first")],
+            ["sizeDesc", tx("Largest first")],
+            ["sizeAsc", tx("Smallest first")],
+          ] as [SortKey, string][]).map(([k, label]) => (
+            <RailItem key={k} on={sort === k} label={label} onClick={() => setSort(k)} />
+          ))}
+        </div>
+
+        {filtered && (
+          <button type="button" className="link dl-rail-reset" onClick={reset}>
+            <Glyph code="E894" size={12} /> {tx("Clear the filters")}
+          </button>
+        )}
+      </aside>
+
+      <div className="dl-games-grid">
+        {list?.loaded && (
+          <div className="dl-games-count muted">
+            {ftx("{0} games", shown.length)}
+            {(list.factsTotal ?? 0) > 0 && (list.factsDone ?? 0) < (list.factsTotal ?? 0) && (
+              <> · {ftx("checking sizes and requirements, {0} of {1}", list.factsDone ?? 0, list.factsTotal ?? 0)}</>
+            )}
+          </div>
+        )}
+        {!list?.loaded && <span className="spinner" />}
+        {list?.loaded && shown.length === 0 && <div className="muted" style={{ fontSize: fs(14) }}>{empty}</div>}
+        <VirtualGrid
+          items={shown}
+          cols={cols}
+          cellWidth={tile}
+          cellHeight={Math.round(tile * 1.5) + 58}
+          gapX={GAP}
+          gapY={GAP}
+          keyOf={(g) => g.id}
+          render={(g) => <OwnedCover {...g} label={stores.find((s) => s.store === g.store)?.label ?? g.store} width={tile} page="downloads" />}
+        />
       </div>
-      {!list?.loaded && <span className="spinner" />}
-      {list?.loaded && shown.length === 0 && <div className="muted" style={{ fontSize: fs(14) }}>{empty}</div>}
-      <VirtualGrid
-        items={shown}
-        cols={cols}
-        cellWidth={tile}
-        cellHeight={Math.round(tile * 1.5) + 58}
-        gapX={GAP}
-        gapY={GAP}
-        keyOf={(g) => g.id}
-        render={(g) => <OwnedCover {...g} label={stores.find((s) => s.store === g.store)?.label ?? g.store} width={tile} page="downloads" />}
-      />
     </div>
   );
 });
@@ -512,7 +653,7 @@ export function Downloads({ active }: { active: boolean }) {
           <Jobs d={d} />
           <div ref={bar} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <GamesBar d={{ ...d, games: { ...d.games, open: gamesOpen } }} onToggle={toggle} />
-            {gamesOpen && <YourGames list={owned} tile={tile} cols={cols} />}
+            {gamesOpen && <YourGames list={owned} width={rootWidth} />}
           </div>
         </div>
       )}

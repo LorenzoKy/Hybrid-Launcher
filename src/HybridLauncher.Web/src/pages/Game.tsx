@@ -14,7 +14,7 @@ import { ModsTab } from "./game/Mods";
 import { OptiTab } from "./game/Opti";
 import { UltraTab } from "./game/Ultra";
 import { sized } from "../components/Cover";
-import { PostGameSummary } from "../components/PostGameSummary";
+import { LastSessionLine } from "../components/PostGameSummary";
 import { FlyItem, FlyNote, FlySep, Flyout, useFlyout } from "../components/Flyout";
 
 export function Game({ active }: { active: boolean }) {
@@ -113,7 +113,6 @@ function GameBody({ game, scrollRef }: { game: GameState; scrollRef: React.RefOb
         />
       </div>
       <div className="gp-content">
-        {info?.id === "overview" && <PostGameSummary gameId={game.id} data={game.postGame} onOpenAch={() => open("ach")} />}
         {!info ? null : info.id === "overview" ? <Dashboard game={game} onOpenTab={open} />
           : info.id === "auto" ? <AutoTab game={game} info={info} onOpenTab={open} />
           : info.id === "ach" ? <Achievements game={game} />
@@ -351,6 +350,7 @@ function LaunchBar({ game, onOpenTab }: { game: GameState; onOpenTab: (id: strin
             <div className="gp-stat">{ic && <Glyph code="E823" size={20} />}<div><small>{t("gpPlayTime")}</small><b>{game.playTime}</b></div></div>
           </div>
         ) : null}
+        {!dl && <LastSessionLine gameId={game.id} data={game.postGame} onOpenAch={() => fire("game.tab", { tab: "ach" })} />}
 
         {!game.notInstalled && (
           <div className="gp-toggles">

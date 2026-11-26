@@ -1,0 +1,807 @@
+/* Big Picture, 3.0.0-rc.8 pass: the top bar read from the sofa (sections about twice the old size, one set of icons) and
+   the game's information under the home row drawn as one system instead of stock cards. Loaded after bp.css, so these
+   rules win over the older ones (bp.css keeps several layers of earlier passes). Sizes follow the screen height. */
+
+.bp-root {
+  --bp-top-h: clamp(96px, 10.6vh, 150px);
+  --bp-nav-size: clamp(28px, 3.5vh, 50px);
+  --bp-icon-btn: clamp(46px, 4.8vh, 66px);
+}
+
+/* ---------- Top bar ---------- */
+
+.bp-root .bp-topbar {
+  height: var(--bp-top-h);
+  padding: 0 clamp(24px, 2.2vw, 48px);
+  gap: clamp(16px, 1.6vw, 32px);
+  align-items: center;
+  background: linear-gradient(180deg, rgba(8, 10, 16, 0.9) 0%, rgba(8, 10, 16, 0.6) 64%, transparent 100%);
+}
+
+.bp-root .bp-top-left {
+  gap: clamp(18px, 2vw, 40px);
+}
+
+.bp-root .bp-nav {
+  gap: clamp(6px, 0.8vw, 16px);
+}
+
+.bp-root .bp-nav-tab {
+  padding: 0.18em 0.42em 0.26em;
+  border-radius: 0.3em;
+  font-size: var(--bp-nav-size);
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  gap: 0.3em;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.bp-root .bp-nav-tab:hover {
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.bp-root .bp-nav-tab.on {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.bp-root .bp-nav-tab.on::after {
+  left: 0.42em;
+  right: 0.42em;
+  bottom: -0.08em;
+  height: max(3px, 0.08em);
+}
+
+.bp-root .bp-tab-badge {
+  align-self: flex-start;
+  margin-top: 0.3em;
+  min-width: 0.62em;
+  padding: 0.06em 0.26em;
+  font-size: 0.42em;
+  line-height: 1.2;
+  text-align: center;
+}
+
+/* The icons on the right: one size, one drawing style, a soft round fill on hover and focus. */
+.bp-root .bp-top-right {
+  gap: clamp(8px, 0.8vw, 16px);
+}
+
+.bp-root .bp-top-actions {
+  gap: clamp(4px, 0.4vw, 8px);
+}
+
+.bp-top-icon {
+  position: relative;
+  width: var(--bp-icon-btn);
+  height: var(--bp-icon-btn);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.bp-top-icon svg {
+  width: 46%;
+  height: 46%;
+}
+
+.bp-top-icon:hover,
+.bp-top-icon.on {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.bp-top-icon .bp-dot-badge {
+  top: 14%;
+  right: 12%;
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+}
+
+.bp-root .bp-profile-chip {
+  width: var(--bp-icon-btn);
+  height: var(--bp-icon-btn);
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+}
+
+.bp-root .bp-profile-av {
+  width: 74%;
+  height: 74%;
+  font-size: calc(var(--bp-icon-btn) * 0.3);
+}
+
+.bp-root .bp-profile-av svg {
+  width: 60%;
+  height: 60%;
+}
+
+.bp-root .bp-profile-online {
+  width: 11px;
+  height: 11px;
+}
+
+.bp-root .bp-sys-pills {
+  height: var(--bp-icon-btn);
+  gap: clamp(12px, 1.1vw, 22px);
+  padding: 0 clamp(4px, 0.6vw, 12px);
+}
+
+.bp-root .bp-sys-pill {
+  gap: 6px;
+  font-size: clamp(15px, 1.7vh, 24px);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.bp-root .bp-sys-pill svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+
+.bp-root .bp-sys-pill.low {
+  color: #ff8a8a;
+}
+
+.bp-root .bp-clock {
+  font-size: clamp(22px, 2.5vh, 36px);
+  font-weight: 300;
+}
+
+/* Everything under the bar moves down with it. */
+.bp-root .bp-main {
+  padding-top: calc(var(--bp-top-h) + 4px);
+  scroll-padding-top: calc(var(--bp-top-h) + 20px);
+}
+
+/* The categories scroll with the page (a sticky column landed lower than the rows under the taller bar). */
+.bp-root .bp-ps-rail {
+  position: static;
+}
+
+@media (max-width: 1460px) {
+  .bp-root .bp-main {
+    padding-top: calc(var(--bp-top-h) + 2px);
+  }
+}
+
+@media (max-width: 1280px) {
+  .bp-root {
+    --bp-nav-size: clamp(24px, 3vh, 40px);
+  }
+  .bp-root .bp-sys-pill.pad {
+    display: none;
+  }
+}
+
+/* ---------- The game at a glance (home, under Play) ---------- */
+
+.bp-root {
+  /* 3.0.0-rc.10 readability: secondary text never under ~1.6% of the screen height (read from a sofa), and grey text
+     at 68% or more. */
+  --bp-deck-text: clamp(17px, 1.9vh, 26px);
+  --bp-deck-small: clamp(15px, 1.6vh, 22px);
+  --bp-deck-tiny: clamp(14px, 1.45vh, 20px);
+  --bp-dim: rgba(255, 255, 255, 0.68);
+  --bp-deck-head: clamp(20px, 2.2vh, 30px);
+}
+
+.bp-glance {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: clamp(18px, 2.6vh, 36px);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--solidBase, #10121a) 62%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.bp-glance-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  min-height: clamp(130px, 14vh, 190px);
+  padding: clamp(18px, 2vh, 28px) clamp(20px, 1.6vw, 32px);
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  transition: background 160ms ease;
+}
+
+.bp-glance-cell + .bp-glance-cell::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.bp-glance-cell:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.bp-glance-cell:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.bp-glance-lbl {
+  font-size: var(--bp-deck-small);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.bp-glance-val {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  max-width: 100%;
+  font-size: clamp(30px, 3.6vh, 50px);
+  font-weight: 300;
+  line-height: 1.1;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bp-glance-val small {
+  font-size: 0.5em;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.bp-glance-dot {
+  align-self: center;
+  flex: none;
+  width: 0.32em;
+  height: 0.32em;
+  border-radius: 50%;
+}
+
+.bp-glance-live {
+  align-self: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(46, 160, 67, 0.22);
+  color: #8df0be;
+  font-size: var(--bp-deck-small);
+  font-weight: 600;
+}
+
+.bp-glance-sub {
+  max-width: 100%;
+  font-size: var(--bp-deck-small);
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bp-glance-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.bp-glance-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f6c945, #ffe27a);
+}
+
+.bp-glance-tiers {
+  display: flex;
+  gap: 14px;
+  margin-top: 2px;
+  font-size: var(--bp-deck-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.bp-glance-tiers > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bp-glance-mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  max-width: 100%;
+}
+
+.bp-glance-mod {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--bp-deck-small);
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+}
+
+.bp-glance-mod em {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.46);
+}
+
+/* ---------- News, About, Screenshots ---------- */
+
+.bp-deck {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(28px, 4vh, 56px);
+  margin-top: clamp(28px, 4vh, 56px);
+  animation: bp-stage-enter 420ms 80ms var(--bp-ease) both;
+}
+
+.bp-deck-sec {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 1.6vh, 20px);
+}
+
+.bp-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.bp-deck-head h2 {
+  margin: 0;
+  font-size: var(--bp-deck-head);
+  font-weight: 400;
+  color: #ffffff;
+}
+
+.bp-deck-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: var(--bp-deck-small);
+}
+
+.bp-deck-more:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+/* News: the newest as a large picture with its title over it, the next three as a list beside it. */
+.bp-news2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: clamp(14px, 1.4vw, 26px);
+}
+
+.bp-news2.no-spot {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bp-news2-spot {
+  position: relative;
+  aspect-ratio: 16 / 8;
+  min-height: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  padding: 0;
+  background: #161922;
+  color: #ffffff;
+  text-align: left;
+}
+
+.bp-news2-spot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 420ms var(--bp-ease);
+}
+
+.bp-news2-spot:hover img {
+  transform: scale(1.025);
+}
+
+.bp-news2-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 30%, rgba(6, 7, 11, 0.88) 100%);
+}
+
+.bp-news2-copy {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: clamp(18px, 2.2vh, 30px) clamp(20px, 1.8vw, 34px);
+}
+
+.bp-news2-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--bp-deck-small);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bp-news2-kind i {
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.bp-news2-title {
+  font-size: clamp(22px, 2.6vh, 36px);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.bp-news2-sum {
+  max-width: 64ch;
+  font-size: var(--bp-deck-small);
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.74);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bp-news2-list {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1vh, 14px);
+}
+
+.bp-news2-row {
+  flex: 1;
+  display: grid;
+  grid-template-columns: clamp(120px, 9vw, 190px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(14px, 1.2vw, 22px);
+  padding: 8px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  text-align: left;
+  transition: background 160ms ease;
+}
+
+.bp-news2-row:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.bp-news2-row img,
+.bp-news2-row .bp-news2-noimg {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.bp-news2-noimg {
+  display: block;
+}
+
+.bp-news2-rcopy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bp-news2-rtitle {
+  font-size: var(--bp-deck-text);
+  font-weight: 500;
+  line-height: 1.3;
+  color: #ffffff;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* About: the text on the left, the facts in a column on the right. */
+.bp-about2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  gap: clamp(20px, 3vw, 64px);
+  padding: clamp(20px, 2.4vh, 32px) clamp(22px, 2vw, 36px);
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  text-align: left;
+  transition: background 160ms ease;
+}
+
+.bp-about2:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.bp-about2-text {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.bp-about2-desc {
+  font-size: var(--bp-deck-text);
+  font-weight: 300;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.bp-about2-tech {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bp-about2-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bp-about2-fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: var(--bp-deck-small);
+}
+
+.bp-about2-fact:last-child {
+  border-bottom: 0;
+}
+
+.bp-about2-fact > span {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.bp-about2-fact > b {
+  font-weight: 500;
+  text-align: right;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.bp-about2-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: var(--bp-deck-small);
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.bp-about2-score b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.6em;
+  height: 2.6em;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--sc) 22%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--sc);
+  color: var(--sc);
+  font-size: 1.15em;
+  font-weight: 700;
+}
+
+/* Screenshots: one row, large. */
+.bp-shots2 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(10px, 1vw, 18px);
+}
+
+.bp-shots2-item {
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.bp-shots2-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 360ms var(--bp-ease);
+}
+
+.bp-shots2-item:hover img {
+  transform: scale(1.03);
+}
+
+/* Controller focus: the same white outline as Settings and the Hub. */
+body.pad-focus .bp-root .bp-glance-cell:focus,
+body.pad-focus .bp-root .bp-news2-spot:focus,
+body.pad-focus .bp-root .bp-news2-row:focus,
+body.pad-focus .bp-root .bp-about2:focus,
+body.pad-focus .bp-root .bp-shots2-item:focus,
+body.pad-focus .bp-root .bp-deck-more:focus,
+body.pad-focus .bp-root .bp-top-icon:focus,
+.bp-root .bp-glance-cell:focus-visible,
+.bp-root .bp-news2-spot:focus-visible,
+.bp-root .bp-news2-row:focus-visible,
+.bp-root .bp-about2:focus-visible,
+.bp-root .bp-shots2-item:focus-visible,
+.bp-root .bp-deck-more:focus-visible,
+.bp-root .bp-top-icon:focus-visible {
+  outline: none !important;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.92), 0 0 26px rgba(255, 255, 255, 0.12) !important;
+}
+
+body.pad-focus .bp-root .bp-glance-cell:focus {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+@media (max-width: 1280px) {
+  .bp-glance {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bp-glance-cell:nth-child(3)::before {
+    display: none;
+  }
+  .bp-news2,
+  .bp-about2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bp-shots2 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp-deck { animation: none; }
+}
+
+/* ---------- Game hub (A on a game): the same flat language as the home ---------- */
+
+.bp-root .bp-detail {
+  max-width: min(1640px, 100%);
+  gap: clamp(18px, 2.4vh, 32px);
+}
+
+.bp-root .bp-detail-tabs {
+  gap: clamp(4px, 0.6vw, 12px);
+  padding: 0 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  align-self: stretch;
+}
+
+.bp-root .bp-detail-tab {
+  position: relative;
+  gap: 10px;
+  padding: clamp(10px, 1.2vh, 16px) clamp(12px, 1vw, 20px);
+  border-radius: 10px 10px 0 0;
+  font-size: clamp(16px, 1.8vh, 24px);
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.56);
+  background: none;
+}
+
+.bp-root .bp-detail-tab:hover {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.bp-root .bp-detail-tab.on {
+  color: #ffffff;
+  font-weight: 600;
+  background: none;
+}
+
+.bp-root .bp-detail-tab.on::after {
+  content: "";
+  position: absolute;
+  left: clamp(12px, 1vw, 20px);
+  right: clamp(12px, 1vw, 20px);
+  bottom: -3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accentText, #ffffff);
+}
+
+.bp-root .bp-detail-grid {
+  gap: clamp(14px, 1.4vw, 24px);
+}
+
+.bp-root .bp-panel {
+  padding: clamp(20px, 2.4vh, 32px) clamp(22px, 1.8vw, 34px);
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: none;
+}
+
+.bp-root .bp-panel-title {
+  margin-bottom: clamp(12px, 1.6vh, 20px);
+  font-size: var(--bp-deck-head);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #ffffff;
+}
+
+.bp-root .bp-desc {
+  font-size: var(--bp-deck-text);
+  font-weight: 300;
+  line-height: 1.6;
+}
+
+.bp-root .bp-detail .bp-news-item {
+  border: 0;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.bp-root .bp-detail .bp-news-title {
+  font-size: var(--bp-deck-text);
+}
+
+.bp-root .bp-detail .bp-news-sum,
+.bp-root .bp-detail .bp-spot-summary {
+  font-size: var(--bp-deck-small);
+}
+
+.bp-root .bp-detail .bp-spot-title {
+  font-size: clamp(22px, 2.6vh, 36px);
+}
+
+body.pad-focus .bp-root .bp-detail-tab:focus,
+.bp-root .bp-detail-tab:focus-visible {
+  outline: none !important;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1) !important;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.92) !important;
+}

@@ -7,7 +7,9 @@ import { call, fire, useStore } from "../../bridge";
 import { Glyph, PlatinumTrophy, StoreMark, Trophy } from "../../icons";
 import { TechTag } from "../../components/bits";
 import { fs } from "../../scale";
-import { f, t } from "../../strings";
+import { f, t, tx } from "../../strings";
+import { RunCheckBody } from "../../components/RunCheck";
+import { DeckMark } from "../../components/DeckMark";
 import type { GameState } from "../../types";
 import { hours, Loading, open, Rich, useSection, type About, type Hltb, type Media, type Reqs, type Reviews } from "./tabs";
 import { VersionHistoryModal, type HistoryUpdateItem, type InstalledBuildInfo } from "../../shadcn/VersionHistory";
@@ -31,7 +33,7 @@ const scoreColor = (n: number) => (n >= 75 ? "#00CE7A" : n >= 50 ? "#FFBD3F" : "
 const TINT: Record<string, string> = {
   spotlight: "#F07F2A", news: "#3D9BFF", activity: "#22B8B0", achievements: "#F2B82E", mods: "#E05CB8", media: "#E5484D",
   about: "#E05CB8", details: "#9A7CFF", controllers: "#3D9BFF", wikis: "#22B8B0", requirements: "#F07F2A", languages: "#22B8B0",
-  reviews: "#3D9BFF", game: "#8B94A8", time: "#3FC26A",
+  reviews: "#3D9BFF", game: "#8B94A8", time: "#3FC26A", runcheck: "#3FC26A",
 };
 const GLYPH: Record<string, string> = { media: "E714", spotlight: "E735", news: "E789", about: "E946", requirements: "E7F4", reviews: "E90A", activity: "E81C", mods: "E74C", controllers: "E7FC", time: "E916" };
 const KIND_TINT: Record<string, string> = { MajorUpdate: "#F07F2A", Update: "#3D9BFF", SmallUpdate: "#22B8B0", Event: "#E05CB8", News: "#8B94A8" };
@@ -659,8 +661,14 @@ export const Dashboard = memo(function Dashboard({ game, onOpenTab }: { game: Ga
           </Part>
         );
       }
+      case "runcheck":
+        return about?.runCheck ? (
+          <Part key={c.id} card={c} extra={about.runCheck.aside ? <span className="muted small">{about.runCheck.aside}</span> : undefined}>
+            <RunCheckBody data={about.runCheck} />
+          </Part>
+        ) : null;
       case "details":
-        return about && (about.developers || about.publishers || about.genres || about.release || about.website) ? (
+        return about && (about.developers || about.publishers || about.genres || about.release || about.website || about.deck || about.features?.length) ? (
           <Part key={c.id} card={c}>
             <div className="dash-details">
               {about.developers && <div className="dash-detail-row"><span className="dash-detail-k">{t("gpDeveloper").toUpperCase()}</span><span className="dash-detail-v selectable">{about.developers}</span></div>}
@@ -674,6 +682,36 @@ export const Dashboard = memo(function Dashboard({ game, onOpenTab }: { game: Ga
                       <span key={g} className="au-fact neutral">{g}</span>
                     ))}
                   </div>
+                </div>
+              )}
+              {about.deck !== undefined && about.appId && (
+                <div className="dash-detail-row">
+                  <span className="dash-detail-k">{tx("Steam Deck").toUpperCase()}</span>
+                  <span className={"deck-pill " + (about.deck || "unknown")}>
+                    <DeckMark />
+                    {about.deckLabel}
+                  </span>
+                </div>
+              )}
+              {about.controller && <div className="dash-detail-row"><span className="dash-detail-k">{tx("Controller").toUpperCase()}</span><span className="dash-detail-v">{about.controller}</span></div>}
+              {!!about.features?.length && (
+                <div className="dash-detail-row">
+                  <span className="dash-detail-k">{tx("Features").toUpperCase()}</span>
+                  <div className="row wrap" style={{ gap: 5 }}>
+                    {about.features.map((f) => (
+                      <span key={f} className="au-fact neutral">{f}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {!!about.languages && <div className="dash-detail-row"><span className="dash-detail-k">{tx("Languages").toUpperCase()}</span><span className="dash-detail-v">{about.languages}</span></div>}
+              {about.size && <div className="dash-detail-row"><span className="dash-detail-k">{tx("Size on disk").toUpperCase()}</span><span className="dash-detail-v">{about.size}</span></div>}
+              {about.folder && (
+                <div className="dash-detail-row">
+                  <span className="dash-detail-k">{tx("Folder").toUpperCase()}</span>
+                  <button type="button" className="link dash-url ellipsis" title={about.folder} onClick={() => fire("game.folder", { kind: "install" })}>
+                    {about.folder}
+                  </button>
                 </div>
               )}
               {about.website && (
@@ -702,7 +740,9 @@ export const Dashboard = memo(function Dashboard({ game, onOpenTab }: { game: Ga
   return (
     <div className="dash">
       <div className="dash-main">{cards.filter((c) => c.wide).map(part)}</div>
-      <div className="dash-side">{cards.filter((c) => !c.wide).map(part)}</div>
+      <div className="dash-side">
+        {cards.filter((c) => !c.wide).map(part)}
+      </div>
       <VersionHistoryModal
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}

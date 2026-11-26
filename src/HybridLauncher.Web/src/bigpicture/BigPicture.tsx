@@ -6,28 +6,42 @@ import { lastPointerState } from "../pad";
 import { pageZoom, toPage } from "../scale";
 import { ftx, t, tx, useTx } from "../strings";
 import type { GameTile, PostGameSummaryData, RichLineData } from "../types";
-import { BpPostGameCard } from "../components/PostGameSummary";
+import { LastSessionLine } from "../components/PostGameSummary";
+import { RunCheckBody, type RunCheckData } from "../components/RunCheck";
+import { DeckMark } from "../components/DeckMark";
 import { TechTag } from "../components/bits";
 import { Rich } from "../pages/game/tabs";
-import { playBpSound, setBpTestMuted } from "./bpAudio";
+import { playBpSound, setBpOwnSounds, setBpTestMuted, warmBpOwnSounds } from "./bpAudio";
 import { BpAutoSetup } from "./BpAutoSetup";
+import { Head, Note, RowAction } from "./BpRows";
 import { BpGameCloudTab, type BpCloudState } from "./BpCloudPanel";
 import { BpProfile } from "./BpProfile";
+import { BpDownloads } from "./BpDownloads";
+import { CrispImg } from "./CrispImg";
+import { BpPopups } from "./BpPopups";
 import { BpSettings, type ConfirmModeState, type SettingsCat } from "./BpSettings";
 import {
   bpEnsureFocus,
   focusedPadActions,
-  padActions,
   onBpFocusChange,
   bpScrollElementIntoView,
   onNativeBpPadKey,
   registerBpHandlers,
   subscribeBpPadState,
+  setBpPadCapture,
+  bpPadCaptured,
   type BpPadStateSnapshot,
 } from "./bpPad";
 import { detectControllerKind, PadGlyph, PadLogo, PadPrompt, type PadLayout } from "./GamepadGlyphs";
 import { QuickAccessMenu, QAM_TABS, type QamTab } from "./QuickAccessMenu";
 import "./bp.css";
+import "./bp-refresh.css";
+import "./bp-about.css";
+import "./bp-guide.css";
+import "./bp-auto.css";
+import "./bp-trophies.css";
+import "./bp-read.css";
+import "./bp-props.css";
 
 type BpTab = "home" | "library" | "downloads" | "profile" | "settings";
 type LibFilter = "all" | "installed" | "notInstalled" | "favs" | "modded";
@@ -88,6 +102,11 @@ interface BpDetailsData {
   screenshots: { thumb: string; full: string }[];
   achievements: BpAchItem[];
   tech: { text: string; frameGen: boolean }[];
+  runCheck?: RunCheckData | null;
+  deck?: string;
+  deckLabel?: string;
+  features?: string[];
+  controller?: string | null;
 }
 
 interface BpEvent {
@@ -190,9 +209,7 @@ export function BigPicture() {
   const lib = useStore((s) => s.library);
   const extras = useStore((s) => s.extras);
   const live = useStore((s) => s.live);
-  const downloads = useStore((s) => s.downloads);
   const owned = useStore((s) => s.owned);
-  const hw = useStore((s) => s.hardware);
   const profile = useStore((s) => s.profile);
   const artAt = useStore((s) => s.artAt);
 
@@ -210,9 +227,6 @@ export function BigPicture() {
   const [libSort, setLibSort] = useState<LibSort>("recent");
   const [actionSheetGameId, setActionSheetGameId] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [dlTab, setDlTab] = useState<"queue" | "storage" | "catalog">("queue");
-  const [dlStore, setDlStore] = useState<string>("all");
-  const [dlSearch, setDlSearch] = useState("");
   const [achFilter, setAchFilter] = useState<AchFilter>("all");
   const [selectedId, setSelectedId] = useState<string>("");
   const [libraryTileFocused, setLibraryTileFocused] = useState(false);
@@ -220,11 +234,13 @@ export function BigPicture() {
   const [detailsMap, setDetailsMap] = useState<Record<string, BpDetailsData>>({});
   const [feedMap, setFeedMap] = useState<Record<string, BpFeedData>>({});
   const [newsFilter, setNewsFilter] = useState<"all" | "updates" | "news">("all");
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [cloudMap, setCloudMap] = useState<Record<string, BpCloudState>>({});
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [brokenCovers, setBrokenCovers] = useState<Record<string, string>>({});
   const [padTesterOn, setPadTesterOn] = useState(false);
   const [padLive, setPadLive] = useState<BpPadStateSnapshot>({ pressed: [], lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 });
+  const [padHoldB, setPadHoldB] = useState(0);
   const [confirmMode, setConfirmMode] = useState<ConfirmModeState | null>(null);
   setBpTestMuted(!!shell?.system?.mutedForTests);
 
@@ -244,6 +260,23 @@ export function BigPicture() {
   useEffect(() => {
     const id = window.setTimeout(() => setStartupFade(false), 780);
     return () => window.clearTimeout(id);
+  }, []);
+
+  // The user's own sound files (if any), then the opening sound.
+  useEffect(() => {
+    let live = true;
+    void call<{ kinds: string[]; stamp: string }>("bpSounds.list")
+      .then((r) => {
+        if (!live || !r) return;
+        setBpOwnSounds(r.kinds ?? [], r.stamp ?? "");
+        warmBpOwnSounds();
+      })
+      .catch(() => {})
+      .finally(() => live && playBpSound("enter"));
+    return () => {
+      live = false;
+      playBpSound("exit");
+    };
   }, []);
 
   // Composited Big Picture cursor: always visible on mouse activity (immune to AMD/DWM hardware cursor bugs),
@@ -365,7 +398,7 @@ export function BigPicture() {
       else if (detailGameId || detailOwnedId) bpEnsureFocus(".bp-play-btn");
       else if (tab === "home") bpEnsureFocus(".bp-strip-card.active");
       else if (tab === "library") bpEnsureFocus(".bp-lib-tile, .bp-pill-filter.on");
-      else if (tab === "downloads") bpEnsureFocus(".bp-dl-subtab.on, .bp-dl-live-card button, .bp-dl-hero button");
+      else if (tab === "downloads") bpEnsureFocus(".bp-dl2 .bp-ps-cat.on");
       else if (tab === "settings") bpEnsureFocus(".bp-settings-cat.on");
       else bpEnsureFocus();
     }, 16);
@@ -506,14 +539,45 @@ export function BigPicture() {
     }
   }, [tab, allGames.length]);
 
-  // Live Controller Input Tester subscription (only active when Settings -> Controller Tester is open)
+  // The controller test (Settings → Controller): while it is on, the controller feeds the tester only (setBpPadCapture), so
+  // pressing a button or moving a stick shows there and moves nothing else. Holding B for 1.5 s, the Home button, Esc or the
+  // mouse on the switch stops it.
   useEffect(() => {
     const active = tab === "settings" && settingsCat === "controller" && padTesterOn && !qamOpen && !searchOpen;
     fire("pad.tester", { on: active });
     if (!active) return;
-    const off = subscribeBpPadState(setPadLive);
+    const stop = () => {
+      setPadTesterOn(false);
+      setPadHoldB(0);
+      playBpSound("back");
+      window.setTimeout(() => bpEnsureFocus(".bp-ps-body [role='switch'][aria-checked='false']"), 40);
+    };
+    setBpPadCapture((key) => {
+      if (key === "Home") stop();
+    });
+    let bSince = 0;
+    const off = subscribeBpPadState((st) => {
+      setPadLive(st);
+      if (st.pressed.includes("B")) {
+        const now = performance.now();
+        if (!bSince) bSince = now;
+        const f = Math.min(1, (now - bSince) / 1500);
+        setPadHoldB(f);
+        if (f >= 1) {
+          bSince = 0;
+          stop();
+        }
+      } else if (bSince) {
+        bSince = 0;
+        setPadHoldB(0);
+      }
+    });
+    const onStop = () => stop();
+    window.addEventListener("bp-pad-test-stop", onStop);
     return () => {
       off();
+      setBpPadCapture(null);
+      window.removeEventListener("bp-pad-test-stop", onStop);
       fire("pad.tester", { on: false });
     };
   }, [tab, settingsCat, padTesterOn, qamOpen, searchOpen]);
@@ -656,6 +720,11 @@ export function BigPicture() {
         playBpSound("select");
         setActionSheetGameId(id);
       },
+      onDetails: (anchor) => {
+        const owned = anchor.dataset.bpOwned;
+        if (owned) openOwnedView(owned);
+        else if (anchor.dataset.bpGame) openGameHub(anchor.dataset.bpGame, "overview");
+      },
       onSearch: () => {
         playBpSound("select");
         setSearchOpen((v) => !v);
@@ -706,6 +775,8 @@ export function BigPicture() {
     activeGame?.id,
     toggleQam,
     launchGame,
+    openGameHub,
+    openOwnedView,
     cycleMainTab,
     pickSurpriseGame,
   ]);
@@ -713,6 +784,14 @@ export function BigPicture() {
   // Physical keyboard console controls inside Big Picture (arrows, Enter, Esc, F11/Alt+Enter, Ctrl+2, /)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (bpPadCaptured()) {
+        // The controller test holds the controller; the keyboard only stops it.
+        if (e.key === "Escape") {
+          e.preventDefault();
+          window.dispatchEvent(new Event("bp-pad-test-stop"));
+        }
+        return;
+      }
       if (e.key === "F11" || (e.altKey && e.key === "Enter")) {
         e.preventDefault();
         fire("shell.bigPicture", { on: false });
@@ -769,15 +848,6 @@ export function BigPicture() {
     const source = (owned?.items?.length ?? 0) > 0 ? owned!.items : Object.values(lib?.owned ?? {});
     return source.filter((g) => !g.installed && (!q || g.name.toLowerCase().includes(q)));
   }, [owned?.items, lib?.owned, searchText]);
-
-  const downloadableOwned = useMemo(() => {
-    const q = dlSearch.trim().toLowerCase();
-    return (owned?.items ?? []).filter((g) =>
-      !g.installed
-      && (dlStore === "all" || g.store === dlStore)
-      && (!q || g.name.toLowerCase().includes(q)),
-    );
-  }, [owned?.items, dlStore, dlSearch]);
 
   const selectCarouselGame = (id: string, scrollFromClickEl?: HTMLElement | null) => {
     setLibraryTileFocused(false);
@@ -933,115 +1003,99 @@ export function BigPicture() {
     };
   }, [showHeroBackdrop, heroImageUrl, fallbackBackdrop]);
 
-  const renderAchievementsPanel = (card?: BpCardData, details?: BpDetailsData) => (
-    <div className="bp-ach-hub">
-      <div className="bp-trophy-banner">
-        <div className="bp-trophy-ring" style={{ ["--pct" as string]: `${card?.ach?.percent ?? 0}%` }}>
-          <div className="bp-trophy-ring-inner">
-            <strong>{card?.ach?.percent ?? 0}%</strong>
+  // A game's trophies and pictures, flat on the background as the console's trophy list (3.0.0-rc.10): the progress and the
+  // count per tier on one line, the filters as tabs, one row per trophy with its rarity on the right.
+  const renderAchievementsPanel = (card?: BpCardData, details?: BpDetailsData) => {
+    const all = details?.achievements ?? [];
+    const list = all.filter((a) => {
+      if (achFilter === "unlocked") return a.unlocked;
+      if (achFilter === "locked") return !a.unlocked;
+      if (achFilter === "rare") return a.percent !== null && a.percent < 15;
+      return true;
+    });
+    const earned = card?.ach?.unlocked ?? 0;
+    return (
+      <div className="bp-ps-settings bp-tro">
+        <div className="bp-tro-head">
+          <div className="bp-trophy-ring bp-tro-ring" style={{ ["--pct" as string]: `${card?.ach?.percent ?? 0}%` }}>
+            <div className="bp-trophy-ring-inner">
+              <strong>{card?.ach?.percent ?? 0}%</strong>
+            </div>
           </div>
-        </div>
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div className="bp-panel-title" style={{ marginBottom: 4 }}>{tx("Achievements")}</div>
-          <div className="muted">
-            {card?.ach
-              ? `${card.ach.unlocked} of ${card.ach.total} trophies earned`
-              : tx("No achievements for this game yet")}
+          <div className="bp-tro-sum">
+            <h2 className="bp-ps-cat-title">{tx("Achievements")}</h2>
+            <div className="bp-tro-count">{card?.ach ? ftx("{0} of {1} earned", card.ach.unlocked, card.ach.total) : tx("No achievements for this game yet")}</div>
           </div>
-          <div className="bp-filter-pills" style={{ marginTop: 12 }}>
-            {([
-              ["all", `All (${details?.achievements.length ?? 0})`],
-              ["unlocked", `Earned (${card?.ach?.unlocked ?? 0})`],
-              ["locked", `Locked (${Math.max(0, (details?.achievements.length ?? 0) - (card?.ach?.unlocked ?? 0))})`],
-              ["rare", "Rare (<15%)"],
-            ] as [AchFilter, string][]).map(([fid, flabel]) => (
-              <button
-                key={fid}
-                type="button"
-                className={"bp-pill-filter" + (achFilter === fid ? " on" : "")}
-                onClick={() => {
-                  playBpSound("tab");
-                  setAchFilter(fid);
-                }}
-              >
-                {flabel}
-              </button>
-            ))}
-          </div>
+          {card?.ach && (
+            <div className="bp-tro-tiers">
+              {card.ach.platinum && (
+                <span><Trophy size={26} tier="Platinum" /><strong>1</strong></span>
+              )}
+              <span><Trophy size={26} tier="Gold" /><strong>{card.ach.gold}</strong></span>
+              <span><Trophy size={26} tier="Silver" /><strong>{card.ach.silver}</strong></span>
+              <span><Trophy size={26} tier="Bronze" /><strong>{card.ach.bronze}</strong></span>
+            </div>
+          )}
         </div>
 
-        {card?.ach && (
-          <div className="bp-tier-cards">
-            {card.ach.platinum && (
-              <div className="bp-tier-box plat">
-                <Trophy size={22} tier="Platinum" />
-                <div><strong>1</strong><span>{tx("Platinum")}</span></div>
-              </div>
-            )}
-            <div className="bp-tier-box gold">
-              <Trophy size={22} tier="Gold" />
-              <div><strong>{card.ach.gold}</strong><span>{tx("Gold")}</span></div>
-            </div>
-            <div className="bp-tier-box silver">
-              <Trophy size={22} tier="Silver" />
-              <div><strong>{card.ach.silver}</strong><span>{tx("Silver")}</span></div>
-            </div>
-            <div className="bp-tier-box bronze">
-              <Trophy size={22} tier="Bronze" />
-              <div><strong>{card.ach.bronze}</strong><span>{tx("Bronze")}</span></div>
-            </div>
-          </div>
-        )}
-      </div>
+        <div className="bp-tro-tabs" role="tablist" data-bp-zone="ach-filters" data-bp-flow="row">
+          {([
+            ["all", tx("All"), all.length],
+            ["unlocked", tx("Earned"), earned],
+            ["locked", tx("Not earned"), Math.max(0, all.length - earned)],
+            ["rare", tx("Rare"), all.filter((a) => a.percent !== null && a.percent < 15).length],
+          ] as [AchFilter, string, number][]).map(([fid, flabel, n]) => (
+            <button
+              key={fid}
+              type="button"
+              role="tab"
+              aria-selected={achFilter === fid}
+              className={"bp-tro-tab" + (achFilter === fid ? " on" : "")}
+              onClick={() => {
+                playBpSound("tab");
+                setAchFilter(fid);
+              }}
+            >
+              {flabel} <span>{n}</span>
+            </button>
+          ))}
+        </div>
 
-      {(() => {
-        const list = (details?.achievements ?? []).filter((a) => {
-          if (achFilter === "unlocked") return a.unlocked;
-          if (achFilter === "locked") return !a.unlocked;
-          if (achFilter === "rare") return a.percent !== null && a.percent < 15;
-          return true;
-        });
-        return list.length > 0 ? (
-          <div className="bp-ach-grid">
+        {list.length > 0 ? (
+          <div className="bp-tro-list" data-bp-zone="ach-list">
             {list.map((a) => {
-              const rarityLabel = a.percent === null ? null
+              const rarity = a.percent === null ? null
                 : a.percent < 5 ? tx("Ultra rare")
                 : a.percent < 15 ? tx("Very rare")
-                : a.percent < 35 ? "Rare"
-                : "Common";
+                : a.percent < 35 ? tx("Rare")
+                : tx("Common");
               return (
-                <div key={a.key} className={"bp-ach-row" + (a.unlocked ? " unlocked" : "") + " tier-" + a.tier.toLowerCase()}>
-                  <div className="bp-ach-ic">
-                    {a.icon ? <img src={a.icon} alt="" /> : <Trophy size={24} tier={a.tier} />}
-                  </div>
-                  <div className="grow" style={{ minWidth: 0 }}>
-                    <div className="bp-ach-name">{a.name}</div>
-                    <div className="bp-ach-desc">{a.description || "Hidden trophy details"}</div>
-                    <div className="bp-ach-badges">
-                      <span className="row" style={{ gap: 5, color: a.tier === "Gold" ? "#f6c945" : a.tier === "Silver" ? "#c9d4e4" : "#d68d5e" }}>
-                        <Trophy size={12} tier={a.tier} />
-                        <span>{a.tier}</span>
-                      </span>
-                      {rarityLabel && <span className="bp-ach-rarity">{rarityLabel} · {a.percent}%</span>}
-                      {a.unlocked && <span className="bp-ach-earned">{tx("Unlocked")}</span>}
-                    </div>
-                  </div>
+                <div key={a.key} tabIndex={0} data-bp-focusable className={"bp-tro-row" + (a.unlocked ? " unlocked" : "")}>
+                  <span className="bp-tro-ic">{a.icon ? <img src={a.icon} alt="" /> : <Trophy size={30} tier={a.tier} />}</span>
+                  <span className="bp-ps-copy">
+                    <span className="bp-ps-label">{a.name}</span>
+                    <span className="bp-ps-desc">{a.description || tx("Hidden achievement")}</span>
+                  </span>
+                  <span className="bp-tro-side">
+                    <span className="bp-tro-tier"><Trophy size={20} tier={a.tier} />{a.unlocked ? tx("Earned") : ""}</span>
+                    {rarity && <span className="bp-tro-rare">{rarity} · {a.percent}%</span>}
+                  </span>
                 </div>
               );
             })}
           </div>
         ) : (
-          <div className="bp-panel bp-empty">{tx("No achievements match this filter.")}</div>
-        );
-      })()}
-    </div>
-  );
+          <p className="bp-ps-note bp-tro-none">{all.length === 0 ? tx("This game has no achievements Hybrid Launcher can read.") : tx("No achievements match this filter.")}</p>
+        )}
+      </div>
+    );
+  };
 
   const renderMediaPanel = (details?: BpDetailsData) => (
-    <div className="bp-panel">
-      <div className="bp-panel-title">{tx("Screenshots")}</div>
+    <div className="bp-ps-settings bp-tro">
+      <h2 className="bp-ps-cat-title">{tx("Screenshots")}</h2>
       {details?.screenshots.length ? (
-        <div className="bp-shots-grid">
+        <div className="bp-shots-grid bp-tro-shots" data-bp-zone="media-grid" data-bp-flow="grid">
           {details.screenshots.map((sc, i) => (
             <button key={i} type="button" className="bp-shot-card" onClick={() => setLightboxUrl(sc.full)}>
               <img src={sc.thumb} alt="" loading="lazy" />
@@ -1049,7 +1103,7 @@ export function BigPicture() {
           ))}
         </div>
       ) : (
-        <div className="bp-empty">{tx("No screenshots available for this title.")}</div>
+        <p className="bp-ps-note">{tx("No screenshots for this game.")}</p>
       )}
     </div>
   );
@@ -1139,7 +1193,7 @@ export function BigPicture() {
           <div className="bp-top-actions">
             <button
               type="button"
-              className="bp-status-btn"
+              className={"bp-top-icon" + (searchOpen ? " on" : "")}
               title={tx("Search games (View, /)")}
               aria-label={tx("Search games")}
               onClick={() => {
@@ -1147,52 +1201,26 @@ export function BigPicture() {
                 setSearchOpen(true);
               }}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.0" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.8-3.8" />
-              </svg>
+              <BpTopIcon name="search" />
             </button>
-
             <button
               type="button"
-              className={"bp-status-btn" + (qamOpen && qamTab === "notifications" ? " on" : "")}
-              title={t("notifications")}
+              className={"bp-top-icon" + (qamOpen && qamTab === "notifications" ? " on" : "")}
+              title={unread > 0 ? ftx("{0} new alerts", unread) : t("notifications")}
               aria-label={t("notifications")}
               onClick={() => toggleQam("notifications")}
             >
-              <Glyph code="EA8F" size={17} />
+              <BpTopIcon name="bell" />
               {unread > 0 && <span className="bp-dot-badge">{unread > 9 ? "9+" : unread}</span>}
             </button>
-
             <button
               type="button"
-              className={"bp-status-btn" + (qamOpen && qamTab === "theme" ? " on" : "")}
-              title={tx("Theme")}
-              aria-label={tx("Theme")}
-              onClick={() => toggleQam("theme")}
+              className={"bp-top-icon" + (qamOpen && qamTab !== "notifications" ? " on" : "")}
+              title={tx("Hub (Home, Menu, Ctrl+2)")}
+              aria-label={tx("Hub")}
+              onClick={() => toggleQam("quick")}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <circle cx="13.5" cy="6.5" r="1.1" fill="currentColor" />
-                <circle cx="17.5" cy="10.5" r="1.1" fill="currentColor" />
-                <circle cx="8.5" cy="7.5" r="1.1" fill="currentColor" />
-                <circle cx="6.5" cy="12.5" r="1.1" fill="currentColor" />
-                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-4.9-4.5-8.6-10-8.6z" />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              className={"bp-status-btn" + (qamOpen && qamTab !== "theme" && qamTab !== "notifications" ? " on" : "")}
-              title={tx("Quick access (Home, Menu, Ctrl+2)")}
-              aria-label={tx("Quick access")}
-              onClick={() => toggleQam()}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <line x1="4" x2="20" y1="7" y2="7" />
-                <circle cx="9" cy="7" r="2.2" fill="currentColor" />
-                <line x1="4" x2="20" y1="17" y2="17" />
-                <circle cx="15" cy="17" r="2.2" fill="currentColor" />
-              </svg>
+              <BpTopIcon name="hub" />
             </button>
           </div>
 
@@ -1204,32 +1232,28 @@ export function BigPicture() {
               setDetailGameId(null);
               setTab("profile");
             }}
-            title={profileChip?.hasProfile ? profileChip.name : "Profile"}
-            aria-label={profileChip?.hasProfile ? profileChip.name : "Profile"}
+            title={profileChip?.hasProfile ? profileChip.name : tx("Profile")}
+            aria-label={profileChip?.hasProfile ? profileChip.name : tx("Profile")}
           >
             <div className="bp-profile-av">
               {profileChip?.hasProfile ? (
                 profileChip.avatar ? <img src={profileChip.avatar} alt="" /> : <span>{profileChip.initials}</span>
               ) : (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <circle cx="12" cy="8" r="4" />
-                  <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
-                </svg>
+                <BpTopIcon name="user" />
               )}
               <span className="bp-profile-online" aria-hidden />
             </div>
-            {profileChip?.hasProfile && <span className="bp-profile-name">{profileChip.name}</span>}
           </button>
 
           <div className="bp-sys-pills">
             {padConnected && (
-              <span className="bp-sys-pill pad" title={shell?.system?.gamepad.names.join(", ") || "Controller connected"}>
-                <PadLogo name={shell?.system?.gamepad.names[0]} layout={padLayout} size={17} markOf={(st, sz) => <StoreMark store={st} size={sz} color="#fff" />} />
+              <span className="bp-sys-pill pad" title={shell?.system?.gamepad.names.join(", ") || tx("Controller connected")}>
+                <PadLogo name={shell?.system?.gamepad.names[0]} layout={padLayout} size={22} markOf={(st, sz) => <StoreMark store={st} size={sz} color="#fff" />} />
               </span>
             )}
             {power?.hasBattery && (
-              <span className="bp-sys-pill" title={`Battery ${power.percent}%`}>
-                <Glyph code={power.charging ? "E83E" : "E854"} size={14} />
+              <span className={"bp-sys-pill" + (power.percent <= 15 && !power.charging ? " low" : "")} title={ftx("Battery {0}%", power.percent)}>
+                <BpTopIcon name={power.charging ? "charging" : "battery"} level={power.percent} />
                 <span>{power.percent}%</span>
               </span>
             )}
@@ -1238,17 +1262,12 @@ export function BigPicture() {
 
           <button
             type="button"
-            className="bp-exit-btn"
+            className="bp-top-icon"
             title={tx("Back to the desktop (F11)")}
             aria-label={tx("Back to the desktop")}
             onClick={() => fire("shell.bigPicture", { on: false })}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.0" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <rect x="2" y="4" width="20" height="13" rx="2.5" />
-              <path d="M8 20h8" />
-              <path d="M12 17v3" />
-            </svg>
-            <span>{tx("Desktop")}</span>
+            <BpTopIcon name="desktop" />
           </button>
         </div>
       </header>
@@ -1328,7 +1347,7 @@ export function BigPicture() {
                       setDetailTab(dt.id);
                     }}
                   >
-                    <Glyph code={dt.glyph} size={14} />
+                    <Glyph code={dt.glyph} size={18} />
                     <span>{dt.label}</span>
                   </button>
                 );
@@ -1337,23 +1356,14 @@ export function BigPicture() {
 
             <div className="bp-detail-body" data-bp-zone="detail-body">
               {detailTab === "overview" && (
-                <div className="bp-detail-grid">
-                  {activeCard?.postGame && (
-                    <div className="span2">
-                      <BpPostGameCard
-                        gameId={activeGame.id}
-                        data={activeCard.postGame}
-                        onOpenAch={() => setDetailTab("achievements")}
-                      />
-                    </div>
-                  )}
+                <div className="bp-ov">
                   {activeFeed?.spotlight && (() => {
                     const spot = activeFeed.spotlight;
                     const tint = BP_KIND_TINT[spot.kind] ?? "#F07F2A";
                     return (
-                      <div className="bp-panel bp-spot-panel span2" data-bp-zone="detail-spotlight" data-bp-flow="grid">
+                      <div className="bp-panel bp-spot-panel bp-ov-spot" data-bp-zone="detail-spotlight" data-bp-flow="grid">
                         <div className="bp-spot-grid">
-                          {spot.image && <img className="bp-spot-pic" src={spot.image} alt="" loading="lazy" />}
+                          {spot.image && <CrispImg className="bp-spot-pic" src={spot.image} fallback={activeCard?.hasHero ? activeCard.hero : null} />}
                           <div className="bp-spot-copy">
                             <div className="row" style={{ gap: 10 }}>
                               <span className="bp-kind-pill" style={{ background: tint }}>{spot.kindName}</span>
@@ -1417,10 +1427,49 @@ export function BigPicture() {
                     );
                   })()}
 
+                  <div className="bp-ov-main">
+                  {((activeDetails?.aboutLines?.length ?? 0) > 0 || activeDetails?.shortDesc) && (
+                    <section className="bp-ov-sec bp-ov-about" data-bp-zone="detail-about">
+                      <div className="bp-ov-head">
+                        <h3>{ftx("About {0}", activeGame.title)}</h3>
+                        {activeDetails?.storeUrl && (
+                          <button
+                            type="button"
+                            className="bp-chip-btn"
+                            onClick={() => {
+                              playBpSound("select");
+                              fire("game.open", { url: activeDetails.storeUrl! });
+                            }}
+                          >
+                            <span>{activeCard?.storeLabel ?? activeGame.label}</span>
+                            <Glyph code="E8A7" size={12} />
+                          </button>
+                        )}
+                      </div>
+                      {activeDetails?.shortDesc && <p className="bp-ov-lead">{activeDetails.shortDesc}</p>}
+                      {(activeDetails?.aboutLines?.length ?? 0) > 0 && (
+                        <div className={"bp-ov-rich" + (aboutOpen ? " open" : "")}>
+                          <Rich lines={activeDetails!.aboutLines!} />
+                        </div>
+                      )}
+                      {(activeDetails?.aboutLines?.length ?? 0) > 6 && (
+                        <button
+                          type="button"
+                          className="bp-chip-btn bp-ov-more"
+                          onClick={() => {
+                            playBpSound("select");
+                            setAboutOpen((v) => !v);
+                          }}
+                        >
+                          {aboutOpen ? tx("Show less") : tx("Read more")}
+                        </button>
+                      )}
+                    </section>
+                  )}
                   {activeFeed && activeFeed.news.length > 0 && (() => {
                     const filtered = activeFeed.news.filter((e) => newsFilter === "all" || e.update === (newsFilter === "updates"));
                     return (
-                      <div className="bp-panel span2" data-bp-zone="detail-news" data-bp-flow="grid">
+                      <div className="bp-ov-sec" data-bp-zone="detail-news" data-bp-flow="grid">
                         <div className="bp-news-head">
                           <div className="bp-panel-title" style={{ marginBottom: 0 }}>{tx("News")}</div>
                           <div className="bp-news-tabs" role="tablist">
@@ -1458,7 +1507,7 @@ export function BigPicture() {
                                     fire("game.open", { url: ev.url });
                                   }}
                                 >
-                                  {ev.image && <img src={ev.image} alt="" loading="lazy" />}
+                                  {ev.image && <CrispImg src={ev.image} fallback={activeCard?.hasHero ? activeCard.hero : null} />}
                                   <div className="bp-news-copy">
                                     <div className="row" style={{ gap: 8 }}>
                                       <span className="bp-news-kind" style={{ color: tint }}>{ev.kindName}</span>
@@ -1481,48 +1530,74 @@ export function BigPicture() {
                     );
                   })()}
 
-                  {((activeDetails?.aboutLines?.length ?? 0) > 0 || activeDetails?.shortDesc || activeDetails?.developers || activeDetails?.publishers || activeDetails?.release || activeDetails?.genres) && (
-                  <div className="bp-panel span2" data-bp-zone="detail-about">
-                    <div className="row between" style={{ marginBottom: 12 }}>
-                      <div className="bp-panel-title" style={{ marginBottom: 0 }}>{ftx("About {0}", activeGame.title)}</div>
-                      {activeDetails?.storeUrl && (
-                        <button
-                          type="button"
-                          className="bp-chip-btn"
-                          onClick={() => {
-                            playBpSound("select");
-                            fire("game.open", { url: activeDetails.storeUrl! });
-                          }}
-                        >
-                          <span>{activeCard?.storeLabel ?? activeGame.label}</span>
-                          <Glyph code="E8A7" size={12} />
-                        </button>
-                      )}
-                    </div>
-                    {(activeDetails?.aboutLines?.length ?? 0) > 0 ? (
-                      <div className="bp-rich-wrap">
-                        {activeDetails?.shortDesc && <p className="bp-desc">{activeDetails.shortDesc}</p>}
-                        <Rich lines={activeDetails!.aboutLines!} />
+                  {activeDetails?.requirements && (activeDetails.requirements.min.length > 0 || activeDetails.requirements.rec.length > 0) && (
+                    <div className="bp-ov-sec" data-bp-zone="detail-reqs">
+                      <div className="bp-panel-title">{tx("System requirements")}</div>
+                      <div className="bp-reqs-cols">
+                        {([
+                          [t("gpMinimum"), activeDetails.requirements.min],
+                          [t("gpRecommended"), activeDetails.requirements.rec],
+                        ] as const).map(([label, list]) =>
+                          list.length > 0 ? (
+                            <div key={label} className="bp-reqs-col">
+                              <div className="bp-reqs-head">{label}</div>
+                              <div className="bp-reqs-rows">
+                                {list.map((r) => (
+                                  <div key={r.name} className="bp-reqs-row">
+                                    <span className="muted">{r.name}</span>
+                                    <strong>{r.value}</strong>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ) : null,
+                        )}
                       </div>
-                    ) : activeDetails?.shortDesc ? (
-                      <p className="bp-desc">{activeDetails.shortDesc}</p>
-                    ) : null}
-                    <div className="bp-facts-grid">
-                      {activeDetails?.developers && <div><span>{tx("Developer")}</span><strong>{activeDetails.developers}</strong></div>}
-                      {activeDetails?.publishers && <div><span>{tx("Publisher")}</span><strong>{activeDetails.publishers}</strong></div>}
-                      {activeDetails?.release && <div><span>{tx("Released")}</span><strong>{activeDetails.release}</strong></div>}
-                      {activeDetails?.genres && <div><span>{tx("Genres")}</span><strong>{activeDetails.genres}</strong></div>}
                     </div>
-                  </div>
                   )}
 
+                  </div>
+                  <aside className="bp-ov-side" data-bp-zone="detail-side" data-bp-flow="grid">
+                    {activeDetails?.runCheck && (
+                      <section className="bp-ov-card" data-bp-focusable tabIndex={0}>
+                        <RunCheckBody data={activeDetails.runCheck} header title={tx("Will it run?")} />
+                      </section>
+                    )}
+                    <section className="bp-ov-card bp-ov-facts">
+                      <h3>{tx("Details")}</h3>
+                      {!(activeDetails?.developers || activeDetails?.release || activeDetails?.size || activeDetails?.deck || activeDetails?.controller || hasPlayed(activeCard) || activeDetails?.genres) && (
+                        <p className="bp-ov-none">{activeDetails ? tx("No store details for this game. Games you add yourself show what Hybrid Launcher knows about them on their other tabs.") : tx("Loading the details…")}</p>
+                      )}
+                      <dl>
+                        {activeDetails?.developers && (<><dt>{tx("Developer")}</dt><dd>{activeDetails.developers}</dd></>)}
+                        {activeDetails?.publishers && activeDetails.publishers !== activeDetails.developers && (<><dt>{tx("Publisher")}</dt><dd>{activeDetails.publishers}</dd></>)}
+                        {activeDetails?.release && (<><dt>{tx("Released")}</dt><dd>{activeDetails.release}</dd></>)}
+                        {activeDetails?.size && (<><dt>{tx("Size")}</dt><dd>{activeDetails.size}</dd></>)}
+                        {activeDetails?.deck && (<><dt>{tx("Steam Deck")}</dt><dd><span className={"deck-pill " + activeDetails.deck}><DeckMark />{activeDetails.deckLabel}</span></dd></>)}
+                        {activeDetails?.controller && (<><dt>{tx("Controller")}</dt><dd>{activeDetails.controller}</dd></>)}
+                        {hasPlayed(activeCard) && (<><dt>{t("gpPlayTime")}</dt><dd>{activeCard!.playTime}{activeCard!.lastPlayed ? <small> · {ftx("Last played {0}", activeCard!.lastPlayed)}</small> : null}</dd></>)}
+                        {activeCard?.hltb && (activeCard.hltb.main > 0 || activeCard.hltb.comp > 0) && (
+                          <><dt>HowLongToBeat</dt><dd>{tx("Main")} {activeCard.hltb.main || "—"} h · {tx("Extras")} {activeCard.hltb.extra || "—"} h · 100% {activeCard.hltb.comp || "—"} h</dd></>
+                        )}
+                      </dl>
+                      {activeDetails?.genres && (
+                        <div className="bp-ov-chips">
+                          {activeDetails.genres.split(",").map((g) => g.trim()).filter(Boolean).map((g) => <span key={g}>{g}</span>)}
+                        </div>
+                      )}
+                      {!!activeDetails?.features?.length && (
+                        <div className="bp-ov-chips quiet">
+                          {activeDetails.features.map((f) => <span key={f}>{f}</span>)}
+                        </div>
+                      )}
+                    </section>
                   {(activeFeed?.reviews || activeFeed?.scores?.metascore != null || activeFeed?.scores?.userScore != null) && (() => {
                     const rev = activeFeed?.reviews;
                     const sc = activeFeed?.scores;
                     const steamPct = rev ? Math.round(rev.share * 100) : 0;
                     const steamColor = bpScoreColor(steamPct);
                     return (
-                      <div className="bp-panel" data-bp-zone="detail-scores" data-bp-flow="grid">
+                      <div className="bp-ov-card" data-bp-zone="detail-scores" data-bp-flow="grid">
                         <div className="bp-panel-title">{tx("Scores")}</div>
                         <div className="bp-scores-stack">
                           {rev && (
@@ -1589,54 +1664,7 @@ export function BigPicture() {
                     );
                   })()}
 
-                  {activeDetails?.requirements && (activeDetails.requirements.min.length > 0 || activeDetails.requirements.rec.length > 0) && (
-                    <div className="bp-panel span2" data-bp-zone="detail-reqs">
-                      <div className="bp-panel-title">{tx("System requirements")}</div>
-                      <div className="bp-reqs-cols">
-                        {([
-                          [t("gpMinimum"), activeDetails.requirements.min],
-                          [t("gpRecommended"), activeDetails.requirements.rec],
-                        ] as const).map(([label, list]) =>
-                          list.length > 0 ? (
-                            <div key={label} className="bp-reqs-col">
-                              <div className="bp-reqs-head">{label}</div>
-                              <div className="bp-reqs-rows">
-                                {list.map((r) => (
-                                  <div key={r.name} className="bp-reqs-row">
-                                    <span className="muted">{r.name}</span>
-                                    <strong>{r.value}</strong>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          ) : null,
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="bp-panel">
-                    <div className="bp-panel-title">{tx("Activity")}</div>
-                    {hasPlayed(activeCard) ? (
-                      <>
-                        <div className="bp-info-big">{activeCard!.playTime}</div>
-                        {activeCard!.lastPlayed && <div className="muted small">{ftx("Last played: {0}", activeCard!.lastPlayed)}</div>}
-                      </>
-                    ) : (
-                      <div className="muted">{tx("Not played yet")}</div>
-                    )}
-                  </div>
-
-                  {activeCard?.hltb && (
-                    <div className="bp-panel">
-                      <div className="bp-panel-title">HowLongToBeat</div>
-                      <div className="bp-hltb-grid">
-                        <div><div className="muted small">{tx("Main")}</div><strong>{activeCard.hltb.main || "—"} h</strong></div>
-                        <div><div className="muted small">{tx("Extras")}</div><strong>{activeCard.hltb.extra || "—"} h</strong></div>
-                        <div><div className="muted small">100%</div><strong>{activeCard.hltb.comp || "—"} h</strong></div>
-                      </div>
-                    </div>
-                  )}
+                  </aside>
                 </div>
               )}
 
@@ -1658,83 +1686,51 @@ export function BigPicture() {
               {detailTab === "achievements" && renderAchievementsPanel(activeCard, activeDetails)}
 
               {detailTab === "mods" && (
-                <div className="bp-mod-hub">
-                  <div className="bp-mod-hub-head">
-                    <div>
-                      <div className="bp-panel-title" style={{ marginBottom: 4 }}>{tx("Mods and upscalers")}</div>
-                      <div className="muted">
-                        {(activeCard?.mods.length ?? 0) > 0
-                          ? ftx((activeCard?.mods.length ?? 0) === 1 ? "{0} mod installed" : "{0} mods installed", activeCard?.mods.length ?? 0)
-                          : tx("No mods. Auto-Setup installs OptiScaler, ReShade, RenoDX or Ultra+.")}
-                      </div>
-                      <div className="bp-hero-meta" style={{ marginTop: 10 }}>
-                        {activeCard?.api && <span className="bp-meta-pill">API · {activeCard.api}</span>}
-                        {activeDetails?.tech.some((x) => x.frameGen) && <span className="bp-meta-pill score">{tx("Frame generation")}</span>}
-                        
-                      </div>
+                <div className="bp-ps-settings bp-mods-ps">
+                  <div className="bp-ps-body" data-bp-zone="hub-grid">
+                    <h2 className="bp-ps-cat-title">{tx("Mods and upscalers")}</h2>
+                    <Note>
+                      {(activeCard?.mods.length ?? 0) > 0
+                        ? ftx((activeCard?.mods.length ?? 0) === 1 ? "{0} mod installed" : "{0} mods installed", activeCard?.mods.length ?? 0)
+                        : tx("No mods yet. Auto setup installs OptiScaler, ReShade, RenoDX or Ultra+ for you.")}
+                      {activeCard?.api ? `  ·  ${activeCard.api}` : ""}
+                    </Note>
+                    <div className="bp-ps-group">
+                      <RowAction glyph="E9F5" label={tx("Auto setup")} desc={tx("Pick mods for this game and install them in one go")} onClick={() => { playBpSound("select"); setDetailTab("auto"); }} />
                     </div>
-                    <div className="row wrap" style={{ gap: 10 }} data-bp-zone="hub-actions" data-bp-flow="row">
-                      <button
-                        type="button"
-                        className="bp-play-btn"
-                        onClick={() => {
-                          playBpSound("select");
-                          setDetailTab("auto");
-                        }}
-                      >
-                        <Glyph code="E9F5" size={16} />
-                        <span>{tx("Auto-Setup")}</span>
-                      </button>
-                      <button type="button" className="bp-action-btn" onClick={() => openDesktopGamePage(activeGame.id, "opti")}>
-                        <Glyph code="E713" size={15} />
-                        <span>OptiScaler</span>
-                      </button>
-                      <button type="button" className="bp-action-btn" onClick={() => fire("game.openFolder", { id: activeGame.id })}>
-                        <Glyph code="E8B7" size={15} />
-                        <span>{tx("Folder")}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="bp-detail-grid" data-bp-zone="hub-grid" data-bp-flow="grid">
-                    <div className="bp-panel">
-                      <div className="bp-panel-title">{tx("Installed Mods")}</div>
+                    <div className="bp-ps-group">
+                      <Head>{tx("Installed")}</Head>
                       {activeCard?.mods.length ? (
-                        <div className="bp-mods-list">
-                          {activeCard.mods.map((m) => (
-                            <button
-                              key={m.name}
-                              type="button"
-                              className="bp-mod-card"
-                              style={{ ["--mod-c" as string]: m.color }}
-                              onClick={() => openDesktopGamePage(activeGame.id, m.tab)}
-                            >
-                              <span className="bp-mod-bar" style={{ background: m.color }} />
-                              <div className="grow" style={{ minWidth: 0 }}>
-                                <div className="row" style={{ gap: 8 }}>
-                                  <strong>{m.name}</strong>
-                                  {m.version && <span className="bp-mod-ver">{m.version}</span>}
-                                </div>
-                                <div className="muted small ellipsis">{m.detail}</div>
-                              </div>
-                              <span className="bp-chip-btn">{tx("Configure")} <Glyph code="E76C" size={11} /></span>
-                            </button>
-                          ))}
-                        </div>
+                        activeCard.mods.map((m) => (
+                          <RowAction
+                            key={m.name}
+                            icon={<span className="bp-mods-dot" style={{ background: m.color }} />}
+                            label={m.version ? `${m.name}  ${m.version}` : m.name}
+                            desc={m.detail}
+                            value={tx("Open on the desktop")}
+                            onClick={() => openDesktopGamePage(activeGame.id, m.tab)}
+                          />
+                        ))
                       ) : (
-                        <div className="bp-empty">{tx("No mods installed in this game's folder yet.")}</div>
+                        <Note>{tx("No mods in this game's folder yet.")}</Note>
                       )}
                     </div>
-
-                    <div className="bp-panel">
-                      <div className="bp-panel-title">{tx("Upscalers and frame generation")}</div>
+                    <div className="bp-ps-group">
+                      <Head>{tx("Upscalers and frame generation")}</Head>
                       {activeDetails?.tech.length ? (
-                        <div className="tech-row" style={{ gap: 6 }}>
-                          {activeDetails.tech.map((tc) => <TechTag key={tc.text} text={tc.text} frameGen={tc.frameGen} font={14} padX={9} />)}
+                        <div className="bp-ps-row bp-ps-info bp-mods-tech">
+                          <span className="tech-row" style={{ gap: 8 }}>
+                            {activeDetails.tech.map((tc) => <TechTag key={tc.text} text={tc.text} frameGen={tc.frameGen} font={16} padX={10} />)}
+                          </span>
                         </div>
                       ) : (
-                        <div className="bp-empty">{tx("No upscaler or frame generation DLLs scanned in the game folder.")}</div>
+                        <Note>{tx("No upscaler or frame generation files found in the game's folder.")}</Note>
                       )}
+                    </div>
+                    <div className="bp-ps-group">
+                      <Head>{tx("More")}</Head>
+                      <RowAction glyph="E713" label="OptiScaler" desc={tx("Its settings on the desktop game page")} onClick={() => openDesktopGamePage(activeGame.id, "opti")} />
+                      <RowAction glyph="E8B7" label={tx("Open the game's folder")} onClick={() => fire("game.openFolder", { id: activeGame.id })} />
                     </div>
                   </div>
                 </div>
@@ -1831,7 +1827,7 @@ export function BigPicture() {
                       setDetailTab(dt.id);
                     }}
                   >
-                    <Glyph code={dt.glyph} size={14} />
+                    <Glyph code={dt.glyph} size={18} />
                     <span>{dt.label}</span>
                   </button>
                 );
@@ -1843,11 +1839,7 @@ export function BigPicture() {
                 <div className="bp-detail-grid">
                   {activeCard?.postGame && (
                     <div className="span2">
-                      <BpPostGameCard
-                        gameId={activeGame.id}
-                        data={activeCard.postGame}
-                        onOpenAch={() => setDetailTab("achievements")}
-                      />
+                      <LastSessionLine bp gameId={activeGame.id} data={activeCard.postGame} onOpenAch={() => setDetailTab("achievements")} />
                     </div>
                   )}
                   {(ownedDetails?.shortDesc || ownedDetails?.developers || ownedDetails?.publishers || ownedDetails?.release || ownedDetails?.genres) && (
@@ -1894,6 +1886,7 @@ export function BigPicture() {
                       <button
                         type="button"
                         data-bp-game={g.id}
+                        data-bp-tile=""
                         data-bp-active={active ? "true" : undefined}
                         className={"bp-strip-card" + (active ? " active" : "")}
                         onFocus={() => selectCarouselGame(g.id)}
@@ -1982,20 +1975,10 @@ export function BigPicture() {
                     <div className="bp-hero-meta">
                       <span className="bp-meta-pill"><StoreMark store={activeGame.store} size={13} /> {activeCard?.storeLabel ?? activeGame.label}</span>
                       {activeCard?.api && <span className="bp-meta-pill">{activeCard.api}</span>}
-                      {activeCard?.mods.map((m) => (
-                        <button
-                          key={m.name}
-                          type="button"
-                          className="bp-mod-pill"
-                          style={{ borderColor: `color-mix(in srgb, ${m.color} 45%, transparent)` }}
-                          onClick={() => openGameHub(activeGame.id, "mods")}
-                          title={m.detail}
-                        >
-                          <span className="bp-mod-dot" style={{ background: m.color }} />
-                          <span>{m.name}{m.version ? ` ${m.version}` : ""}</span>
-                        </button>
-                      ))}
                     </div>
+                    {activeCard?.postGame && (
+                      <LastSessionLine bp gameId={activeGame.id} data={activeCard.postGame} onOpenAch={() => openGameHub(activeGame.id, "achievements")} />
+                    )}
 
                     <div className="bp-hero-actions" data-bp-zone="actions" data-bp-flow="row">
                       <button
@@ -2042,314 +2025,194 @@ export function BigPicture() {
                   </div>
                 </div>
 
-                {/* Console Info Visualizer Cards Row */}
-                <div className="bp-info-cards" data-bp-zone="cards" data-bp-flow="grid">
-                  <button type="button" className="bp-info-card" onClick={() => openGameHub(activeGame.id, "auto")}>
-                    <div className="bp-info-head">
-                      <Glyph code="E9F5" size={17} style={{ color: "var(--accentText)" }} />
-                      <span>{tx("Mods")}</span>
-                      <span className={"bp-viz-badge" + (activeCard?.mods.length ? " accent" : "")}>
-                        {activeCard?.mods.length ? String(activeCard.mods.length) : "0"}
-                      </span>
-                    </div>
-                    {activeCard?.mods.length ? (
-                      <div className="bp-viz-mod-list">
-                        {activeCard.mods.slice(0, 3).map((m) => (
-                          <div key={m.name} className="bp-viz-mod-row">
-                            <span className="bp-mod-dot" style={{ background: m.color }} />
-                            <strong className="ellipsis">{m.name}</strong>
-                            {m.version && <span className="bp-viz-mod-ver ellipsis">{m.version}</span>}
-                          </div>
-                        ))}
-                        {activeCard.mods.length > 3 && (
-                          <div className="muted small">+{activeCard.mods.length - 3}</div>
-                        )}
-                      </div>
+                {/* The game at a glance: four figures in one band, each opens its part of the game hub. */}
+                <div className="bp-glance" data-bp-zone="cards" data-bp-flow="row">
+                  <button type="button" className="bp-glance-cell" onClick={() => openGameHub(activeGame.id, "overview")}>
+                    <span className="bp-glance-lbl">{t("gpPlayTime")}</span>
+                    <span className="bp-glance-val">
+                      {hasPlayed(activeCard) ? activeCard!.playTime : "—"}
+                      {activeSession === "running" && <span className="bp-glance-live">{t("playing")}</span>}
+                    </span>
+                    <span className="bp-glance-sub">
+                      {hasPlayed(activeCard) ? ftx("Last played {0}", activeCard?.lastPlayed || "—") : tx("Not played yet")}
+                    </span>
+                  </button>
+
+                  <button type="button" className="bp-glance-cell" disabled={!activeCard?.ach} onClick={() => openGameHub(activeGame.id, "achievements")}>
+                    <span className="bp-glance-lbl">{tx("Achievements")}</span>
+                    {activeCard?.ach ? (
+                      <>
+                        <span className="bp-glance-val">
+                          {activeCard.ach.unlocked}
+                          <small>/ {activeCard.ach.total}</small>
+                        </span>
+                        <span className="bp-glance-bar"><span style={{ width: `${activeCard.ach.percent}%` }} /></span>
+                        <span className="bp-glance-tiers">
+                          {activeCard.ach.platinum && <span style={{ color: "#8be0ff" }}><Trophy size={14} tier="Platinum" /> 1</span>}
+                          <span style={{ color: "#f6c945" }}><Trophy size={14} tier="Gold" /> {activeCard.ach.gold}</span>
+                          <span style={{ color: "#c9d4e4" }}><Trophy size={14} tier="Silver" /> {activeCard.ach.silver}</span>
+                          <span style={{ color: "#d68d5e" }}><Trophy size={14} tier="Bronze" /> {activeCard.ach.bronze}</span>
+                        </span>
+                      </>
                     ) : (
-                      <div className="bp-viz-status">
-                        <div className="bp-viz-status-title muted">{tx("No mods installed")}</div>
-                        <div className="bp-viz-status-sub">{tx("Open Auto-Setup")}</div>
-                      </div>
+                      <>
+                        <span className="bp-glance-val">—</span>
+                        <span className="bp-glance-sub">{tx("This game has none")}</span>
+                      </>
                     )}
                   </button>
 
-                  <button type="button" className="bp-info-card" onClick={() => openGameHub(activeGame.id, "cloud")}>
-                    <div className="bp-info-head">
-                      <Glyph code={activeCloud?.status.glyph || "E753"} size={17} style={{ color: activeCloud?.status.color || "#4FC3F7" }} />
-                      <span>{tx("Cloud Saves")}</span>
-                      <span
-                        className="bp-viz-badge"
-                        style={activeCloud?.status.color
-                          ? {
-                              background: `color-mix(in srgb, ${activeCloud.status.color} 18%, rgba(255,255,255,0.06))`,
-                              color: activeCloud.status.color,
-                            }
-                          : undefined}
-                      >
-                        {activeCloud?.cloudOn ? (activeCloud.storeName || tx("On")) : tx("Off")}
+                  <button type="button" className="bp-glance-cell" onClick={() => openGameHub(activeGame.id, activeCard?.mods.length ? "mods" : "auto")}>
+                    <span className="bp-glance-lbl">{tx("Mods")}</span>
+                    <span className="bp-glance-val">{activeCard?.mods.length ? activeCard.mods.length : tx("None")}</span>
+                    {activeCard?.mods.length ? (
+                      <span className="bp-glance-mods">
+                        {activeCard.mods.slice(0, 3).map((m) => (
+                          <span key={m.name} className="bp-glance-mod">
+                            <span className="bp-mod-dot" style={{ background: m.color }} />
+                            {m.name}
+                            {m.version && <em>{m.version}</em>}
+                          </span>
+                        ))}
                       </span>
-                    </div>
-                    <div className="bp-viz-status">
-                      <div className="bp-viz-status-title">
-                        <span
-                          className="bp-viz-dot"
-                          style={{ background: activeCloud?.status.color || (activeCloud?.cloudOn ? "#4FC3F7" : "rgba(255,255,255,0.34)") }}
-                        />
-                        <span className="ellipsis">
-                          {activeCloud?.status.text || (activeCloud?.cloudOn ? tx("Ready") : tx("Not set up"))}
-                        </span>
-                      </div>
-                      <div className="bp-viz-status-sub ellipsis">
-                        {activeCloud?.status.synced
-                          ? tx("Synced across your devices")
-                          : activeCloud?.cloudOn
-                            ? tx("Syncs saves automatically")
-                            : tx("Set up cloud backup")}
-                      </div>
-                    </div>
+                    ) : (
+                      <span className="bp-glance-sub">{tx("Auto-Setup picks them for you")}</span>
+                    )}
                   </button>
 
-                  <button type="button" className="bp-info-card" onClick={() => openGameHub(activeGame.id, "overview")}>
-                    <div className="bp-info-head">
-                      <Glyph code="E823" size={17} style={{ color: "#68b5ff" }} />
-                      <span>{tx("Play time")}</span>
-                      {activeSession === "running" && (
-                        <span className="bp-viz-badge live">{t("playing")}</span>
-                      )}
-                    </div>
-                    <div className="bp-playtime-pair">
-                      <div className="bp-playtime-stat">
-                        <Glyph code="E787" size={16} />
-                        <div className="bp-playtime-copy">
-                          <small>{t("gpLastPlayed")}</small>
-                          <b className="ellipsis">{hasPlayed(activeCard) ? (activeCard?.lastPlayed || "—") : tx("Not played yet")}</b>
-                        </div>
-                      </div>
-                      <div className="bp-playtime-stat">
-                        <Glyph code="E823" size={16} />
-                        <div className="bp-playtime-copy">
-                          <small>{t("gpPlayTime")}</small>
-                          <b className="ellipsis">{hasPlayed(activeCard) ? activeCard!.playTime : "—"}</b>
-                        </div>
-                      </div>
-                    </div>
+                  <button type="button" className="bp-glance-cell" onClick={() => openGameHub(activeGame.id, "cloud")}>
+                    <span className="bp-glance-lbl">{tx("Cloud saves")}</span>
+                    <span className="bp-glance-val">
+                      <span className="bp-glance-dot" style={{ background: activeCloud?.status.color || (activeCloud?.cloudOn ? "#4FC3F7" : "rgba(255,255,255,0.3)") }} />
+                      {activeCloud?.cloudOn ? (activeCloud.storeName || tx("On")) : tx("Off")}
+                    </span>
+                    <span className="bp-glance-sub">
+                      {activeCloud?.status.text || (activeCloud?.cloudOn ? tx("Saves sync after you play") : tx("Set up a backup of the saves"))}
+                    </span>
                   </button>
-
-                  {activeCard?.ach && (
-                    <button
-                      type="button"
-                      className="bp-info-card bp-info-ach"
-                      onClick={() => openGameHub(activeGame.id, "achievements")}
-                    >
-                      <div className="bp-ps5-trophy-wrap">
-                        <div className="bp-ps5-trophy-ring" style={{ ["--pct" as string]: `${activeCard.ach.percent}%` }}>
-                          <div className="bp-ps5-trophy-ring-inner">{activeCard.ach.percent}%</div>
-                        </div>
-                        <div className="bp-ps5-trophy-main">
-                          <div className="row between" style={{ gap: 8 }}>
-                            <span style={{ fontSize: 15, fontWeight: 700, color: "#fff" }}>{tx("Achievements")}</span>
-                            <span className="muted small" style={{ fontVariantNumeric: "tabular-nums" }}>
-                              {activeCard.ach.unlocked} / {activeCard.ach.total}
-                            </span>
-                          </div>
-                          <div className="bp-meter" style={{ height: 6 }}>
-                            <div style={{ width: `${activeCard.ach.percent}%`, background: "linear-gradient(90deg, #f6c945, #ffe27a)" }} />
-                          </div>
-                          <div className="bp-ps5-tier-grid">
-                            <span className={"bp-ps5-tier-item" + (activeCard.ach.platinum ? "" : " dim")} style={{ color: "#8be0ff" }}>
-                              <Trophy size={13} tier="Platinum" /> {activeCard.ach.platinum ? 1 : 0}
-                            </span>
-                            <span className={"bp-ps5-tier-item" + (activeCard.ach.gold > 0 ? "" : " dim")} style={{ color: "#f6c945" }}>
-                              <Trophy size={13} tier="Gold" /> {activeCard.ach.gold}
-                            </span>
-                            <span className={"bp-ps5-tier-item" + (activeCard.ach.silver > 0 ? "" : " dim")} style={{ color: "#c9d4e4" }}>
-                              <Trophy size={13} tier="Silver" /> {activeCard.ach.silver}
-                            </span>
-                            <span className={"bp-ps5-tier-item" + (activeCard.ach.bronze > 0 ? "" : " dim")} style={{ color: "#d68d5e" }}>
-                              <Trophy size={13} tier="Bronze" /> {activeCard.ach.bronze}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  )}
                 </div>
 
-                {activeCard?.postGame && (
-                  <BpPostGameCard
-                    gameId={activeGame.id}
-                    data={activeCard.postGame}
-                    onOpenAch={() => openGameHub(activeGame.id, "achievements")}
-                  />
-                )}
-
-                {/* Lower-Stage PS5 Game Dossier, Spotlight, News & Media Strip */}
+                {/* News, about and pictures: plain sections on the background, a small title over each. */}
                 {(() => {
-                  const shots = homeDetails?.screenshots?.slice(0, 6) ?? [];
+                  const shots = homeDetails?.screenshots?.slice(0, 5) ?? [];
                   const spot = homeFeed?.spotlight;
                   const homeNews = homeFeed?.news?.slice(0, 3) ?? [];
+                  const facts: [string, string | undefined | null][] = [
+                    [tx("Developer"), homeDetails?.developers],
+                    [tx("Publisher"), homeDetails?.publishers],
+                    [tx("Released"), homeDetails?.release],
+                    [tx("Genres"), homeDetails?.genres],
+                    [tx("Size"), homeDetails?.size],
+                  ];
 
                   return (
-                    <div className="bp-home-deck">
-                      {spot && (
-                        <button
-                          type="button"
-                          className="bp-deck-card bp-spot-card span-all"
-                          data-bp-zone="home-spotlight"
-                          onClick={() => {
-                            playBpSound("select");
-                            fire("game.open", { url: spot.url });
-                          }}
-                        >
-                          <div className="bp-spot-grid">
-                            {spot.image && <img className="bp-spot-pic" src={spot.image} alt="" loading="lazy" />}
-                            <div className="bp-spot-copy">
-                              <div className="row" style={{ gap: 10 }}>
-                                <span className="bp-kind-pill" style={{ background: BP_KIND_TINT[spot.kind] ?? "#F07F2A" }}>{spot.kindName}</span>
-                                <span className="muted small">{spot.day}</span>
-                              </div>
-                              <div className="bp-spot-title">{spot.title}</div>
-                              {spot.summary && <p className="bp-spot-summary">{spot.summary}</p>}
-                              {spot.outline.length > 0 && (
-                                <div className="bp-spot-chips">
-                                  {spot.outline.slice(0, 3).map((o) => (
-                                    <span key={o.heading} className="bp-viz-chip">{o.heading}</span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </button>
-                      )}
-
-                      {homeNews.length > 0 && (
-                        <div className="bp-deck-card span-all" data-bp-zone="home-news" data-bp-flow="grid">
-                          <div className="row between" style={{ marginBottom: 2 }}>
-                            <div className="bp-info-head">
-                              <Glyph code="E789" size={17} style={{ color: "#3D9BFF" }} />
-                              <span>{tx("News")}</span>
-                            </div>
-                            <button
-                              type="button"
-                              className="bp-chip-btn"
-                              onClick={() => openGameHub(activeGame.id, "overview")}
-                            >
-                              <span>{tx("Game hub")}</span>
-                              <Glyph code="E76C" size={11} />
+                    <div className="bp-deck">
+                      {(spot || homeNews.length > 0) && (
+                        <section className="bp-deck-sec">
+                          <div className="bp-deck-head">
+                            <h2>{tx("News")}</h2>
+                            <button type="button" className="bp-deck-more" onClick={() => openGameHub(activeGame.id, "overview")}>
+                              {tx("All news")}
+                              <Glyph code="E76C" size={12} />
                             </button>
                           </div>
-                          <div className="bp-home-news-grid">
-                            {homeNews.map((ev) => {
-                              const tint = BP_KIND_TINT[ev.kind] ?? "#8B94A8";
-                              return (
-                                <button
-                                  key={ev.url + ev.title}
-                                  type="button"
-                                  className="bp-home-news-card"
-                                  onClick={() => {
-                                    playBpSound("select");
-                                    fire("game.open", { url: ev.url });
-                                  }}
-                                >
-                                  {ev.image && <img src={ev.image} alt="" loading="lazy" />}
-                                  <div className="bp-home-news-body">
-                                    <div className="row" style={{ gap: 8 }}>
-                                      <span className="bp-news-kind" style={{ color: tint }}>{ev.kindName}</span>
-                                      <span className="muted small">{ev.day}</span>
-                                    </div>
-                                    <div className="bp-home-news-title">{ev.title}</div>
-                                  </div>
-                                </button>
-                              );
-                            })}
+                          <div className={"bp-news2" + (spot ? "" : " no-spot")} data-bp-zone="home-news" data-bp-flow="row">
+                            {spot && (
+                              <button
+                                type="button"
+                                className="bp-news2-spot"
+                                onClick={() => {
+                                  playBpSound("select");
+                                  fire("game.open", { url: spot.url });
+                                }}
+                              >
+                                {spot.image ? <CrispImg src={spot.image} fallback={activeCard?.hasHero ? activeCard.hero : null} /> : <span className="bp-news2-noimg" />}
+                                <span className="bp-news2-shade" />
+                                <span className="bp-news2-copy">
+                                  <span className="bp-news2-kind" style={{ color: BP_KIND_TINT[spot.kind] ?? "#F07F2A" }}>
+                                    {spot.kindName}
+                                    <i>{spot.day}</i>
+                                  </span>
+                                  <span className="bp-news2-title">{spot.title}</span>
+                                  {spot.summary && <span className="bp-news2-sum">{spot.summary}</span>}
+                                </span>
+                              </button>
+                            )}
+                            {homeNews.length > 0 && (
+                              <div className="bp-news2-list">
+                                {homeNews.map((ev) => (
+                                  <button
+                                    key={ev.url + ev.title}
+                                    type="button"
+                                    className="bp-news2-row"
+                                    onClick={() => {
+                                      playBpSound("select");
+                                      fire("game.open", { url: ev.url });
+                                    }}
+                                  >
+                                    {ev.image ? <CrispImg src={ev.image} fallback={activeCard?.hasHero ? activeCard.hero : null} /> : <span className="bp-news2-noimg" />}
+                                    <span className="bp-news2-rcopy">
+                                      <span className="bp-news2-kind" style={{ color: BP_KIND_TINT[ev.kind] ?? "#8B94A8" }}>
+                                        {ev.kindName}
+                                        <i>{ev.day}</i>
+                                      </span>
+                                      <span className="bp-news2-rtitle">{ev.title}</span>
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
-                        </div>
+                        </section>
                       )}
 
-                      {(homeDetails?.shortDesc || (homeDetails?.aboutLines?.length ?? 0) > 0) && (
-                      <button
-                        type="button"
-                        className="bp-deck-card about span-all"
-                        data-bp-zone="home-about"
-                        onClick={() => openGameHub(activeGame.id, "overview")}
-                      >
-                        {(homeDetails?.metacritic || homeDetails?.size) && (
-                          <div className="bp-deck-top">
-                            <div className="bp-deck-badges">
-                              {homeDetails?.metacritic && (
-                                <span className="bp-viz-badge live">MC {homeDetails.metacritic}</span>
-                              )}
-                              {homeDetails?.size && (
-                                <span className="bp-viz-badge">{homeDetails.size}</span>
-                              )}
-                            </div>
+                      {homeDetails && (homeDetails.shortDesc || homeDetails.developers || homeDetails.genres) && (
+                        <section className="bp-deck-sec">
+                          <div className="bp-deck-head">
+                            <h2>{tx("About the game")}</h2>
                           </div>
-                        )}
-
-                        <p className="bp-deck-desc">
-                          {homeDetails?.shortDesc
-                            || (!homeDetails
-                              ? tx("Loading…")
-                              : `${activeGame.title} · ${activeCard?.storeLabel ?? activeGame.label}`)}
-                        </p>
-
-                        <div className="bp-deck-specs">
-                          {homeDetails?.developers && (
-                            <div className="bp-deck-spec">
-                              <span>{tx("Developer")}</span>
-                              <strong>{homeDetails.developers}</strong>
-                            </div>
-                          )}
-                          {homeDetails?.publishers && (
-                            <div className="bp-deck-spec">
-                              <span>{tx("Publisher")}</span>
-                              <strong>{homeDetails.publishers}</strong>
-                            </div>
-                          )}
-                          {homeDetails?.release && (
-                            <div className="bp-deck-spec">
-                              <span>{tx("Released")}</span>
-                              <strong>{homeDetails.release}</strong>
-                            </div>
-                          )}
-                          {homeDetails?.genres && (
-                            <div className="bp-deck-spec">
-                              <span>{tx("Genres")}</span>
-                              <strong>{homeDetails.genres}</strong>
-                            </div>
-                          )}
-                        </div>
-
-                        {(homeDetails?.tech.length ?? 0) > 0 && (
-                          <div className="tech-row" style={{ marginTop: 2, gap: 5 }}>
-                            {homeDetails!.tech.slice(0, 5).map((tc) => <TechTag key={tc.text} text={tc.text} frameGen={tc.frameGen} font={12} padX={7} />)}
-                          </div>
-                        )}
-                      </button>
+                          <button type="button" className="bp-about2" data-bp-zone="home-about" onClick={() => openGameHub(activeGame.id, "overview")}>
+                            <span className="bp-about2-text">
+                              {homeDetails.shortDesc && <span className="bp-about2-desc">{homeDetails.shortDesc}</span>}
+                              {homeDetails.tech.length > 0 && (
+                                <span className="tech-row bp-about2-tech">
+                                  {homeDetails.tech.slice(0, 5).map((tc) => <TechTag key={tc.text} text={tc.text} frameGen={tc.frameGen} font={14} padX={8} />)}
+                                </span>
+                              )}
+                            </span>
+                            <span className="bp-about2-facts">
+                              {homeDetails.metacritic ? (
+                                <span className="bp-about2-score" style={{ ["--sc" as string]: bpScoreColor(homeDetails.metacritic) }}>
+                                  <b>{homeDetails.metacritic}</b>
+                                  <span>Metacritic</span>
+                                </span>
+                              ) : null}
+                              {facts.filter(([, v]) => !!v).map(([k, v]) => (
+                                <span key={k} className="bp-about2-fact">
+                                  <span>{k}</span>
+                                  <b>{v}</b>
+                                </span>
+                              ))}
+                            </span>
+                          </button>
+                        </section>
                       )}
 
                       {shots.length > 0 && (
-                        <div className="bp-deck-card bp-deck-media" data-bp-zone="home-media" data-bp-flow="row">
-                          <div className="row between" style={{ marginBottom: 4 }}>
-                            <div className="bp-info-head">
-                              <Glyph code="EB9F" size={17} style={{ color: "#7cc8ff" }} />
-                              <span>{tx("Screenshots")}</span>
-                            </div>
-                            <button
-                              type="button"
-                              className="bp-chip-btn"
-                              onClick={() => openGameHub(activeGame.id, "media")}
-                            >
-                              <span>View all ({homeDetails!.screenshots.length})</span>
-                              <Glyph code="E76C" size={11} />
+                        <section className="bp-deck-sec">
+                          <div className="bp-deck-head">
+                            <h2>{tx("Screenshots")}</h2>
+                            <button type="button" className="bp-deck-more" onClick={() => openGameHub(activeGame.id, "media")}>
+                              {ftx("All {0}", homeDetails!.screenshots.length)}
+                              <Glyph code="E76C" size={12} />
                             </button>
                           </div>
-                          <div className="bp-deck-shots">
+                          <div className="bp-shots2" data-bp-zone="home-media" data-bp-flow="row">
                             {shots.map((sc, idx) => (
                               <button
                                 key={idx}
                                 type="button"
-                                className="bp-deck-shot"
+                                className="bp-shots2-item"
                                 onClick={() => {
                                   playBpSound("select");
                                   setLightboxUrl(sc.full);
@@ -2360,7 +2223,7 @@ export function BigPicture() {
                               </button>
                             ))}
                           </div>
-                        </div>
+                        </section>
                       )}
                     </div>
                   );
@@ -2451,8 +2314,8 @@ export function BigPicture() {
                   key={`owned:${g.id}`}
                   type="button"
                   data-bp-owned={g.id}
+                  data-bp-tile=""
                   className="bp-lib-tile bp-lib-owned"
-                  ref={padActions({ a: tx("Details"), y: { label: t("install"), run: () => fire("owned.install", { id: g.id }) } })}
                   onClick={() => openOwnedView(g.id)}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -2501,6 +2364,7 @@ export function BigPicture() {
                         key={g.id}
                         type="button"
                         data-bp-game={g.id}
+                        data-bp-tile=""
                         className="bp-lib-tile"
                         onClick={() => openGameHub(g.id, "overview")}
                         onContextMenu={(e) => {
@@ -2532,413 +2396,7 @@ export function BigPicture() {
             })()}
           </div>
         ) : tab === "downloads" ? (
-          /* ---------- Console Downloads, Updates & Storage Hub ---------- */
-          <div className="bp-section-page" ref={padActions({ y: { label: tx("Refresh"), run: () => { fire("dl.reload"); fire("dl.owned"); } } })}>
-            <div className="bp-dl-hero" data-bp-zone="dl-head" data-bp-flow="row">
-              <div>
-                <h2>{tx("Downloads and storage")}</h2>
-                <div className="muted" style={{ fontSize: 15.5 }}>
-                  {(downloads?.live.length ?? 0) > 0
-                    ? `${ftx(downloads!.live.length === 1 ? "{0} download" : "{0} downloads", downloads!.live.length)} · ${downloads?.count ?? ""}`
-                    : (downloads?.count ?? tx("Downloads, updates and drives"))}
-                </div>
-              </div>
-              <div className="row wrap" style={{ gap: 12 }}>
-                <button
-                  type="button"
-                  className="bp-action-btn"
-                  disabled={downloads?.loading}
-                  onClick={() => {
-                    playBpSound("select");
-                    fire("dl.reload");
-                  }}
-                >
-                  <Glyph code="E72C" size={16} className={downloads?.loading ? "spin-icon" : undefined} />
-                  <span>{downloads?.loading ? tx("Refreshing…") : tx("Refresh")}</span>
-                </button>
-                {downloads?.canCheck && (
-                  <button
-                    type="button"
-                    className="bp-action-btn"
-                    disabled={downloads.checking}
-                    onClick={() => {
-                      playBpSound("select");
-                      fire("dl.check");
-                    }}
-                  >
-                    <Glyph code="E895" size={16} />
-                    <span>{downloads.checking ? tx("Checking…") : tx("Check for updates")}</span>
-                  </button>
-                )}
-                {(downloads?.pending.length ?? 0) > 1 && (
-                  <button
-                    type="button"
-                    className="bp-play-btn"
-                    onClick={() => {
-                      playBpSound("launch");
-                      fire("dl.updateAll");
-                    }}
-                  >
-                    <span>{ftx("Update all ({0})", downloads?.pending.length ?? 0)}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {(() => {
-              const liveJobs = downloads?.live ?? [];
-              const pendingJobs = downloads?.pending ?? [];
-              const doneJobs = downloads?.done ?? [];
-              const readyCount = (owned?.items ?? []).filter((g) => !g.installed).length;
-              const drives = hw?.drives ?? [];
-              const topDrive = drives[0];
-              const activeSpeed = liveJobs.find((j) => j.speed)?.speed || (liveJobs.length > 0 ? liveJobs[0].stateText : tx("Nothing downloading"));
-              const queueCount = liveJobs.length + pendingJobs.length;
-              const linkedCount = downloads?.accounts.filter((a) => a.linked).length ?? 0;
-
-              return (
-                <>
-                  <div className="bp-dl-subtabs" data-bp-zone="dl-tabs" data-bp-flow="row">
-                    <button
-                      type="button"
-                      className={"bp-dl-subtab" + (dlTab === "queue" ? " on" : "")}
-                      onClick={() => {
-                        playBpSound("tab");
-                        setDlTab("queue");
-                      }}
-                    >
-                      <Glyph code="E896" size={18} />
-                      <span>{tx("Queue & Updates")}</span>
-                      {queueCount > 0 && <span className="bp-dl-subtab-pill">{queueCount}</span>}
-                    </button>
-                    <button
-                      type="button"
-                      className={"bp-dl-subtab" + (dlTab === "storage" ? " on" : "")}
-                      onClick={() => {
-                        playBpSound("tab");
-                        setDlTab("storage");
-                      }}
-                    >
-                      <Glyph code="EDA2" size={18} />
-                      <span>{tx("Storage and accounts")}</span>
-                      <span className="bp-dl-subtab-pill">{drives.length}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={"bp-dl-subtab" + (dlTab === "catalog" ? " on" : "")}
-                      onClick={() => {
-                        playBpSound("tab");
-                        setDlTab("catalog");
-                      }}
-                    >
-                      <Glyph code="E8F1" size={18} />
-                      <span>{tx("Not installed")}</span>
-                      <span className="bp-dl-subtab-pill">{owned?.loaded ? readyCount : "…"}</span>
-                    </button>
-                  </div>
-
-                  {dlTab === "queue" ? (
-                    <>
-                      <div className="bp-dl-stats">
-                        <div className={"bp-dl-stat" + (liveJobs.length > 0 ? " active" : "")}>
-                          <div className="bp-dl-stat-head">
-                            <Glyph code="E896" size={16} />
-                            <span>{tx("Downloading")}</span>
-                          </div>
-                          <div className="bp-dl-stat-val">{liveJobs.length}</div>
-                          <div className="muted small ellipsis">{activeSpeed}</div>
-                        </div>
-                        <div className={"bp-dl-stat" + (pendingJobs.length > 0 ? " active" : "")}>
-                          <div className="bp-dl-stat-head">
-                            <Glyph code="E895" size={16} />
-                            <span>{tx("Updates")}</span>
-                          </div>
-                          <div className="bp-dl-stat-val">{pendingJobs.length}</div>
-                          <div className="muted small">{pendingJobs.length > 0 ? tx("Ready to update") : tx("Up to date")}</div>
-                        </div>
-                        <div className="bp-dl-stat">
-                          <div className="bp-dl-stat-head">
-                            <Glyph code="EDA2" size={16} />
-                            <span>{tx("Storage")}</span>
-                          </div>
-                          <div className="bp-dl-stat-val" style={{ fontSize: 20 }}>
-                            {topDrive ? topDrive.title : tx("Checking…")}
-                          </div>
-                          {topDrive ? (
-                            <>
-                              <div className="bp-meter" style={{ height: 7 }}><div style={{ width: `${Math.round(topDrive.ratio * 100)}%` }} /></div>
-                              <div className="muted small ellipsis">{topDrive.detail}</div>
-                            </>
-                          ) : (
-                            <div className="muted small">{tx("Checking free space")}</div>
-                          )}
-                        </div>
-                        <div className="bp-dl-stat">
-                          <div className="bp-dl-stat-head">
-                            <Glyph code="E77B" size={16} />
-                            <span>{tx("Linked Stores")}</span>
-                          </div>
-                          <div className="bp-dl-stat-val">{linkedCount}</div>
-                          <div className="muted small">{ftx("{0} games ready to install", readyCount)}</div>
-                        </div>
-                      </div>
-
-                      {liveJobs.map((job) => (
-                        <div
-                          key={job.id}
-                          className="bp-dl-live-card"
-                          data-bp-zone={`dl-live-${job.id}`}
-                          data-bp-flow="row"
-                          ref={job.direct ? padActions({
-                            x: job.queued ? { label: tx("Start Now"), run: () => fire("dl.startNow", { id: job.id }) }
-                              : job.state === "paused" ? { label: tx("Resume"), run: () => fire("dl.resume", { id: job.id }) }
-                              : { label: tx("Pause"), run: () => fire("dl.pause", { id: job.id }) },
-                          }) : undefined}
-                        >
-                          {job.cover && <img src={job.cover} alt="" className="bp-dl-cover lg" />}
-                          <div className="grow" style={{ minWidth: 0 }}>
-                            <div className="row between wrap" style={{ gap: 12 }}>
-                              <strong style={{ fontSize: 22 }}>{job.name}</strong>
-                              <span className="bp-viz-badge accent">{job.percent} · {job.speed || job.stateText}</span>
-                            </div>
-                            <div className="bp-meter bp-dl-meter" style={{ margin: "14px 0" }}>
-                              <div style={{ width: `${Math.round(job.fraction * 100)}%` }} />
-                            </div>
-                            <div className="row between muted" style={{ gap: 12, fontSize: 14 }}>
-                              <span>{job.words}</span>
-                              {job.left && <span>{ftx("{0} left", job.left)}</span>}
-                            </div>
-                          </div>
-                          {job.direct && (
-                            <div className="row wrap" style={{ gap: 10 }}>
-                              {job.queued ? (
-                                <button type="button" className="bp-chip-btn primary" onClick={() => { playBpSound("select"); fire("dl.startNow", { id: job.id }); }}>{tx("Start Now")}</button>
-                              ) : job.state === "paused" ? (
-                                <button type="button" className="bp-chip-btn primary" onClick={() => { playBpSound("select"); fire("dl.resume", { id: job.id }); }}>{tx("Resume")}</button>
-                              ) : (
-                                <button type="button" className="bp-chip-btn" onClick={() => { playBpSound("select"); fire("dl.pause", { id: job.id }); }}>{tx("Pause")}</button>
-                              )}
-                              <button type="button" className="bp-chip-btn" onClick={() => { playBpSound("back"); fire("dl.cancel", { id: job.id }); }}>{tx("Cancel")}</button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-
-                      {pendingJobs.length > 0 && (
-                        <>
-                          <div className="bp-widgets-head">{ftx("Updates ({0})", pendingJobs.length)}</div>
-                          <div className="bp-pending-grid" data-bp-zone="dl-pending" data-bp-flow="grid">
-                            {pendingJobs.map((p) => (
-                              <div key={p.id} className="bp-dl-card compact" ref={padActions({ y: { label: tx("Update"), run: () => fire("dl.update", { id: p.id }) } })}>
-                                {p.cover && <img src={p.cover} alt="" className="bp-dl-cover sm" />}
-                                <div className="grow ellipsis" style={{ fontSize: 16.5 }}><strong>{p.name}</strong></div>
-                                <button type="button" className="bp-chip-btn primary" onClick={() => { playBpSound("launch"); fire("dl.update", { id: p.id }); }}>{tx("Update")}</button>
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      )}
-
-                      {liveJobs.length === 0 && pendingJobs.length === 0 && (
-                        <div className="bp-dl-empty-hero" data-bp-zone="dl-empty" data-bp-flow="row">
-                          <div style={{ maxWidth: 640 }}>
-                            <h3>{tx("Every installed game is up to date")}</h3>
-                            <div className="muted" style={{ fontSize: 15.5 }}>
-                              {downloads?.idle || "No active downloads or queued updates right now. Browse your owned catalog to install more games or inspect storage capacity."}
-                            </div>
-                          </div>
-                          <div className="row wrap" style={{ gap: 12 }}>
-                            <button
-                              type="button"
-                              className="bp-play-btn"
-                              onClick={() => {
-                                playBpSound("select");
-                                setDlTab("catalog");
-                              }}
-                            >
-                              <Glyph code="E8F1" size={16} />
-                              <span>Browse Install Catalog ({readyCount})</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="bp-action-btn"
-                              onClick={() => {
-                                playBpSound("select");
-                                setDlTab("storage");
-                              }}
-                            >
-                              <Glyph code="EDA2" size={16} />
-                              <span>{tx("Manage Storage")}</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {doneJobs.length > 0 && (
-                        <>
-                          <div className="bp-widgets-head">{tx("Finished")}</div>
-                          <div className="bp-pending-grid" data-bp-zone="dl-done" data-bp-flow="grid">
-                            {doneJobs.slice(0, 6).map((j) => (
-                              <div key={j.id} className="bp-dl-card compact">
-                                {j.cover && <img src={j.cover} alt="" className="bp-dl-cover sm" />}
-                                <div className="grow ellipsis">
-                                  <strong style={{ fontSize: 16 }}>{j.name}</strong>
-                                  <div className="muted small">{j.stateText}</div>
-                                </div>
-                                {j.canPlay && (
-                                  <button type="button" className="bp-chip-btn primary" onClick={() => { playBpSound("launch"); fire("dl.play", { id: j.id }); }}>{t("play")}</button>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      )}
-                    </>
-                  ) : dlTab === "storage" ? (
-                    <>
-                      <div className="bp-widgets-head">{tx("Drives")}</div>
-                      <div className="bp-dl-drive-grid" data-bp-zone="dl-drives" data-bp-flow="grid">
-                        {drives.map((d) => (
-                          <div key={d.title} className="bp-dl-drive-card">
-                            <div className="row between" style={{ gap: 12 }}>
-                              <strong style={{ fontSize: 19 }}>{d.title}</strong>
-                              <span className="bp-viz-badge accent">{Math.round(d.ratio * 100)}% used</span>
-                            </div>
-                            <div className="bp-meter" style={{ height: 12 }}>
-                              <div style={{ width: `${Math.round(d.ratio * 100)}%` }} />
-                            </div>
-                            <div className="muted" style={{ fontSize: 14.5 }}>{d.detail}</div>
-                          </div>
-                        ))}
-                        {drives.length === 0 && (
-                          <div className="bp-panel muted" style={{ fontSize: 15 }}>Scanning storage volumes…</div>
-                        )}
-                      </div>
-
-                      {(downloads?.roots.length ?? 0) > 0 && (
-                        <>
-                          <div className="bp-widgets-head">{tx("Install folders")}</div>
-                          <div className="bp-dl-catalog-list" data-bp-zone="dl-roots">
-                            {downloads!.roots.map((r) => (
-                              <div key={r.store} className="bp-dl-root-row">
-                                <div className="row" style={{ gap: 12, minWidth: 0 }}>
-                                  <StoreMark store={r.store} size={20} />
-                                  <div className="grow" style={{ minWidth: 0 }}>
-                                    <div style={{ fontSize: 16.5, fontWeight: 700 }}>{r.label}</div>
-                                    <div className="muted small ellipsis">{r.path}</div>
-                                  </div>
-                                </div>
-                                <span className={"bp-mod-ver" + (r.chosen ? " good" : "")}>
-                                  {r.chosen ? tx("Your folder") : tx("The store's folder")}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      )}
-
-                      {(downloads?.accounts.length ?? 0) > 0 && (
-                        <>
-                          <div className="bp-widgets-head">{tx("Store accounts")}</div>
-                          <div className="bp-dl-catalog-list" data-bp-zone="dl-accounts">
-                            {downloads!.accounts.map((acc) => (
-                              <div key={acc.store} className="bp-dl-root-row">
-                                <div className="row" style={{ gap: 12, minWidth: 0 }}>
-                                  <StoreMark store={acc.store} size={20} />
-                                  <div className="grow" style={{ minWidth: 0 }}>
-                                    <div style={{ fontSize: 16.5, fontWeight: 700 }}>{acc.label}</div>
-                                    <div className="muted small ellipsis">{acc.signedLine || acc.detail}</div>
-                                  </div>
-                                </div>
-                                <span className={"bp-mod-ver" + (acc.linked || acc.signedIn ? " good" : "")}>
-                                  {acc.signedIn ? tx("Signed in") : acc.linked ? tx("Linked") : tx("Not linked")}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <div className="bp-lib-bar" data-bp-zone="dl-filters" data-bp-flow="row">
-                        <div className="bp-filter-pills">
-                          <button
-                            type="button"
-                            className={"bp-pill-filter" + (dlStore === "all" ? " on" : "")}
-                            onClick={() => { playBpSound("tab"); setDlStore("all"); }}
-                          >
-                            All ({readyCount})
-                          </button>
-                          {(owned?.stores ?? []).map((st) => (
-                            <button
-                              key={st.store}
-                              type="button"
-                              className={"bp-pill-filter" + (dlStore === st.store ? " on" : "")}
-                              onClick={() => { playBpSound("tab"); setDlStore(st.store); }}
-                            >
-                              <StoreMark store={st.store} size={13} /> {st.label}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="bp-lib-search">
-                          <Glyph code="E721" size={15} />
-                          <input
-                            type="search"
-                            value={dlSearch}
-                            onChange={(e) => setDlSearch(e.target.value)}
-                            placeholder={tx("Filter installable games…")}
-                          />
-                          {dlSearch && (
-                            <button type="button" className="bp-icon-btn" onClick={() => setDlSearch("")} title={tx("Clear")}>
-                              <Glyph code="E711" size={12} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {!owned?.loaded ? (
-                        <div className="bp-empty"><div className="spinner" /></div>
-                      ) : downloadableOwned.length > 0 ? (
-                        <div className="bp-dl-catalog-list" data-bp-zone="dl-owned">
-                          {downloadableOwned.map((g) => (
-                            <button
-                              key={g.id}
-                              type="button"
-                              data-bp-owned={g.id}
-                              className="bp-dl-catalog-row"
-                              onClick={() => openOwnedView(g.id)}
-                              onContextMenu={(e) => {
-                                e.preventDefault();
-                                openMenu({ id: g.id, owned: true, x: e.clientX, y: e.clientY });
-                              }}
-                            >
-                              <img src={g.cover} alt={g.name} loading="lazy" className="bp-dl-cover sm" />
-                              <div className="grow" style={{ minWidth: 0 }}>
-                                <div className="bp-dl-catalog-title ellipsis">{g.name}</div>
-                                <div className="row muted small" style={{ gap: 8, marginTop: 4 }}>
-                                  <StoreMark store={g.store} size={13} />
-                                  <span>{tx("In your store library")}</span>
-                                </div>
-                              </div>
-                              <span className="bp-chip-btn primary">
-                                <Glyph code="E896" size={13} />
-                                <span>{t("install")}</span>
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="bp-empty">
-                          {!owned.anyLinked ? t("emptyNoLink") : dlSearch ? t("emptySearch") : t("emptyAllInstalled")}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </>
-              );
-            })()}
-          </div>
+          <BpDownloads onOpenOwned={(id) => openOwnedView(id)} />
         ) : tab === "profile" ? (
           /* ---------- Console Profile View & Customizer ---------- */
           <BpProfile onOpenGame={(id, tab) => openGameHub(id, tab ?? "overview")} />
@@ -2957,6 +2415,7 @@ export function BigPicture() {
             padTesterOn={padTesterOn}
             setPadTesterOn={setPadTesterOn}
             padLive={padLive}
+            padHoldB={padHoldB}
           />
         )}
       </main>
@@ -3217,16 +2676,16 @@ export function BigPicture() {
             </div>
 
             <div className="bp-help-grid">
-              <div className="bp-help-row"><PadPrompt button="A" label={tx("Open, select, switch")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="B" label={tx("Back, close")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="Y" label={tx("Play, stop, install")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="X" label={tx("Game options")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="LB" label={tx("Previous tab, slider down")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="RB" label={tx("Next tab, slider up")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="LT" label={tx("Page Up")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="RT" label={tx("Page Down")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="View" label={tx("Search")} layout={padLayout} /></div>
-              <div className="bp-help-row"><PadPrompt button="Menu" label={tx("Quick access")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="A" label={tx("Open, select, switch")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="B" label={tx("Back, close")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="Y" label={tx("Play, stop, install")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="X" label={tx("Game options")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="LB" label={tx("Previous tab, slider down")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="RB" label={tx("Next tab, slider up")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="LT" label={tx("Page Up")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="RT" label={tx("Page Down")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="View" label={tx("Search")} layout={padLayout} /></div>
+              <div className="bp-help-row"><PadPrompt size={26} button="Menu" label={tx("Hub")} layout={padLayout} /></div>
               <div className="bp-help-row"><PadPrompt button="L3" label={tx("Random game")} layout={padLayout} /></div>
               <div className="bp-help-row"><PadPrompt button="R3" label={tx("Show or hide this guide")} layout={padLayout} /></div>
             </div>
@@ -3261,6 +2720,7 @@ export function BigPicture() {
       />
 
       {/* The bar at the bottom: what the buttons do where the focus is, nothing else (PS5's and Steam's way). */}
+      <BpPopups />
       <BpFooter
         layout={padLayout}
         searchOpen={searchOpen}
@@ -3336,34 +2796,91 @@ function BpFooter(p: {
 }) {
   const read = () => {
     const el = document.activeElement as HTMLElement | null;
-    return { acts: focusedPadActions(), owned: !!el?.closest("[data-bp-owned]"), tile: !!el?.closest("[data-bp-game]") };
+    return { acts: focusedPadActions(), owned: !!el?.closest("[data-bp-owned]"), tile: !!el?.closest("[data-bp-game]"), gameTile: !!el?.hasAttribute("data-bp-tile") };
   };
   const [f, setF] = useState(read);
   useEffect(() => onBpFocusChange(() => setF(read())), []);
   const acts = f.acts;
   // A game under the focus (a tile anywhere, an owned game to install), else the game the home screen shows.
   const pad = (k: "X" | "Y") => () => onNativeBpPadKey(k);
-  const focusGame = f.owned ? { y: t("install"), x: t("options") } : f.tile ? { y: p.game?.playLabel ?? t("play"), x: t("options") } : null;
+  // A game tile: A starts it (installs one that is not installed), Y opens its details.
+  const tileA = f.gameTile ? (f.owned ? t("install") : p.game?.playLabel ?? t("play")) : null;
+  const focusGame = f.gameTile ? { y: tx("Details"), x: t("options") } : f.owned ? { y: t("install"), x: t("options") } : f.tile ? { y: p.game?.playLabel ?? t("play"), x: t("options") } : null;
   const x = p.searchOpen ? { label: t("bpBackspace"), run: p.onBackspace } : acts.x ?? (focusGame ? { label: focusGame.x, run: pad("X") } : p.game ? { label: t("options"), run: p.game.onOptions } : null);
   const y = p.searchOpen ? { label: t("bpSpace"), run: p.onSpace } : acts.y ?? (focusGame ? { label: focusGame.y, run: pad("Y") } : p.game ? { label: p.game.playLabel, run: p.game.onPlay } : null);
   return (
     <footer className="bp-footer">
       <div className="bp-footer-left bp-footer-dock">
-        <PadPrompt button="A" label={acts.a ?? p.defaultA} layout={p.layout} />
-        {y && <PadPrompt button="Y" label={y.label} layout={p.layout} onClick={y.run} />}
-        {x && <PadPrompt button="X" label={x.label} layout={p.layout} onClick={x.run} />}
+        <PadPrompt size={26} button="A" label={tileA ?? acts.a ?? p.defaultA} layout={p.layout} />
+        {y && <PadPrompt size={26} button="Y" label={y.label} layout={p.layout} onClick={y.run} />}
+        {x && <PadPrompt size={26} button="X" label={x.label} layout={p.layout} onClick={x.run} />}
       </div>
       <div className="bp-footer-right bp-footer-dock">
         {!p.overlay && (
           <span className="bp-prompt bp-prompt-pair">
-            <button type="button" className="bp-prompt-glyph" onClick={() => p.onTabs(-1)}><PadGlyph button="LB" layout={p.layout} size={18} /></button>
-            <button type="button" className="bp-prompt-glyph" onClick={() => p.onTabs(1)}><PadGlyph button="RB" layout={p.layout} size={18} /></button>
+            <button type="button" className="bp-prompt-glyph" onClick={() => p.onTabs(-1)}><PadGlyph button="LB" layout={p.layout} size={26} /></button>
+            <button type="button" className="bp-prompt-glyph" onClick={() => p.onTabs(1)}><PadGlyph button="RB" layout={p.layout} size={26} /></button>
             <span>{t("bpSwitchTab")}</span>
           </span>
         )}
-        <PadPrompt button="Menu" label={t("bpQuick")} layout={p.layout} onClick={p.onQam} />
-        <PadPrompt button="B" label={p.overlay ? t("close") : p.inner ? t("back") : t("bpPower")} layout={p.layout} onClick={() => onNativeBpPadKey("B")} />
+        <PadPrompt size={26} button="Menu" label={t("bpQuick")} layout={p.layout} onClick={p.onQam} />
+        <PadPrompt size={26} button="B" label={p.overlay ? t("close") : p.inner ? t("back") : t("bpPower")} layout={p.layout} onClick={() => onNativeBpPadKey("B")} />
       </div>
     </footer>
   );
+}
+
+/** The top bar's icons: one drawing style (24 px grid, 1.8 px round strokes), so they read as one set. */
+function BpTopIcon({ name, level = 100 }: { name: "search" | "bell" | "hub" | "desktop" | "user" | "battery" | "charging"; level?: number }) {
+  const common = { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+  switch (name) {
+    case "search":
+      return (
+        <svg {...common}>
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="m20 20-4.6-4.6" />
+        </svg>
+      );
+    case "bell":
+      return (
+        <svg {...common}>
+          <path d="M6 16V10.5a6 6 0 0 1 12 0V16l1.5 2h-15z" />
+          <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+        </svg>
+      );
+    case "hub":
+      return (
+        <svg {...common}>
+          <rect x="4" y="4" width="6.5" height="6.5" rx="1.8" />
+          <rect x="13.5" y="4" width="6.5" height="6.5" rx="3.25" />
+          <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8" />
+          <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8" />
+        </svg>
+      );
+    case "desktop":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4.5" width="18" height="12" rx="2" />
+          <path d="M9 20h6M12 16.5V20" />
+        </svg>
+      );
+    case "user":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="8.5" r="3.8" />
+          <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0" />
+        </svg>
+      );
+    case "battery":
+    case "charging": {
+      const w = Math.max(1.5, Math.round((Math.max(0, Math.min(100, level)) / 100) * 13 * 10) / 10);
+      return (
+        <svg {...common}>
+          <rect x="2.5" y="7" width="17" height="10" rx="2.2" />
+          <path d="M21.5 10.5v3" />
+          {name === "charging" ? <path d="m11.5 8.8-2.3 3.6h3.4l-2.3 3.6" /> : <rect x="4.5" y="9" width={w} height="6" rx="1" fill="currentColor" stroke="none" />}
+        </svg>
+      );
+    }
+  }
 }

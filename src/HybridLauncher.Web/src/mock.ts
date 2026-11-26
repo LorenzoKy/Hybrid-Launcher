@@ -77,6 +77,18 @@ function library(): LibraryState {
 }
 
 let fraction = 0.31;
+
+let mockHw: any = {
+  machineName: "TEST-PC", subtitle: "",
+  gpus: [{ name: "AMD Radeon RX 9060 XT", vendor: "AMD", vram: "16 GB", driver: "25.10.2", driverDate: "", techs: [] }],
+  cpu: { name: "AMD Ryzen 7 7800X3D", cores: "8", threads: "16" },
+  memory: { total: "32 GB", used: "14.2 GB", ratio: 0.44, modules: "", type: "DDR5", speed: "6000", part: "" },
+  system: { windows: "Windows 11 Pro 25H2", board: "B650", bios: "" },
+  drives: [{ title: "Games (D:)", detail: "1.2 TB free of 2 TB", ratio: 0.4 }],
+  displays: [{ name: "LG OLED", gdi: "\\.\DISPLAY1", primary: true, summary: "3840 × 2160 · 120 Hz · HDR", hdrSupported: true, hdrOn: true, internal: false, currentW: 3840, currentH: 2160, currentHz: 120,
+    modes: [{ w: 3840, h: 2160, rates: [60, 100, 120] }, { w: 2560, h: 1440, rates: [60, 120] }], brightnessReady: false, brightness: null, colorProfiles: [], colorDefault: null, colorDefaultName: "" }],
+  switches: { hags: true, nightLight: false },
+};
 const history: number[] = Array.from({ length: 120 }, (_, i) => 30e6 + Math.sin(i / 7) * 8e6 + Math.random() * 4e6);
 
 function job(id: string, name: string, i: number, extra: Partial<Job>): Job {
@@ -110,12 +122,25 @@ function downloads(): DownloadsState {
   };
 }
 
+const mockRunCheck = {
+  verdict: "well", title: "Runs well on this PC", sub: "Above the minimum on graphics and processor", aside: "This PC vs minimum",
+  rows: [
+    { kind: "gpu", label: "Graphics · needs Radeon RX 5500 XT", have: "Radeon RX 9060 XT", delta: "+233%", tone: "ok" },
+    { kind: "cpu", label: "Processor · needs Core i7-8700K", have: "Ryzen 5 5600X", delta: "+36%", tone: "ok" },
+    { kind: "ram", label: "Memory · needs 16 GB", have: "16 GB", delta: "Enough", tone: "ok" },
+    { kind: "disk", label: "Space · Games on C:", have: "76.5 GB free", delta: "Needs 62.5 GB more", tone: "bad" },
+  ],
+};
+
 function owned(): OwnedList {
   const lib = library();
   return {
     loaded: true, anyLinked: true,
-    items: Object.values(lib.owned).map((o, i) => ({ id: o.id, name: o.name, store: o.store, cover: o.cover, installed: i % 25 === 0 })),
+    items: Object.values(lib.owned).map((o, i) => ({ id: o.id, name: o.name, store: o.store, cover: o.cover, installed: i % 25 === 0, fav: i % 7 === 0, cols: i % 5 === 0 ? ["c1"] : [],
+      sizeGb: o.store === "Steam" ? [4.2, 18, 35, 64, 110, 0.8, 140][i % 7] : null, run: o.store === "Steam" ? (["great", "well", "well", "close", "below", ""] as const)[i % 6] : null, deck: o.store === "Steam" ? (["verified", "playable", "", "unsupported", "verified"] as const)[i % 5] : null })),
+    factsDone: 40, factsTotal: 60,
     stores: stores.map((s) => ({ store: s, label: s, installedOnly: false, problem: null })),
+    collections: [{ id: "c1", name: "RPGs", color: "#4f9dff" }, { id: "c2", name: "Co-op", color: "#e05cb8" }],
   };
 }
 
@@ -142,6 +167,8 @@ export function connect(onMessage: (m: unknown) => void): Out {
   const event = (name: string, data: unknown) => setTimeout(() => onMessage({ t: "event", name, data }), 0);
   const reply = (id: number, data: unknown) => setTimeout(() => onMessage({ t: "reply", id, ok: true, data }), 0);
   const route = new URLSearchParams(location.search).get("route") ?? "library";
+  let shellNow: any = null;
+  let bp = new URLSearchParams(location.search).has("bp");
   let d = downloads();
   const live = (): Live => ({ sessions: { g1: "running" }, jobs: { o1: { state: "downloading", fraction, known: true, queued: false, error: false, text: "Downloading", installing: true } } });
 
@@ -160,8 +187,9 @@ export function connect(onMessage: (m: unknown) => void): Out {
       case "hello": {
         const hello: Hello = { strings: englishList(), theme, marks, route: route as Hello["route"], culture: "en-US" };
         reply(m.id, hello);
-        event("shell", {
-          window: { maximized: false, canGoBack: false, canGoForward: false, webUi: true },
+        shellNow = {
+          window: { maximized: false, canGoBack: false, canGoForward: false, webUi: true, bigPicture: bp },
+          system: { power: { hasBattery: true, percent: 76, charging: false }, gamepad: { connected: true, count: 1, kind: "xbox", names: ["Xbox Wireless Controller"] }, mutedForTests: true },
           title: { route, gameId: "", gameTitle: "", updateVersion: null, bellVisible: true, unread: 1, inbox: [], inboxKinds: [], inboxFilter: null, inboxUndoCount: 0 },
           sidebar: {
             open: true, width: 312, search: "", filterActiveCount: 0, downloadsActive: 2, downloadsUpdate: false,
@@ -174,7 +202,8 @@ export function connect(onMessage: (m: unknown) => void): Out {
             ],
             flatGames: [], flatOwned: [], moreOwned: 0, empty: null,
           },
-        });
+        };
+        event("shell", shellNow);
         event("library", library());
         if (route === "game") {
           event("route", { route: "game", args: { id: "g0" } });
@@ -314,6 +343,54 @@ export function connect(onMessage: (m: unknown) => void): Out {
           { text: "Leave this game out", glyph: "", act: "out", enabled: true }, { text: "Cloud saves settings", glyph: "", act: "settings", enabled: true },
         ]);
         return;
+      case "shell.bigPicture":
+        bp = !!m.args.on;
+        shellNow = { ...shellNow, window: { ...shellNow.window, bigPicture: bp } };
+        event("shell", shellNow);
+        break;
+      case "game.bpCard": {
+        const id = String(m.args.id), n = Number(id.slice(1)) || 0, nm = names[n] ?? "Game";
+        reply(m.id, { id, title: nm, hero: art(nm, n, 1920, 1080), hasHero: true, logo: null, playTime: `${n * 3 + 2} h`, lastPlayed: n === 0 ? "Today" : `${n} days ago`, minutes: (n * 3 + 2) * 60,
+          mods: n % 2 === 0 ? [{ short: "Opti", name: "OptiScaler", color: "#3fb950", detail: "OptiScaler 0.9.4", tab: "opti", version: "0.9.4" }, { short: "RS", name: "ReShade", color: "#F07F2A", detail: "ReShade 6.2", tab: "mods", version: "6.2.0" }] : [],
+          ach: { unlocked: 12 + n, total: 48, percent: Math.round(((12 + n) / 48) * 100), bronze: 8, silver: 3, gold: 1 + (n % 2), platinum: false },
+          api: "DirectX 12", storeLabel: stores[n % 3], fav: n % 3 === 0, notInstalled: false, installing: false, hltb: { main: 12, extra: 20, comp: 38 }, postGame: null });
+        return;
+      }
+      case "game.bpDetails": {
+        const id = String(m.args.id);
+        reply(m.id, { id, shortDesc: "A moody harbor city after dark, a missing lighthouse keeper and a ferry that never docks where it should.", developers: "Lamplight Studio", publishers: "Harbor Games", genres: "Action, Adventure", release: "12 Mar 2024", metacritic: 84, size: "64.2 GB",
+          screenshots: [0, 1, 2, 3, 4].map((i) => ({ thumb: art("Shot " + i, i, 320, 180), full: art("Screenshot " + i, i + 2, 1280, 720) })),
+          requirements: { min: [{ name: "OS", value: "Windows 10 64-bit" }, { name: "Processor", value: "Ryzen 5 2600" }, { name: "Memory", value: "8 GB" }, { name: "Graphics", value: "RTX 2060" }], rec: [{ name: "OS", value: "Windows 11" }, { name: "Processor", value: "Ryzen 7 5800X" }, { name: "Memory", value: "16 GB" }, { name: "Graphics", value: "RTX 3070" }] },
+          achievements: [0, 1, 2, 3, 4, 5].map((i) => ({ key: "a" + i, name: ["The Bright Lord", "Harbor Rat", "Last Ferry", "Keeper", "Night Owl", "Lantern"][i], description: "Find something about the past of the Wraith.", unlocked: i < 3, percent: [71.9, 40.2, 8.5, 22, 5, 60][i], tier: (["Bronze", "Silver", "Gold"] as const)[i % 3], icon: art("A" + i, i, 64, 64) })),
+          tech: [{ text: "DLSS 4", frameGen: false }, { text: "FSR 3.1", frameGen: true }],
+          runCheck: mockRunCheck, deck: "verified", deckLabel: "Verified", controller: "Full, with DualSense",
+          features: ["Single-player", "Steam Achievements", "Full controller support", "Steam Cloud", "HDR available", "Family Sharing"] });
+        return;
+      }
+      case "game.bpFeed": {
+        const ev = (i: number) => ({ gid: "e" + i, title: ["Update 1.4.2 is out now", "Winter event", "Patch 1.4.1", "Dev diary"][i], url: "x", kind: ["Update", "Event", "SmallUpdate", "News"][i], kindName: ["Update", "Event", "Small update", "News"][i], update: i !== 1 && i !== 3, day: ["Yesterday", "3 days ago", "Last week", "Last month"][i], summary: "Fixes for the ferry quest and a new photo mode, plus controller fixes.", image: art("News " + i, i + 4, 640, 360), build: null, buildUrl: null, version: i === 0 ? "1.4.2" : null, outline: [], points: i === 0 ? ["Ferry quest fixes", "Photo mode", "Controller fixes"] : [] });
+        reply(m.id, { id: String(m.args.id), spotlight: ev(0), news: [1, 2, 3].map(ev), history: null, scores: { metascore: 84, criticVerdict: "Generally favorable", criticReviews: "62 critic reviews", userScore: 7.9, userRatings: "1,204 ratings", url: "x", notes: null }, reviews: { label: "Very Positive", recentLabel: "Positive", up: 8200, down: 900, share: 0.9, url: "x" } });
+        return;
+      }
+      case "opti.wiki": {
+        const L = (t: string) => ({ runs: [{ t, b: false, i: false, c: false, l: null }], level: 0, heading: false, image: null });
+        reply(m.id, { found: true, title: "Night Harbor", url: "x", listUrl: "y",
+          summary: [{ name: "Status", value: "Working" }, { name: "Upscalers", value: "DLSS, FSR 2/3, XeSS" }, { name: "Frame generation", value: "OptiFG, Nukem" }, { name: "Tested on", value: "0.9.4" }],
+          cards: [
+            { name: "Setup", glyph: "E713", tone: "", lines: [L("Rename OptiScaler.dll to dxgi.dll and put it next to the game exe."), L("Turn on the overlay with Insert.")] },
+            { name: "Known issues", glyph: "E7BA", tone: "partial", lines: [L("The HUD flickers with frame generation on; turn on HUDfix."), L("Motion blur smears with FSR 3.1.")] },
+            { name: "Frame generation", glyph: "E9F5", tone: "", lines: [L("OptiFG works with the game's own DLSS inputs. Nukem's mod also works but needs the DLSSG spoof."), L("Lock the frame rate below the refresh rate for the best pacing."), L("A third line to make this part taller than its neighbour.")] },
+            { name: "Notes", glyph: "E70B", tone: "", lines: [L("Tested on an RX 9070 XT and an RTX 4070.")] },
+          ] });
+        return;
+      }
+      case "hw.refresh":
+        event("hardware", mockHw);
+        break;
+      case "hw.setNightLight":
+        mockHw = { ...mockHw, switches: { ...mockHw.switches, nightLight: !!m.args.on } };
+        event("hardware", mockHw);
+        break;
       case "dl.games":
         d = { ...d, games: { ...d.games, open: !!m.args.open } };
         if (m.args.open) event("downloads.owned", owned());
@@ -417,6 +494,7 @@ function mockGame(): GameState {
     cloud: { busy: false, glyph: "", color: "#4FC3F7", text: "Synced", synced: true, tip: "Cloud saves" },
     folder: { size: "58.2 GB", tip: "Game folder", saves: { size: "120 MB", tip: "Saves" }, config: { size: "4 MB", tip: "Config" } },
     ach: { unlocked: 18, total: 48, platinum: false, summary: "18 of 48" },
+    postGame: { key: "s1", when: "Yesterday, 21:40", duration: "1 h 25 min", minutes: 85, unlockedCount: 18, totalCount: 48, unlocks: [0, 1, 2].map((i) => ({ key: "a" + i, name: ["The Bright Lord", "Harbor Rat", "Last Ferry"][i], description: "Find something.", percent: [71.9, 40.2, 8.5][i], tier: ["Bronze", "Silver", "Gold"][i], icon: art("A" + i, i, 64, 64), when: "Yesterday" })) },
     links: [{ kind: "steam", label: "Steam" }, { kind: "wiki", label: "Wiki" }, { kind: "pcgw", label: "PCGamingWiki" }],
     tech: [{ text: "DLSS 4", frameGen: false, tip: "" }, { text: "FSR 3.1", frameGen: false, tip: "" }, { text: "DLSS MFG", frameGen: true, tip: "" }],
     badges: [{ name: "OptiScaler", detail: "0.8", tab: "opti", color: "#3fb950" }, { name: "ReShade", detail: "6.2", tab: "mods", color: "#E05CB8" }],

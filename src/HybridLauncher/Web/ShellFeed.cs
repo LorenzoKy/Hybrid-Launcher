@@ -297,6 +297,7 @@ internal static class ShellFeed
                 ["text"] = entry.Text ?? "",
                 ["day"] = MainWindow.InboxDayGroup(entry.Time),
                 ["when"] = MainWindow.InboxWhen(entry.Time),
+                ["at"] = new DateTimeOffset(entry.Time.ToUniversalTime()).ToUnixTimeMilliseconds(),
                 ["read"] = entry.Read,
                 ["clickable"] = clickable,
                 ["tip"] = clickable ? (entry.Kind == Inbox.App ? L.T("Open the update") : L.F("Open {0}", game!.Title)) : "",

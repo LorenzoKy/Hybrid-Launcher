@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { call } from "../bridge";
-import { Glyph } from "../icons";
-import { ftx, tx } from "../strings";
+import { tx } from "../strings";
 import type { CloudMenuItem } from "../types";
 import { playBpSound } from "./bpAudio";
+import { Head, Note, RowAction, RowInfo } from "./BpRows";
 
 export interface BpCloudState {
   id: string;
@@ -56,7 +56,7 @@ export function BpGameCloudTab({
 
   if (!cloud) {
     return (
-      <div className="bp-panel bp-empty">
+      <div className="bp-ps-settings bp-mods-ps bp-auto-wait">
         <div className="spinner" />
       </div>
     );
@@ -66,112 +66,71 @@ export function BpGameCloudTab({
   const actions = cloud.menu.filter((m) => !m.note && !m.sep && m.act && m.act !== "open" && m.act !== "settings" && !m.sub);
   const folders = cloud.menu.filter((m) => m.act === "open");
   const historyItem = cloud.menu.find((m) => m.sub && m.sub.length > 0);
+  const busy = busyAct || cloud.status.busy;
 
+  // Flat rows as Settings (3.0.0-rc.10): what it is, what you can do, where the saves are, older copies.
   return (
-    <div className="bp-mod-hub">
-      <div className="bp-mod-hub-head">
-        <div>
-          <div className="row" style={{ gap: 10, marginBottom: 6 }}>
-            <span
-              className="bp-cloud-dot"
-              style={{ background: cloud.status.color || "rgba(255,255,255,0.65)" }}
-              aria-hidden
-            />
-            <div className="bp-panel-title" style={{ margin: 0 }}>
-              {ftx("Cloud saves · {0}", cloud.status.text || (cloud.cloudOn ? tx("Ready") : tx("Not set up")))}
-            </div>
-          </div>
-          <div className="muted">
-            {cloud.cloudOn
-              ? `Storage: ${cloud.storeName || "Configured"}${cloud.saveDir ? ` · ${cloud.saveDir}` : ""}`
-              : tx("Cloud saves are off. Turn on OneDrive, MEGA or a folder of yours below.")}
-          </div>
-          {notes.length > 0 && (
-            <div className="bp-hero-meta" style={{ marginTop: 10 }}>
-              {notes.map((n, i) => (
-                <span key={i} className="bp-meta-pill">{n.text}</span>
-              ))}
-            </div>
+    <div className="bp-ps-settings bp-mods-ps">
+      <div className="bp-ps-body" data-bp-zone="hub-grid">
+        <h2 className="bp-ps-cat-title">{tx("Cloud saves")}</h2>
+        <div className="bp-ps-group">
+          <RowInfo
+            label={tx("State")}
+            value={
+              <span className="bp-cloud-state">
+                <span className="bp-cloud-dot" style={{ background: cloud.status.color || "rgba(255,255,255,0.65)" }} aria-hidden />
+                {cloud.status.text || (cloud.cloudOn ? tx("Ready") : tx("Not set up"))}
+              </span>
+            }
+          />
+          {cloud.cloudOn ? (
+            <>
+              <RowInfo label={tx("Kept in")} value={cloud.storeName || tx("Set up")} />
+              {cloud.saveDir && <RowInfo label={tx("Saves folder")} value={cloud.saveDir} />}
+            </>
+          ) : (
+            <Note>{tx("Cloud saves are off. Turn on OneDrive, MEGA or a folder of yours in Settings.")}</Note>
           )}
+          {notes.map((n, i) => (
+            <Note key={i}>{n.text}</Note>
+          ))}
         </div>
 
-        <div className="row wrap" style={{ gap: 10 }} data-bp-zone="hub-actions" data-bp-flow="row">
-          {actions.map((item, i) => {
-            const primary = item.act === "sync";
-            return (
-              <button
-                key={`${item.act}-${i}`}
-                type="button"
-                className={primary ? "bp-play-btn" : "bp-action-btn"}
-                disabled={item.enabled === false || busyAct || cloud.status.busy}
-                onClick={() => void runItem(item)}
-              >
-                {item.glyph && <Glyph code={item.glyph} size={15} />}
-                <span>{item.text}</span>
-              </button>
-            );
-          })}
-          <button type="button" className="bp-action-btn" onClick={onOpenCloudSettings}>
-            <Glyph code="E713" size={15} />
-            <span>{tx("Cloud Settings")}</span>
-          </button>
+        <div className="bp-ps-group">
+          <Head>{tx("Actions")}</Head>
+          {actions.map((item, i) => (
+            <RowAction key={`${item.act}-${i}`} glyph={item.glyph || "E895"} label={item.text ?? ""} disabled={item.enabled === false || busy} onClick={() => void runItem(item)} />
+          ))}
+          <RowAction glyph="E713" label={tx("Cloud save settings")} onClick={() => { playBpSound("select"); onOpenCloudSettings(); }} />
         </div>
-      </div>
 
-      <div className="bp-detail-grid" data-bp-zone="hub-grid" data-bp-flow="grid">
-        <div className="bp-panel">
-          <div className="bp-panel-title">{tx("Save & Backup Locations")}</div>
+        <div className="bp-ps-group">
+          <Head>{tx("Where the saves are")}</Head>
           {folders.length > 0 ? (
-            <div className="bp-mods-list">
-              {folders.map((item, i) => (
-                <button
-                  key={`${item.text}-${i}`}
-                  type="button"
-                  className="bp-mod-card"
-                  disabled={item.enabled === false || busyAct}
-                  onClick={() => void runItem(item)}
-                >
-                  <Glyph code={item.glyph || "E8B7"} size={17} style={{ color: "var(--accentText)" }} />
-                  <div className="grow" style={{ minWidth: 0 }}>
-                    <strong>{item.text}</strong>
-                    {item.arg && <div className="muted small ellipsis">{item.arg}</div>}
-                  </div>
-                  <span className="bp-chip-btn">{tx("Open")}</span>
-                </button>
-              ))}
-            </div>
+            folders.map((item, i) => (
+              <RowAction key={`${item.text}-${i}`} glyph={item.glyph || "E8B7"} label={item.text ?? ""} desc={item.arg} value={tx("Open")} disabled={item.enabled === false || busyAct} onClick={() => void runItem(item)} />
+            ))
           ) : (
-            <div className="bp-empty">
-              {cloud.cloudOn
-                ? tx("Pick this game's saves folder above.")
-                : tx("Turn on cloud saves in Settings.")}
-            </div>
+            <Note>{cloud.cloudOn ? tx("Pick this game's saves folder above.") : tx("Turn on cloud saves in Settings.")}</Note>
           )}
         </div>
 
-        <div className="bp-panel">
-          <div className="bp-panel-title">{tx("Older Cloud Copies")}</div>
+        <div className="bp-ps-group">
+          <Head>{tx("Older copies in the cloud")}</Head>
           {historyItem?.sub && historyItem.sub.length > 0 ? (
-            <div className="bp-mods-list">
-              {historyItem.sub.map((copy, i) => (
-                <button
-                  key={`${copy.arg}-${i}`}
-                  type="button"
-                  className="bp-mod-card"
-                  disabled={busyAct || cloud.status.busy || historyItem.enabled === false}
-                  onClick={() => void runItem(copy)}
-                >
-                  <Glyph code="E81C" size={16} style={{ color: "#68b5ff" }} />
-                  <div className="grow" style={{ minWidth: 0 }}>
-                    <strong className="ellipsis">{copy.text}</strong>
-                    <div className="muted small">{tx("Current PC saves are backed up first")}</div>
-                  </div>
-                  <span className="bp-chip-btn primary">{tx("Restore")}</span>
-                </button>
-              ))}
-            </div>
+            historyItem.sub.map((copy, i) => (
+              <RowAction
+                key={`${copy.arg}-${i}`}
+                glyph="E81C"
+                label={copy.text ?? ""}
+                desc={tx("The saves on this PC are backed up first")}
+                value={tx("Restore")}
+                disabled={busy || historyItem.enabled === false}
+                onClick={() => void runItem(copy)}
+              />
+            ))
           ) : (
-            <div className="bp-empty">{tx("No older snapshots archived in the cloud for this game yet.")}</div>
+            <Note>{tx("No older copies of this game's saves in the cloud yet.")}</Note>
           )}
         </div>
       </div>

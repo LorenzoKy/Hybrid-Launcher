@@ -19,7 +19,6 @@ import { AutoTab } from "./game/Auto";
 import { ModsTab } from "./game/Mods";
 import { OptiTab } from "./game/Opti";
 import { UltraTab } from "./game/Ultra";
-import { PostGameSummary } from "../components/PostGameSummary";
 
 // ---------- theme: Fluent dark, the app's violet, near-black surfaces, no outlines ----------
 
@@ -136,7 +135,6 @@ function Body({ game }: { game: GameState }) {
       </div>
       {tab === "sample" ? <Overview game={game} /> : (
         <div className="gp-content">
-          {info?.id === "overview" && <PostGameSummary gameId={game.id} data={game.postGame} onOpenAch={() => open("ach")} />}
           {!info ? null : info.id === "overview" ? <Dashboard game={game} onOpenTab={open} />
             : info.id === "auto" ? <AutoTab game={game} info={info} onOpenTab={open} />
             : info.id === "ach" ? <Achievements game={game} />

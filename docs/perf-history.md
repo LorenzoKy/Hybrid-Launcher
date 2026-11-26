@@ -2,6 +2,21 @@
 
 One entry per version: `run-perf.ps1 -Only snappy -Exe <published exe> -Report` (no input; a copy of real data). Every version must be at least as quick as the one before. Newest first.
 
+## 3.0.0-rc.9 - 2026-11-26 01:09
+
+- CPU before the run: 11%
+- summary [web-page]: first frame median 21 ms, worst 46 ms; jank median 42 ms, worst 137 ms
+- summary [web-return]: first frame median 21 ms, worst 91 ms; jank median 14 ms, worst 60 ms
+- summary [web-game]: first frame median 14 ms, worst 21 ms; jank median 22 ms, worst 133 ms
+- summary [web-gameback]: first frame median 21 ms, worst 28 ms; jank median 16 ms, worst 34 ms
+- summary [web-tab]: first frame median 16 ms, worst 26 ms; jank median 5 ms, worst 39 ms
+- summary [web-bp]: first frame median 57 ms, worst 103 ms; jank median 19 ms, worst 105 ms
+- memory: 138 MB private, 233 MB working set; browser 955 MB
+- verdict: PASS (0 of 46 over budget)
+- gate vs 2.3.1-rc.2 - 2026-11-18 04:57: no regression
+- First entry of the web UI (MainWindow.Snappy.cs, `web-*` kinds, timed inside the page): no kind in common with the WinUI
+  entries below, so this run is the reference the 3.x versions are gated against. Display at 165 Hz (frame 6 ms).
+
 ## 2.3.1-rc.2 - 2026-11-18 04:57
 
 - CPU before the run: 2%

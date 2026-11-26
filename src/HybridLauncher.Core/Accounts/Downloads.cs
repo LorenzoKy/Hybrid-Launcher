@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using HybridLauncher.Core.Detection;
 
 namespace HybridLauncher.Core.Accounts;
@@ -125,8 +125,23 @@ public static class Downloads
     public static DownloadJob? Find(string id) { lock (Jobs) return Jobs.FirstOrDefault(j => j.Id.Equals(id, StringComparison.OrdinalIgnoreCase)); }
 
     /// <summary>Opens the launcher's install page for the game and follows the install.</summary>
+    /// <summary>
+    /// 3.0.0-rc.10, ground rule: a copy started by the test scripts never downloads, installs or updates a real game; only a
+    /// download into the temp folder (a test's own scratch) may run.
+    /// </summary>
+    static void GuardTest(OwnedGame game, string? root)
+    {
+        if (!AppInfo.AgentTest) return;
+        bool scratch = false;
+        try { scratch = root is not null && Path.GetFullPath(root).StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase); } catch { }
+        if (scratch) return;
+        Log.Info($"Test copy: not downloading {game.Name}");
+        throw new InvalidOperationException(L.F("{0} was not downloaded: this is a test copy of Hybrid Launcher.", game.Name));
+    }
+
     public static DownloadJob Start(OwnedGame game)
     {
+        GuardTest(game, null);
         _ui ??= SynchronizationContext.Current;
         GameLauncher.OpenUri(game.InstallUri);
         DownloadJob job;
@@ -252,6 +267,7 @@ public static class Downloads
     /// </summary>
     public static DownloadJob StartDirect(OwnedGame game, string root, DownloadPlan? plan = null, string? updateFolder = null, bool verify = false)
     {
+        GuardTest(game, root);
         if (plan is not null) plan.InstallDir = Path.Combine(root, Path.GetFileName(plan.InstallDir));
         _ui ??= SynchronizationContext.Current;
         DownloadJob job;

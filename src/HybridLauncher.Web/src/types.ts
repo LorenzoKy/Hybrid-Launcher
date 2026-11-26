@@ -28,10 +28,15 @@ export interface InboxItem {
   text: string;
   day: string;
   when: string;
+  /** rc.9: when it came, ms since 1970 (to sort it among Windows' own notifications). */
+  at?: number;
   read: boolean;
   clickable: boolean;
   tip: string;
 }
+
+/** One of Windows' own notifications (rc.9, sysnotes.list). */
+export interface SysNote { id: string; app: string; title: string; text: string; at: number; when: string }
 
 export interface SidebarGame {
   id: string;
@@ -367,13 +372,20 @@ export interface DownloadsState {
   roots: Root[];
 }
 
-export interface OwnedItem { id: string; name: string; store: string; cover: string; installed: boolean }
+export interface OwnedItem {
+  id: string; name: string; store: string; cover: string; installed: boolean; fav?: boolean; cols?: string[];
+  /** rc.9, filled in the background for Steam games: size from the store's requirements, Will it run? verdict, Steam Deck. */
+  sizeGb?: number | null; run?: "great" | "well" | "close" | "below" | "" | null; deck?: "verified" | "playable" | "unsupported" | "" | null;
+}
 
 export interface OwnedList {
   loaded: boolean;
   anyLinked: boolean;
   items: OwnedItem[];
   stores: { store: string; label: string; installedOnly: boolean; problem: string | null }[];
+  collections?: { id: string; name: string; color: string }[];
+  factsDone?: number;
+  factsTotal?: number;
 }
 
 // ---------- Settings ----------

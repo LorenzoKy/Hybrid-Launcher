@@ -39,7 +39,16 @@ measured, and the gate that stops a slower version from shipping. Since 2.0.0-rc
 No mouse or keys (safe while the PC is in use), on a copy of the real data in %TEMP%\hl-perf. It opens six games (first visit,
 then a return to each), three games prepared while idle, every tab of a game, the library, Settings, and scrolls the long pages.
 Each action is timed to its first frame, then watched for 1.5 s: frames missed and the time lost in them (jank). Budgets per
-kind are in `MainWindow.Snappy.cs` (`SnapBudgets`).
+kind are in `MainWindow.Snappy.cs` (`SnappyBudget`).
+
+Since 3.0 (web UI, 3.0.0-rc.9) the step is in `MainWindow.Snappy.cs` and the timing is done by the page itself
+(`window.hlTest.time` in `src/HybridLauncher.Web/src/test.ts`): the app sends each action into the page, which takes the time
+from the action to the first frame drawn after the page changed (first DOM change, then two frames), then watches 1.5 s of
+frames; the longest script task in that time is "busy". It times Library, Downloads, My PC and Settings (first visit, then
+returns), six game pages (first visit, then returns), every tab of one game page and Big Picture (open, each section with RB,
+leave). The kinds are `web-page`, `web-return`, `web-game`, `web-gameback`, `web-tab`, `web-bp`; the WinUI kinds before 3.0
+were measured another way and the gate never compares the two. The frame time is the display's own (6 ms at 165 Hz): a run
+on a 60 Hz screen counts missed frames against 16.7 ms.
 
 To find what a slow action does: add `-Trace` and read the trace with `Tools\dev\analyze-ui-trace` (`--thread` is the native
 UI thread id from the log's "UI thread" line, `--log` the run's log, `--from` the time of "Snappy:").

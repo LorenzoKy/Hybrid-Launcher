@@ -1,25 +1,91 @@
-import { useEffect, useRef, useState } from "react";
+// Big Picture's Hub (Menu / Home on the controller, Ctrl+2): the drawer on the right with what a player wants from the
+// sofa without leaving the screen they are on. Same look as Settings: flat on a dark glass, thin lines, light type.
+// - Top: the time and date large, the controller and the battery.
+// - Four switches always in sight (HDR, Night light, menu sounds, button guide): one press each.
+// - Below, one part at a time (Alerts, Friends, Display, Theme, PC, Power) chosen from a row of icons.
+// The drawer keeps the class bp-qam / bp-qam-body: pad.ts and bpPad.ts find the open layer and its scroller by them.
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, fire, useStore } from "../bridge";
-import { Glyph } from "../icons";
+import { Glyph, StoreMark } from "../icons";
 import { ftx, t, tx, useTx } from "../strings";
-import type { FriendsData } from "../types";
+import type { FriendsData, InboxItem, SysNote } from "../types";
 import { requestBpPower } from "./BpSettings";
 import { isBpSoundEnabled, playBpSound, setBpSoundEnabled } from "./bpAudio";
 import { BpThemePicker } from "./BpThemePicker";
 import { bpFocusElement } from "./bpPad";
 import { ControllerIcon, detectControllerKind, PadLogo, type PadLayout } from "./GamepadGlyphs";
-import { StoreMark } from "../icons";
+import "./bp-hub.css";
 
 export type QamTab = "notifications" | "friends" | "quick" | "theme" | "system" | "power";
 
-export const QAM_TABS: { id: QamTab; label: string; short: string; glyph: string }[] = [
-  { id: "notifications", get label() { return tx("Alerts"); }, get short() { return tx("Alerts"); }, glyph: "EA8F" },
-  { id: "friends", get label() { return tx("Friends"); }, get short() { return tx("Friends"); }, glyph: "E716" },
-  { id: "quick", get label() { return tx("Display"); }, get short() { return tx("Quick"); }, glyph: "E771" },
-  { id: "theme", get label() { return tx("Theme and colours"); }, get short() { return tx("Theme"); }, glyph: "E790" },
-  { id: "system", get label() { return tx("System"); }, get short() { return tx("System"); }, glyph: "E950" },
-  { id: "power", get label() { return tx("Power"); }, get short() { return tx("Power"); }, glyph: "E7E8" },
+export const QAM_TABS: { id: QamTab; label: string; glyph: string }[] = [
+  { id: "notifications", get label() { return tx("Alerts"); }, glyph: "EA8F" },
+  { id: "friends", get label() { return tx("Friends"); }, glyph: "E716" },
+  { id: "quick", get label() { return tx("Display"); }, glyph: "E7F4" },
+  { id: "theme", get label() { return tx("Theme"); }, glyph: "E790" },
+  { id: "system", get label() { return tx("PC"); }, glyph: "E950" },
+  { id: "power", get label() { return tx("Power"); }, glyph: "E7E8" },
 ];
+
+/** A switch tile of the top row: icon, name, state; lit with the accent when on. */
+function HubSwitch(p: { icon: ReactNode; label: string; state: string; on?: boolean; pressed?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={p.pressed === undefined ? undefined : p.pressed}
+      className={"bp-hub-switch" + (p.on ? " on" : "")}
+      onClick={p.onClick}
+    >
+      <span className="bp-hub-switch-ic">{p.icon}</span>
+      <span className="bp-hub-switch-lbl">{p.label}</span>
+      <span className="bp-hub-switch-state">{p.state}</span>
+    </button>
+  );
+}
+
+/** A flat row as in Settings: icon, name and a line under it, the value or an arrow on the right. */
+type AlertRow = { kind: "hl"; at: number; item: InboxItem } | { kind: "sys"; at: number; n: SysNote };
+
+/** The launcher's alerts and Windows' notifications in one list, newest first. */
+function mergeAlerts(inbox: InboxItem[], sys: SysNote[]): AlertRow[] {
+  const rows: AlertRow[] = [
+    ...inbox.map((item, i) => ({ kind: "hl" as const, at: item.at ?? Date.now() - i, item })),
+    ...sys.map((n) => ({ kind: "sys" as const, at: n.at, n })),
+  ];
+  return rows.sort((a, b) => b.at - a.at);
+}
+
+function HubRow(p: { glyph?: string; icon?: ReactNode; label: ReactNode; sub?: ReactNode; value?: ReactNode; danger?: boolean; unread?: boolean; onClick?: () => void }) {
+  return (
+    <button type="button" className={"bp-hub-row" + (p.danger ? " danger" : "") + (p.unread ? " unread" : "")} onClick={p.onClick}>
+      {(p.icon || p.glyph) && <span className="bp-hub-row-ic">{p.icon ?? <Glyph code={p.glyph!} size={20} />}</span>}
+      <span className="bp-hub-row-copy">
+        <span className="bp-hub-row-lbl">{p.label}</span>
+        {p.sub && <span className="bp-hub-row-sub">{p.sub}</span>}
+      </span>
+      {p.value !== undefined && <span className="bp-hub-row-val">{p.value}</span>}
+    </button>
+  );
+}
+
+function HubHead({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="bp-hub-head">
+      <span>{children}</span>
+      {action}
+    </div>
+  );
+}
+
+function HubEmpty({ glyph, title, sub }: { glyph: string; title: string; sub?: string }) {
+  return (
+    <div className="bp-hub-empty">
+      <Glyph code={glyph} size={30} />
+      <div>{title}</div>
+      {sub && <div className="bp-hub-row-sub">{sub}</div>}
+    </div>
+  );
+}
 
 export function QuickAccessMenu({
   open,
@@ -72,14 +138,31 @@ export function QuickAccessMenu({
     if (shell?.sidebar.friendsVisible) {
       call<FriendsData>("friends.load").then((d) => { if (d) setFriends(d); }).catch(() => {});
     }
+  }, [open, shell?.sidebar.friendsVisible]);
+
+  // The focus starts on the open part's tab, so Left/Right moves between parts and Down goes into it.
+  useEffect(() => {
+    if (!open) return;
     const id = window.setTimeout(() => {
-      const first = drawerRef.current?.querySelector<HTMLElement>(
-        ".bp-qam-body button:not([disabled]), .bp-qam-body input:not([disabled]), .bp-qam-tab.on",
-      );
+      const first = drawerRef.current?.querySelector<HTMLElement>(".bp-hub-tab.on");
       if (first) bpFocusElement(first, "auto");
     }, 60);
     return () => window.clearTimeout(id);
-  }, [open, tab, shell?.sidebar.friendsVisible]);
+  }, [open]);
+
+  // LB / RB change the part while the focus may be inside the old part's body, which is rebuilt: the focus follows to
+  // the new part's tab instead of falling out of the Hub (3.0.0-rc.10).
+  useEffect(() => {
+    if (!open) return;
+    const id = window.requestAnimationFrame(() => {
+      const drawer = drawerRef.current;
+      const a = document.activeElement;
+      if (!drawer || (a && a !== document.body && drawer.contains(a))) return;
+      const tabEl = drawer.querySelector<HTMLElement>(".bp-hub-tab.on");
+      if (tabEl) bpFocusElement(tabEl, "auto");
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [open, tab]);
 
   useEffect(() => {
     if (!confirmMode) return;
@@ -92,6 +175,38 @@ export function QuickAccessMenu({
     return () => window.clearTimeout(id);
   }, [confirmMode]);
 
+  // Alerts: the launcher's own, or everything (with Windows' notifications, read only while that list is open).
+  const [alertScope, setAlertScopeState] = useState<"launcher" | "all">(() => {
+    try {
+      return window.localStorage.getItem("hl.bp.alertScope") === "all" ? "all" : "launcher";
+    } catch {
+      return "launcher";
+    }
+  });
+  const setAlertScope = (v: "launcher" | "all") => {
+    setAlertScopeState(v);
+    try {
+      window.localStorage.setItem("hl.bp.alertScope", v);
+    } catch {
+      /* private window */
+    }
+  };
+  const [sysNotes, setSysNotes] = useState<SysNote[] | null>(null);
+  useEffect(() => {
+    if (!open || tab !== "notifications" || alertScope !== "all") return;
+    let live = true;
+    const load = () =>
+      call<{ items: SysNote[] }>("sysnotes.list", { max: 40 })
+        .then((r) => live && setSysNotes(r?.items ?? []))
+        .catch(() => live && setSysNotes([]));
+    void load();
+    const id = window.setInterval(load, 8000);
+    return () => {
+      live = false;
+      window.clearInterval(id);
+    };
+  }, [open, tab, alertScope]);
+
   if (!open) return null;
 
   const title = shell?.title;
@@ -101,23 +216,12 @@ export function QuickAccessMenu({
   const padConnected = shell?.system?.gamepad.connected ?? false;
   const detectedPadName = padName || shell?.system?.gamepad.names[0];
   const controllerKind = detectControllerKind(detectedPadName, padLayout);
-  const controllerLabel = detectedPadName
-    ? (/dualsense\s*edge/i.test(detectedPadName)
-        ? "DualSense Edge"
-        : /dualsense/i.test(detectedPadName)
-          ? "DualSense"
-          : /dualshock/i.test(detectedPadName)
-            ? "DualShock"
-            : /xbox/i.test(detectedPadName)
-              ? tx("Xbox controller")
-              : detectedPadName.slice(0, 18))
-    : padLayout === "playstation"
-      ? "PlayStation"
-      : "Xbox / XInput";
   const power = shell?.system?.power;
   // The date in the app's language (Settings → Language), not the system's: "auto" follows Windows.
   const appLang = settings?.appearance.language;
   const dateLocale = appLang && appLang !== "auto" ? appLang : [];
+  const nightLight = hw?.switches.nightLight;
+  const friendsOnline = shell?.sidebar.friendsOnline ?? 0;
 
   const setDisplayMode = async (w: number, h: number, hz: number) => {
     if (!primaryDisplay) return;
@@ -126,79 +230,102 @@ export function QuickAccessMenu({
     if (res?.ok) setConfirmMode({ gdi: primaryDisplay.gdi, before, wanted: { w, h, hz }, seconds: 15 });
   };
 
+  const settingsLink = (label: string, section: string) => (
+    <button type="button" className="bp-hub-link" onClick={() => { onClose(); onOpenSettings(section); }}>
+      {label}
+      <Glyph code="E76C" size={11} />
+    </button>
+  );
+
   return (
     <div
-      className="bp-qam-backdrop"
+      className="bp-qam-backdrop bp-hub-veil"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <aside ref={drawerRef} className="bp-qam" aria-label={tx("Control Center")}>
-        <div className="bp-qam-head" data-bp-zone="qam-head">
-          <div className="bp-qam-title">
-            <span className="bp-qam-title-dot" aria-hidden />
-            <span>{tx("Control Center")}</span>
+      <aside ref={drawerRef} className="bp-qam bp-hub" aria-label={tx("Hub")}>
+        <header className="bp-hub-top">
+          <div className="bp-hub-time">
+            <span className="bp-hub-name">{tx("Hub")}</span>
+            <span className="bp-hub-clock">{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+            <span className="bp-hub-date">{now.toLocaleDateString(dateLocale, { weekday: "long", day: "numeric", month: "long" })}</span>
           </div>
-          <button type="button" className="bp-icon-btn" onClick={onClose} title={t("close")} aria-label={t("close")}>
-            <Glyph code="E8BB" size={14} />
-          </button>
+          <div className="bp-hub-status">
+            {padConnected ? (
+              <span className="bp-hub-chip" title={detectedPadName}>
+                <PadLogo name={detectedPadName} layout={padLayout} size={20} markOf={(st, sz) => <StoreMark store={st} size={sz} color="#fff" />} />
+              </span>
+            ) : (
+              <span className="bp-hub-chip dim"><ControllerIcon kind={controllerKind} size={20} /></span>
+            )}
+            {power?.hasBattery && (
+              <span className="bp-hub-chip">
+                <Glyph code={power.charging ? "E83E" : "E854"} size={16} />
+                {power.percent}%
+              </span>
+            )}
+            <button type="button" className="bp-hub-close" onClick={onClose} title={t("close")} aria-label={t("close")}>
+              <Glyph code="E8BB" size={14} />
+            </button>
+          </div>
+        </header>
+
+        <div className="bp-hub-switches" data-bp-zone="hub-switches" data-bp-flow="row">
+          {primaryDisplay?.hdrSupported && (
+            <HubSwitch
+              icon={<span className="bp-hub-hdr">HDR</span>}
+              label="HDR"
+              state={primaryDisplay.hdrOn ? tx("On") : tx("Off")}
+              on={primaryDisplay.hdrOn}
+              pressed={primaryDisplay.hdrOn}
+              onClick={() => {
+                playBpSound("toggle");
+                void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn });
+              }}
+            />
+          )}
+          {nightLight !== null && nightLight !== undefined && (
+            <HubSwitch
+              icon={<Glyph code="E708" size={22} />}
+              label={tx("Night light")}
+              state={nightLight ? tx("On") : tx("Off")}
+              on={nightLight}
+              pressed={nightLight}
+              onClick={() => {
+                playBpSound("toggle");
+                fire("hw.setNightLight", { on: !nightLight });
+              }}
+            />
+          )}
+          <HubSwitch
+            icon={<Glyph code={soundsOn ? "E767" : "E74F"} size={22} />}
+            label={tx("Sounds")}
+            state={soundsOn ? tx("On") : tx("Muted")}
+            on={soundsOn}
+            pressed={soundsOn}
+            onClick={() => {
+              const next = !soundsOn;
+              setSoundsOn(next);
+              setBpSoundEnabled(next);
+              if (next) playBpSound("toggle");
+            }}
+          />
+          <HubSwitch
+            icon={<ControllerIcon kind={controllerKind} size={24} />}
+            label={tx("Buttons")}
+            state={tx("Guide")}
+            onClick={() => {
+              onClose();
+              window.dispatchEvent(new Event("bp-open-help"));
+            }}
+          />
         </div>
 
-        {/* What a glance from the sofa wants: the time, the controller, the screen, the machine. */}
-        <div className="bp-qam-status">
-          <div className="bp-qam-status-top">
-            <div className="bp-qam-time">
-              <div className="bp-qam-clock">{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
-              <div className="bp-qam-date">{now.toLocaleDateString(dateLocale, { weekday: "long", day: "numeric", month: "long" })}</div>
-            </div>
-            <div className="bp-qam-pad">
-              {padConnected ? (
-                <PadLogo name={detectedPadName} layout={padLayout} size={22} markOf={(st, sz) => <StoreMark store={st} size={sz} color="#fff" />} />
-              ) : (
-                <span className="muted">{tx("No controller")}</span>
-              )}
-              {power?.hasBattery && (
-                <span className="bp-qam-batt">
-                  <Glyph code={power.charging ? "E83E" : "E854"} size={15} />
-                  <span>{power.percent}%</span>
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="bp-qam-facts">
-            {primaryDisplay && (
-              <div className="bp-qam-fact">
-                <Glyph code="E7F4" size={18} />
-                <div className="bp-qam-fact-copy">
-                  <div className="bp-qam-fact-val">{primaryDisplay.currentW}×{primaryDisplay.currentH} · {primaryDisplay.currentHz} Hz</div>
-                  <div className="bp-qam-fact-lbl">{primaryDisplay.hdrSupported ? (primaryDisplay.hdrOn ? tx("HDR on") : tx("HDR off")) : tx("Display")}</div>
-                </div>
-              </div>
-            )}
-            {hw?.gpus[0] && (
-              <div className="bp-qam-fact">
-                <Glyph code="E950" size={18} />
-                <div className="bp-qam-fact-copy">
-                  <div className="bp-qam-fact-val ellipsis">{hw.gpus[0].name.replace(/^(NVIDIA|AMD|Intel\(R\))\s+/i, "")}</div>
-                  <div className="bp-qam-fact-lbl">{hw.gpus[0].vram}</div>
-                </div>
-              </div>
-            )}
-            {hw && (
-              <div className="bp-qam-fact">
-                <Glyph code="E964" size={18} />
-                <div className="bp-qam-fact-copy">
-                  <div className="bp-qam-fact-val">{Math.round(hw.memory.ratio * 100)}%</div>
-                  <div className="bp-qam-fact-lbl">{ftx("Memory used of {0}", hw.memory.total)}</div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="bp-qam-tabs" role="tablist" data-bp-zone="qam-tabs" data-bp-flow="row" data-bp-wrap="1">
+        <div className="bp-hub-tabs" role="tablist" data-bp-zone="qam-tabs" data-bp-flow="row">
           {QAM_TABS.map((qt) => {
             const active = qt.id === tab;
+            const badge = qt.id === "notifications" ? unread : qt.id === "friends" ? friendsOnline : 0;
             return (
               <button
                 key={qt.id}
@@ -206,247 +333,232 @@ export function QuickAccessMenu({
                 role="tab"
                 aria-selected={active}
                 data-bp-active={active ? "true" : undefined}
-                className={"bp-qam-tab" + (active ? " on" : "")}
+                className={"bp-hub-tab" + (active ? " on" : "")}
+                onFocus={() => {
+                  if (!active) {
+                    playBpSound("tab");
+                    onTabChange(qt.id);
+                  }
+                }}
                 onClick={() => {
-                  playBpSound("tab");
-                  onTabChange(qt.id);
+                  if (!active) {
+                    playBpSound("tab");
+                    onTabChange(qt.id);
+                  }
                 }}
                 title={qt.label}
               >
-                <Glyph code={qt.glyph} size={21} />
-                <span className="bp-qam-tab-lbl">{qt.short}</span>
-                {qt.id === "notifications" && unread > 0 && <span className="bp-qam-badge">{unread > 9 ? "9+" : unread}</span>}
-                {qt.id === "friends" && (shell?.sidebar.friendsOnline ?? 0) > 0 && (
-                  <span className="bp-qam-badge good">{shell?.sidebar.friendsOnline}</span>
-                )}
+                <Glyph code={qt.glyph} size={20} />
+                <span>{qt.label}</span>
+                {badge > 0 && <span className={"bp-hub-badge" + (qt.id === "friends" ? " good" : "")}>{badge > 9 ? "9+" : badge}</span>}
               </button>
             );
           })}
         </div>
 
-        <div className="bp-qam-body" data-bp-zone="qam-body">
+        <div className="bp-qam-body bp-hub-body" data-bp-zone="qam-body" key={tab}>
           {tab === "notifications" && (
-            <div className="bp-qam-sec">
-              <div className="bp-qam-sec-head">
-                <span>{t("notifications")}</span>
-                {inbox.length > 0 && (
-                  <div className="row" style={{ gap: 6 }}>
-                    <button type="button" className="bp-chip-btn" disabled={unread === 0} onClick={() => fire("shell.inbox", { action: "readAll" })}>
-                      {t("markAllRead")}
-                    </button>
-                    <button type="button" className="bp-chip-btn" onClick={() => fire("shell.inbox", { action: "clear" })}>
-                      {t("clear")}
-                    </button>
-                  </div>
-                )}
+            <>
+              <HubHead
+                action={
+                  inbox.length > 0 && (
+                    <span className="bp-hub-head-acts">
+                      <button type="button" className="bp-hub-link" disabled={unread === 0} onClick={() => fire("shell.inbox", { action: "readAll" })}>
+                        {t("markAllRead")}
+                      </button>
+                      <button type="button" className="bp-hub-link" onClick={() => fire("shell.inbox", { action: "clear" })}>
+                        {t("clear")}
+                      </button>
+                    </span>
+                  )
+                }
+              >
+                {t("notifications")}
+              </HubHead>
+              <div className="bp-hub-seg" role="tablist" data-bp-zone="qam-alert-scope" data-bp-flow="row">
+                {(["launcher", "all"] as const).map((sc) => (
+                  <button
+                    key={sc}
+                    type="button"
+                    role="tab"
+                    aria-selected={alertScope === sc}
+                    className={"bp-hub-seg-btn" + (alertScope === sc ? " on" : "")}
+                    onClick={() => {
+                      playBpSound("tab");
+                      setAlertScope(sc);
+                    }}
+                  >
+                    {sc === "launcher" ? "Hybrid Launcher" : tx("All notifications")}
+                  </button>
+                ))}
               </div>
-              {inbox.length === 0 ? (
-                <div className="bp-qam-empty">
-                  <Glyph code="EA8F" size={26} />
-                  <div>{t("caughtUp")}</div>
-                  <div className="muted small">{t("caughtUpBody")}</div>
-                </div>
-              ) : (
-                <div className="bp-qam-list">
-                  {inbox.slice(0, 25).map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className={"bp-qam-item" + (item.read ? "" : " unread")}
-                      onClick={() => {
-                        if (item.clickable) {
-                          onClose();
-                          fire("shell.bigPicture", { on: false });
-                          fire("shell.inbox", { action: "open", key: item.key });
-                        }
-                      }}
-                    >
-                      <span className="bp-qam-item-ic" style={{ color: item.color }}>
-                        <Glyph code={item.glyph.charCodeAt(0).toString(16)} size={18} />
-                      </span>
-                      <div className="bp-qam-item-copy">
-                        <div className="bp-qam-item-title">{item.title}</div>
-                        {item.text && <div className="bp-qam-item-sub">{item.text}</div>}
-                        <div className="bp-qam-item-meta">{item.kindName} · {item.when}</div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
+              {alertScope === "all" && (
+                sysNotes === null ? (
+                  <div className="bp-hub-empty"><div className="spinner" /></div>
+                ) : sysNotes.length === 0 && inbox.length === 0 ? (
+                  <HubEmpty glyph="EA8F" title={t("caughtUp")} sub={tx("No notifications from Windows or your apps.")} />
+                ) : (
+                  mergeAlerts(inbox, sysNotes).slice(0, 40).map((row) =>
+                    row.kind === "sys" ? (
+                      <HubRow
+                        key={"w" + row.n.id}
+                        icon={<span className="bp-hub-sys-ic">{row.n.app.slice(0, 1).toUpperCase()}</span>}
+                        label={row.n.title}
+                        sub={<><span className="bp-hub-src">{row.n.app}</span>{row.n.text ? " · " + row.n.text : ""} · {row.n.when}</>}
+                      />
+                    ) : (
+                      <HubRow
+                        key={row.item.key}
+                        unread={!row.item.read}
+                        icon={<span style={{ color: row.item.color }}><Glyph code={row.item.glyph.charCodeAt(0).toString(16)} size={20} /></span>}
+                        label={row.item.title}
+                        sub={<><span className="bp-hub-src">Hybrid Launcher</span>{row.item.text ? " · " + row.item.text : ""} · {row.item.when}</>}
+                      />
+                    ),
+                  )
+                )
               )}
-            </div>
+              {alertScope === "launcher" && (inbox.length === 0 ? (
+                <HubEmpty glyph="EA8F" title={t("caughtUp")} sub={t("caughtUpBody")} />
+              ) : (
+                inbox.slice(0, 25).map((item) => (
+                  <HubRow
+                    key={item.key}
+                    unread={!item.read}
+                    icon={<span style={{ color: item.color }}><Glyph code={item.glyph.charCodeAt(0).toString(16)} size={20} /></span>}
+                    label={item.title}
+                    sub={(item.text ? item.text + " · " : "") + item.when}
+                    onClick={() => {
+                      if (item.clickable) {
+                        onClose();
+                        fire("shell.bigPicture", { on: false });
+                        fire("shell.inbox", { action: "open", key: item.key });
+                      }
+                    }}
+                  />
+                ))
+              ))}
+            </>
           )}
 
           {tab === "friends" && (
-            <div className="bp-qam-sec">
-              <div className="bp-qam-sec-head">
-                <span>{tx("Steam Friends")}</span>
-                <button
-                  type="button"
-                  className="bp-chip-btn"
-                  onClick={() => {
-                    call<FriendsData>("friends.load").then((d) => { if (d) setFriends(d); }).catch(() => {});
-                  }}
-                >
-                  {t("refresh")}
-                </button>
-              </div>
+            <>
+              <HubHead
+                action={
+                  shell?.sidebar.friendsVisible && (
+                    <button
+                      type="button"
+                      className="bp-hub-link"
+                      onClick={() => call<FriendsData>("friends.load").then((d) => { if (d) setFriends(d); }).catch(() => {})}
+                    >
+                      {t("refresh")}
+                    </button>
+                  )
+                }
+              >
+                {tx("Steam friends")}
+              </HubHead>
               {!shell?.sidebar.friendsVisible ? (
-                <div className="bp-qam-empty">
-                  <Glyph code="E716" size={26} />
-                  <div>{tx("Steam is not signed in")}</div>
-                  <div className="muted small">{tx("Sign in to Steam in Settings to see online friends.")}</div>
-                </div>
+                <HubEmpty glyph="E716" title={tx("Steam is not signed in")} sub={tx("Sign in to Steam in Settings to see online friends.")} />
               ) : !friends ? (
-                <div className="bp-qam-empty"><div className="spinner" /></div>
+                <div className="bp-hub-empty"><div className="spinner" /></div>
               ) : friends.error ? (
-                <div className="bp-qam-empty"><div>{friends.error}</div></div>
+                <HubEmpty glyph="E783" title={friends.error} />
               ) : (
-                <div className="bp-qam-list">
-                  {friends.groups.map((g) => (
-                    <div key={g.label} className="bp-qam-group">
-                      <div className="bp-qam-group-lbl">{g.label} ({g.items.length})</div>
-                      {g.items.slice(0, 18).map((fr) => (
-                        <button
-                          key={fr.steamId}
-                          type="button"
-                          className="bp-qam-item"
-                          onClick={() => fire("friends.open", { url: fr.profileUrl })}
-                        >
-                          <div className={"bp-friend-av" + (fr.inGame ? " ingame" : fr.online ? " online" : "")}>
+                friends.groups.map((g) => (
+                  <div key={g.label}>
+                    <div className="bp-hub-sub">{g.label} · {g.items.length}</div>
+                    {g.items.slice(0, 18).map((fr) => (
+                      <HubRow
+                        key={fr.steamId}
+                        icon={
+                          <span className={"bp-friend-av" + (fr.inGame ? " ingame" : fr.online ? " online" : "")}>
                             {fr.avatar ? <img src={fr.avatar} alt="" /> : <span>{fr.name.slice(0, 1).toUpperCase()}</span>}
-                          </div>
-                          <div className="bp-qam-item-copy">
-                            <div className="bp-qam-item-title">{fr.name}</div>
-                            <div className={"bp-qam-item-sub" + (fr.inGame ? " ingame" : "")}>
-                              {fr.playingName ? `In game: ${fr.playingName}` : fr.detail}
-                            </div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                </div>
+                          </span>
+                        }
+                        label={fr.name}
+                        sub={fr.playingName ? ftx("Playing {0}", fr.playingName) : fr.detail}
+                        onClick={() => fire("friends.open", { url: fr.profileUrl })}
+                      />
+                    ))}
+                  </div>
+                ))
               )}
-            </div>
+            </>
           )}
 
           {tab === "quick" && (
-            <div className="bp-qam-sec">
-              <div className="bp-qam-sec-head">
-                <span>{tx("Switches")}</span>
-                <button type="button" className="bp-chip-btn" onClick={() => { onClose(); onOpenSettings("display"); }}>
-                  {tx("All display settings")}
-                </button>
-              </div>
-
+            <>
+              <HubHead action={settingsLink(tx("All screen settings"), "display")}>{primaryDisplay?.name ?? tx("Display")}</HubHead>
               {confirmMode && (
-                <div className="bp-qam-alert">
-                  <div>Keep {confirmMode.wanted.w}×{confirmMode.wanted.h} @ {confirmMode.wanted.hz}Hz? ({confirmMode.seconds}s)</div>
-                  <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                    <button type="button" className="bp-chip-btn primary" onClick={() => setConfirmMode(null)}>{tx("Keep")}</button>
+                <div className="bp-hub-alert">
+                  <div>{ftx("Keep {0}?", `${confirmMode.wanted.w} × ${confirmMode.wanted.h} · ${confirmMode.wanted.hz} Hz`)} ({confirmMode.seconds} s)</div>
+                  <div className="bp-hub-alert-acts">
+                    <button type="button" className="bp-hub-pill on" onClick={() => setConfirmMode(null)}>{tx("Keep")}</button>
                     <button
                       type="button"
-                      className="bp-chip-btn"
+                      className="bp-hub-pill"
                       onClick={() => {
                         fire("hw.revertMode", { gdi: confirmMode.gdi, ...confirmMode.before });
                         setConfirmMode(null);
                       }}
                     >
-                      {tx("Revert")}
+                      {tx("Go back")}
                     </button>
                   </div>
                 </div>
               )}
-
-              {/* Tactile 2x2 Frosted Quick Tiles */}
-              <div className="bp-qam-quick-grid">
-                {primaryDisplay?.hdrSupported && (
-                  <button
-                    type="button"
-                    aria-pressed={primaryDisplay.hdrOn}
-                    className={"bp-qam-tile" + (primaryDisplay.hdrOn ? " on" : "")}
-                    onClick={() => {
-                      playBpSound("select");
-                      void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn });
-                    }}
-                  >
-                    <div className="bp-qam-tile-top">
-                      <Glyph code="E7F4" size={22} />
-                      <span className="bp-switch" aria-hidden />
+              {!primaryDisplay ? (
+                <div className="bp-hub-empty"><div className="spinner" /></div>
+              ) : (
+                <>
+                  <div className="bp-hub-field">
+                    <span className="bp-hub-row-lbl">{tx("Resolution")}</span>
+                    <div className="bp-hub-pills">
+                      {[...primaryDisplay.modes]
+                        .sort((a, b) => b.w * b.h - a.w * a.h)
+                        .filter((m, i, all) => all.findIndex((x) => x.w === m.w && x.h === m.h) === i)
+                        .slice(0, 6)
+                        .map((m) => {
+                          const on = m.w === primaryDisplay.currentW && m.h === primaryDisplay.currentH;
+                          // Keep the refresh rate when the new size has it, else take its fastest.
+                          const hz = m.rates.includes(primaryDisplay.currentHz) ? primaryDisplay.currentHz : Math.max(...m.rates);
+                          return (
+                            <button
+                              key={`${m.w}x${m.h}`}
+                              type="button"
+                              className={"bp-hub-pill" + (on ? " on" : "")}
+                              onClick={() => { if (!on) void setDisplayMode(m.w, m.h, hz); }}
+                            >
+                              {m.w} × {m.h}
+                            </button>
+                          );
+                        })}
                     </div>
-                    <div className="bp-qam-tile-lbl">{tx("Windows HDR")}</div>
-                    <div className="bp-qam-tile-sub">{primaryDisplay.hdrOn ? tx("On") : tx("Off")}</div>
-                  </button>
-                )}
-
-                {hw?.switches.nightLight !== null && hw?.switches.nightLight !== undefined && (
-                  <button
-                    type="button"
-                    aria-pressed={hw.switches.nightLight}
-                    className={"bp-qam-tile" + (hw.switches.nightLight ? " on" : "")}
-                    onClick={() => {
-                      playBpSound("select");
-                      fire("hw.setNightLight", { on: !hw.switches.nightLight });
-                    }}
-                  >
-                    <div className="bp-qam-tile-top">
-                      <Glyph code="E708" size={22} />
-                      <span className="bp-switch" aria-hidden />
+                  </div>
+                  <div className="bp-hub-field">
+                    <span className="bp-hub-row-lbl">{tx("Refresh rate")}</span>
+                    <div className="bp-hub-pills">
+                      {(primaryDisplay.modes.find((m) => m.w === primaryDisplay.currentW && m.h === primaryDisplay.currentH)?.rates ?? [])
+                        .slice(0, 8)
+                        .map((hz) => (
+                          <button
+                            key={hz}
+                            type="button"
+                            className={"bp-hub-pill" + (hz === primaryDisplay.currentHz ? " on" : "")}
+                            onClick={() => void setDisplayMode(primaryDisplay.currentW, primaryDisplay.currentH, hz)}
+                          >
+                            {hz} Hz
+                          </button>
+                        ))}
                     </div>
-                    <div className="bp-qam-tile-lbl">{tx("Night Light")}</div>
-                    <div className="bp-qam-tile-sub">{hw.switches.nightLight ? tx("On") : tx("Off")}</div>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  aria-pressed={soundsOn}
-                  className={"bp-qam-tile" + (soundsOn ? " on" : "")}
-                  onClick={() => {
-                    const next = !soundsOn;
-                    setSoundsOn(next);
-                    setBpSoundEnabled(next);
-                    if (next) playBpSound("select");
-                  }}
-                >
-                  <div className="bp-qam-tile-top">
-                    <Glyph code="E767" size={22} />
-                    <span className="bp-switch" aria-hidden />
                   </div>
-                  <div className="bp-qam-tile-lbl">{tx("Sounds")}</div>
-                  <div className="bp-qam-tile-sub">{soundsOn ? tx("On") : tx("Muted")}</div>
-                </button>
-
-                <button
-                  type="button"
-                  className="bp-qam-tile"
-                  onClick={() => {
-                    onClose();
-                    window.dispatchEvent(new Event("bp-open-help"));
-                  }}
-                >
-                  <div className="bp-qam-tile-top">
-                    <ControllerIcon kind={controllerKind} size={28} />
-                    <Glyph code="E76C" size={14} />
-                  </div>
-                  <div className="bp-qam-tile-lbl">{tx("Shortcuts")}</div>
-                  <div className="bp-qam-tile-sub">{tx("Button guide (R3)")}</div>
-                </button>
-              </div>
-
-              {primaryDisplay && (
-                <div className="bp-qam-card">
-                  <div className="row between" style={{ gap: 8 }}>
-                    <div className="bp-qam-card-title ellipsis">{primaryDisplay.name}</div>
-                    <span className="bp-viz-badge">{primaryDisplay.currentW}×{primaryDisplay.currentH} · {primaryDisplay.currentHz}Hz</span>
-                  </div>
-
                   {primaryDisplay.brightnessReady && primaryDisplay.brightness !== null && (
-                    <label className="bp-qam-slider">
-                      <div className="row between">
-                        <span>{tx("Brightness")}</span>
-                        <span className="muted small" style={{ fontVariantNumeric: "tabular-nums" }}>{primaryDisplay.brightness}%</span>
-                      </div>
+                    <label className="bp-hub-field">
+                      <span className="bp-hub-field-top">
+                        <span className="bp-hub-row-lbl">{tx("Brightness")}</span>
+                        <span className="bp-hub-row-val">{primaryDisplay.brightness}%</span>
+                      </span>
                       <input
                         className="bp-range"
                         type="range"
@@ -458,212 +570,159 @@ export function QuickAccessMenu({
                       />
                     </label>
                   )}
-
-                  {primaryDisplay.modes.length > 0 && (
-                    <div className="bp-qam-subblock">
-                      <div className="muted small" style={{ marginBottom: 6 }}>{tx("Refresh Rate")}</div>
-                      <div className="bp-chip-row">
-                        {(primaryDisplay.modes.find((m) => m.w === primaryDisplay.currentW && m.h === primaryDisplay.currentH)?.rates ?? [])
-                          .slice(0, 8)
-                          .map((hz) => (
-                            <button
-                              key={hz}
-                              type="button"
-                              className={"bp-chip-btn" + (hz === primaryDisplay.currentHz ? " primary" : "")}
-                              onClick={() => void setDisplayMode(primaryDisplay.currentW, primaryDisplay.currentH, hz)}
-                            >
-                              {hz} Hz
-                            </button>
-                          ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="bp-qam-card">
-                <div className="row between" style={{ gap: 8 }}>
-                  <div className="row" style={{ gap: 8 }}>
-                    <ControllerIcon kind={controllerKind} size={22} />
-                    <div className="bp-qam-card-title">{tx("Button Prompts")}</div>
-                  </div>
-                  <span className="muted small">{controllerLabel}</span>
-                </div>
-                <div className="bp-chip-row" style={{ marginTop: 4 }}>
-                  {(["auto", "xbox", "playstation"] as const).map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      className={"bp-chip-btn" + (glyphPref === opt ? " primary" : "")}
+                  {primaryDisplay.hdrSupported && (
+                    <HubRow
+                      icon={<span className="bp-hub-hdr">HDR</span>}
+                      label="HDR"
+                      sub={tx("Brighter highlights in games and videos that use it")}
+                      value={<span className={"bp-hub-switch-dot" + (primaryDisplay.hdrOn ? " on" : "")}>{primaryDisplay.hdrOn ? tx("On") : tx("Off")}</span>}
                       onClick={() => {
-                        playBpSound("tab");
-                        onGlyphPrefChange(opt);
+                        playBpSound("toggle");
+                        void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn });
                       }}
-                    >
-                      {opt === "auto" ? "Auto" : opt === "xbox" ? "Xbox" : "PlayStation"}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+                    />
+                  )}
+                  {nightLight !== null && nightLight !== undefined && (
+                    <HubRow
+                      glyph="E708"
+                      label={tx("Night light")}
+                      sub={tx("Warmer colours, easier on the eyes at night")}
+                      value={<span className={"bp-hub-switch-dot" + (nightLight ? " on" : "")}>{nightLight ? tx("On") : tx("Off")}</span>}
+                      onClick={() => {
+                        playBpSound("toggle");
+                        fire("hw.setNightLight", { on: !nightLight });
+                      }}
+                    />
+                  )}
+                  <div className="bp-hub-field">
+                    <span className="bp-hub-row-lbl">{tx("Button icons")}</span>
+                    <div className="bp-hub-pills">
+                      {(["auto", "xbox", "playstation"] as const).map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          className={"bp-hub-pill" + (glyphPref === opt ? " on" : "")}
+                          onClick={() => {
+                            playBpSound("tab");
+                            onGlyphPrefChange(opt);
+                          }}
+                        >
+                          {opt === "auto" ? tx("Auto") : opt === "xbox" ? "Xbox" : "PlayStation"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
           )}
 
           {tab === "theme" && (
-            <div className="bp-qam-sec">
-              <div className="bp-qam-sec-head">
-                <span>{t("xLookH")} &amp; {t("myColours")}</span>
-                <button type="button" className="bp-chip-btn" onClick={() => { onClose(); onOpenSettings("appearance"); }}>
-                  {tx("All appearance settings")}
-                </button>
+            <>
+              <HubHead action={settingsLink(tx("All theme settings"), "appearance")}>{tx("Theme")}</HubHead>
+              <div className="bp-hub-theme">
+                <BpThemePicker settings={settings} compact />
               </div>
-
-              <BpThemePicker settings={settings} compact />
-            </div>
+            </>
           )}
 
           {tab === "system" && (
-            <div className="bp-qam-sec">
-              <div className="bp-qam-sec-head">
-                <span>{tx("System")}</span>
-                <button type="button" className="bp-chip-btn" onClick={() => fire("hw.refresh")}>{t("refresh")}</button>
-              </div>
+            <>
+              <HubHead action={<button type="button" className="bp-hub-link" onClick={() => fire("hw.refresh")}>{t("refresh")}</button>}>
+                {hw?.machineName ?? tx("PC")}
+              </HubHead>
               {!hw ? (
-                <div className="bp-qam-empty"><div className="spinner" /></div>
+                <div className="bp-hub-empty"><div className="spinner" /></div>
               ) : (
                 <>
-                  <div className="bp-qam-card">
-                    <div className="bp-qam-card-title">{tx("GPU & Driver")}</div>
-                    {hw.gpus.map((g, i) => (
-                      <div key={i}>
-                        <div style={{ fontWeight: 600 }}>{g.name}</div>
-                        <div className="muted small">{g.vram} · Driver {g.driver}</div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="bp-qam-card">
-                    <div className="bp-qam-card-title">{tx("CPU & Memory")}</div>
-                    <div style={{ fontWeight: 600 }}>{hw.cpu.name}</div>
-                    <div className="muted small">{hw.cpu.cores} cores / {hw.cpu.threads} threads</div>
-                    <div className="bp-qam-bar-wrap" style={{ marginTop: 8 }}>
-                      <div className="row between">
-                        <span>Memory {hw.memory.total}</span>
-                        <span className="muted small">{Math.round(hw.memory.ratio * 100)}% used</span>
-                      </div>
-                      <div className="bp-meter"><div style={{ width: `${Math.round(hw.memory.ratio * 100)}%` }} /></div>
+                  {hw.gpus.map((g, i) => (
+                    <div key={i} className="bp-hub-stat">
+                      <span className="bp-hub-row-ic"><Glyph code="E950" size={20} /></span>
+                      <span className="bp-hub-row-copy">
+                        <span className="bp-hub-row-lbl">{g.name}</span>
+                        <span className="bp-hub-row-sub">{g.vram} · {ftx("driver {0}", g.driver)}</span>
+                      </span>
                     </div>
+                  ))}
+                  <div className="bp-hub-stat">
+                    <span className="bp-hub-row-ic"><Glyph code="EEA1" size={20} /></span>
+                    <span className="bp-hub-row-copy">
+                      <span className="bp-hub-row-lbl">{hw.cpu.name}</span>
+                      <span className="bp-hub-row-sub">{ftx("{0} cores, {1} threads", hw.cpu.cores, hw.cpu.threads)}</span>
+                    </span>
                   </div>
-                  <div className="bp-qam-card">
-                    <div className="bp-qam-card-title">{tx("Storage Drives")}</div>
-                    {hw.drives.map((d, i) => (
-                      <div key={i} className="bp-qam-bar-wrap">
-                        <div style={{ fontWeight: 600 }} className="ellipsis">{d.title}</div>
-                        <div className="muted small">{d.detail}</div>
-                        <div className="bp-meter"><div style={{ width: `${Math.round(d.ratio * 100)}%` }} /></div>
-                      </div>
-                    ))}
+                  <div className="bp-hub-stat">
+                    <span className="bp-hub-row-ic"><Glyph code="E964" size={20} /></span>
+                    <span className="bp-hub-row-copy">
+                      <span className="bp-hub-field-top">
+                        <span className="bp-hub-row-lbl">{tx("Memory")}</span>
+                        <span className="bp-hub-row-val">{hw.memory.used} / {hw.memory.total}</span>
+                      </span>
+                      <span className="bp-hub-meter"><span style={{ width: `${Math.round(hw.memory.ratio * 100)}%` }} /></span>
+                    </span>
                   </div>
-                  <button type="button" className="bp-power-btn" onClick={() => { onClose(); onOpenSettings("controller"); }}>
-                    <ControllerIcon kind={controllerKind} size={22} />
-                    <div>
-                      <div>{tx("Controller")}</div>
-                      <div className="muted small">{tx("Sticks and triggers")}</div>
+                  {hw.drives.map((d, i) => (
+                    <div key={i} className="bp-hub-stat">
+                      <span className="bp-hub-row-ic"><Glyph code="EDA2" size={20} /></span>
+                      <span className="bp-hub-row-copy">
+                        <span className="bp-hub-field-top">
+                          <span className="bp-hub-row-lbl">{d.title}</span>
+                          <span className="bp-hub-row-val">{d.detail}</span>
+                        </span>
+                        <span className="bp-hub-meter"><span style={{ width: `${Math.round(d.ratio * 100)}%` }} /></span>
+                      </span>
                     </div>
-                  </button>
+                  ))}
+                  <HubRow icon={<ControllerIcon kind={controllerKind} size={22} />} label={tx("Controller")} sub={tx("Test the buttons and sticks")} value={<Glyph code="E76C" size={12} />} onClick={() => { onClose(); onOpenSettings("controller"); }} />
                 </>
               )}
-            </div>
+            </>
           )}
 
           {tab === "power" && (
-            <div className="bp-qam-sec">
-              <div className="bp-qam-sec-head"><span>{tx("Power & Session")}</span></div>
-              {settings && (
-                <button
-                  type="button"
-                  aria-pressed={settings.features.startInBigPicture}
-                  className={"bp-qam-toggle" + (settings.features.startInBigPicture ? " on" : "")}
-                  onClick={() => fire("settings.set", { key: "startInBigPicture", value: !settings.features.startInBigPicture })}
-                >
-                  <div className="bp-setting-copy">
-                    <span>{t("xStartBp")}</span>
-                    <span className="muted small">{tx("Start in Big Picture")}</span>
-                  </div>
-                  <span className="bp-switch" aria-hidden />
+            <>
+              <HubHead>{tx("PC")}</HubHead>
+              <div className="bp-hub-power">
+                <button type="button" className="bp-hub-power-btn" onClick={() => { onClose(); onOpenSettings("power"); requestBpPower("sleep"); }}>
+                  <Glyph code="E708" size={24} />
+                  <span>{tx("Sleep")}</span>
                 </button>
-              )}
-              {profile && profile.profiles.length > 1 && (
-                <div className="bp-qam-card">
-                  <div className="bp-qam-card-title">{tx("Switch Profile")}</div>
-                  <div className="bp-qam-list" style={{ marginTop: 6 }}>
-                    {profile.profiles.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className={"bp-qam-item" + (p.active ? " unread" : "")}
-                        onClick={() => fire("profile.switch", { id: p.id })}
-                      >
-                        <div className="bp-profile-mini">
-                          {p.avatar ? <img src={p.avatar} alt="" /> : <span>{p.initials}</span>}
-                        </div>
-                        <div className="bp-qam-item-copy">
-                          <div className="bp-qam-item-title">{p.name}</div>
-                          <div className="bp-qam-item-meta">{p.active ? "Active" : "Switch"}</div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="bp-power-actions">
-                <button type="button" className="bp-power-btn" onClick={() => { onClose(); onOpenSettings("power"); requestBpPower("sleep"); }}>
-                  <Glyph code="E708" size={18} />
-                  <div>
-                    <div>{tx("Sleep")}</div>
-                  </div>
+                <button type="button" className="bp-hub-power-btn" onClick={() => { onClose(); onOpenSettings("power"); requestBpPower("restart"); }}>
+                  <Glyph code="E777" size={24} />
+                  <span>{tx("Restart")}</span>
                 </button>
-                <button type="button" className="bp-power-btn" onClick={() => { onClose(); onOpenSettings("power"); requestBpPower("restart"); }}>
-                  <Glyph code="E777" size={18} />
-                  <div>
-                    <div>{tx("Restart the PC")}</div>
-                  </div>
-                </button>
-                <button type="button" className="bp-power-btn" onClick={() => { onClose(); onOpenSettings("power"); requestBpPower("shutdown"); }}>
-                  <Glyph code="E7E8" size={18} />
-                  <div>
-                    <div>{tx("Turn off the PC")}</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  className="bp-power-btn primary"
-                  onClick={() => {
-                    onClose();
-                    fire("shell.power", { action: "desktop" });
-                  }}
-                >
-                  <Glyph code="E7F4" size={18} />
-                  <div>
-                    <div>{tx("Exit Big Picture")}</div>
-                    <div className="muted small">{tx("Back to the desktop")}</div>
-                  </div>
-                </button>
-                <button type="button" className="bp-power-btn" onClick={() => fire("shell.power", { action: "minimize" })}>
-                  <Glyph code="E921" size={18} />
-                  <div>
-                    <div>{tx("Minimize Window")}</div>
-                    <div className="muted small">{tx("Minimize Hybrid Launcher")}</div>
-                  </div>
-                </button>
-                <button type="button" className="bp-power-btn danger" onClick={() => fire("shell.power", { action: "quit" })}>
-                  <Glyph code="E7E8" size={18} />
-                  <div>
-                    <div>{tx("Quit Hybrid Launcher")}</div>
-                    <div className="muted small">{tx("Close Hybrid Launcher")}</div>
-                  </div>
+                <button type="button" className="bp-hub-power-btn" onClick={() => { onClose(); onOpenSettings("power"); requestBpPower("shutdown"); }}>
+                  <Glyph code="E7E8" size={24} />
+                  <span>{tx("Turn off")}</span>
                 </button>
               </div>
-            </div>
+              <HubHead>Hybrid Launcher</HubHead>
+              <HubRow glyph="E7F4" label={tx("Back to the desktop")} sub={tx("Leaves Big Picture")} onClick={() => { onClose(); fire("shell.power", { action: "desktop" }); }} />
+              <HubRow glyph="E921" label={tx("Minimize Hybrid Launcher")} onClick={() => fire("shell.power", { action: "minimize" })} />
+              <HubRow glyph="E711" label={tx("Quit Hybrid Launcher")} danger onClick={() => fire("shell.power", { action: "quit" })} />
+              {settings && (
+                <HubRow
+                  glyph="E8FC"
+                  label={tx("Start in Big Picture")}
+                  value={<span className={"bp-switch" + (settings.features.startInBigPicture ? " on" : "")} aria-hidden />}
+                  onClick={() => fire("settings.set", { key: "startInBigPicture", value: !settings.features.startInBigPicture })}
+                />
+              )}
+              {profile && profile.profiles.length > 1 && (
+                <>
+                  <HubHead>{tx("Profiles")}</HubHead>
+                  {profile.profiles.map((p) => (
+                    <HubRow
+                      key={p.id}
+                      icon={<span className="bp-profile-mini">{p.avatar ? <img src={p.avatar} alt="" /> : <span>{p.initials}</span>}</span>}
+                      label={p.name}
+                      value={p.active ? tx("In use") : undefined}
+                      onClick={() => fire("profile.switch", { id: p.id })}
+                    />
+                  ))}
+                </>
+              )}
+            </>
           )}
         </div>
       </aside>

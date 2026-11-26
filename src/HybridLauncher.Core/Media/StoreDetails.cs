@@ -38,6 +38,8 @@ public sealed class StoreDetails
     /// <summary>Steam's "controller_support": "full", "partial" or null.</summary>
     public string? ControllerSupport { get; init; }
     public HashSet<int> Categories { get; init; } = [];
+    /// <summary>The store's own names of those categories ("Single-player", "Online Co-op", "Steam Cloud"), in its order.</summary>
+    public List<string> CategoryNames { get; init; } = [];
 
     // Steam store category ids (store search "category2").
     public bool DualShock => Categories.Contains(55);
@@ -96,6 +98,9 @@ public sealed class StoreDetails
         var categories = d.TryGetProperty("categories", out var cs) && cs.ValueKind == JsonValueKind.Array
             ? cs.EnumerateArray().Where(c => c.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number).Select(c => c.GetProperty("id").GetInt32()).ToHashSet() : [];
 
+        var categoryNames = d.TryGetProperty("categories", out var cn) && cn.ValueKind == JsonValueKind.Array
+            ? cn.EnumerateArray().Select(c => S(c, "description")).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!).ToList() : [];
+
         int? metacritic = null;
         string? metaUrl = null;
         if (d.TryGetProperty("metacritic", out var mc) && mc.ValueKind == JsonValueKind.Object)
@@ -135,6 +140,7 @@ public sealed class StoreDetails
             Languages = ParseLanguages(S(d, "supported_languages")),
             ControllerSupport = S(d, "controller_support"),
             Categories = categories,
+            CategoryNames = categoryNames,
         };
     }
 

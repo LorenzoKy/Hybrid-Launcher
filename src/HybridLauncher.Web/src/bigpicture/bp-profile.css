@@ -1,0 +1,85 @@
+/* Big Picture profile (3.0.0-rc.9): the same flat look as Settings and the game hub. No boxed panels: the profile sits on
+   the page as a large name with its avatar, the numbers read as one row with thin dividers, sections have a plain
+   sentence-case title and a hairline above them, list rows only light up when focused. Imported after bp.css. */
+
+.bp-prof-page { gap: clamp(22px, 2.6vh, 36px); }
+
+.bp-prof-page .bp-prof-hero {
+  padding: 8px 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+.bp-prof-page .bp-prof-hero-art,
+.bp-prof-page .bp-prof-hero-veil { display: none; }
+.bp-prof-page .bp-prof-hero-inner { gap: clamp(18px, 1.6vw, 28px); }
+.bp-prof-page .bp-prof-avatar { width: clamp(88px, 9vh, 120px); height: clamp(88px, 9vh, 120px); border-width: 3px; font-size: clamp(30px, 3.2vh, 42px); }
+.bp-prof-page .bp-prof-name { font-size: clamp(30px, 3.4vh, 44px); font-weight: 700; letter-spacing: -0.01em; }
+
+/* The numbers: one band, no cards. */
+.bp-prof-page .bp-prof-stats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  padding: 18px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.bp-prof-page .bp-prof-stats > .bp-panel {
+  padding: 4px clamp(16px, 1.4vw, 26px);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+.bp-prof-page .bp-prof-stats > .bp-panel:first-child { border-left: 0; padding-left: 0; }
+.bp-prof-page .bp-prof-stats .bp-info-big { font-size: clamp(26px, 2.8vh, 36px); font-weight: 700; }
+
+/* Sections: a title and the content, no box. */
+.bp-prof-page .bp-detail-grid { gap: clamp(28px, 3vw, 56px); }
+.bp-prof-page .bp-detail-grid > .bp-panel {
+  padding: 18px 0 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.bp-prof-page .bp-panel-title {
+  font-size: clamp(18px, 2vh, 24px);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #fff;
+  margin-bottom: 14px;
+}
+
+/* Rows: flat until focused or hovered. */
+.bp-prof-page .bp-mods-list { gap: 4px; }
+.bp-prof-page .bp-mod-card {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+}
+.bp-prof-page button.bp-mod-card:hover,
+.bp-prof-page .bp-mod-card:focus-visible,
+.bp-prof-page .bp-mod-card:focus-within { background: rgba(255, 255, 255, 0.07); }
+.bp-prof-page .bp-prof-game-cover { border-radius: 6px; object-fit: cover; }
+.bp-prof-page .bp-chip-btn.primary {
+  color: #101218;
+  background: rgba(255, 255, 255, 0.92);
+  border-color: transparent;
+}
+.bp-prof-page .bp-chip-btn.primary:hover { background: #fff; }
+.bp-prof-page .bp-prof-bar-track { background: rgba(255, 255, 255, 0.05); }
+
+/* 3.0.0-rc.10 readability: names at the deck text size, the lines under them in the readable grey. */
+.bp-prof-page .bp-panel-title { font-size: clamp(20px, 2.3vh, 30px); font-weight: 400; }
+.bp-prof-page .bp-mod-card strong { font-size: var(--bp-deck-text); font-weight: 500; }
+.bp-prof-page .bp-mod-card .muted,
+.bp-prof-page .bp-prof-stats .muted { color: var(--bp-dim); }
+.bp-prof-page .bp-prof-time { font-size: var(--bp-deck-small); }
+.bp-prof-page .bp-meta-pill { font-size: var(--bp-deck-tiny); }
+.bp-prof-page .bp-chip-btn { font-size: var(--bp-deck-small); }

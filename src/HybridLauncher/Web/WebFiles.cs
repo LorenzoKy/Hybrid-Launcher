@@ -89,6 +89,15 @@ internal static class WebFiles
                     "Content-Type: image/png\r\nCache-Control: max-age=31536000\r\nAccess-Control-Allow-Origin: https://app.hl");
                 return;
             }
+            if (parts.Length == 2 && parts[0] == "bpsound")
+            {
+                // The user's own Big Picture sound for one kind (BpSounds), only from its folder, by kind name.
+                if (BpSounds.FileOf(Uri.UnescapeDataString(parts[1])) is not { } snd) { e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", ""); return; }
+                var sndBytes = await File.ReadAllBytesAsync(snd);
+                e.Response = env.CreateWebResourceResponse(new MemoryStream(sndBytes), 200, "OK",
+                    $"Content-Type: {BpSounds.Mime(snd)}\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: https://app.hl");
+                return;
+            }
             if (parts.Length == 2 && parts[0] == "brand")
             {
                 // The brands' own marks (Assets\Brands), for the banner's links: only those files, by name.

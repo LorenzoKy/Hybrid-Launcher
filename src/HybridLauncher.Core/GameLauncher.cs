@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using HybridLauncher.Core.Detection;
 
 namespace HybridLauncher.Core;
@@ -12,12 +12,27 @@ public static class GameLauncher
     /// Launches through the store when possible (keeps overlays, cloud saves, DRM happy).
     /// Steam passes arguments with -applaunch; for Epic/GOG/custom, arguments mean starting the exe directly.
     /// </summary>
+    /// <summary>A fake game made by the tests: its exe lives under the temp folder.</summary>
+    static bool IsTestGame(string? exe)
+    {
+        if (string.IsNullOrWhiteSpace(exe)) return false;
+        try { return Path.GetFullPath(exe).StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
     public static async Task LaunchAsync(Game game, GameSettings settings)
     {
         // As on Steam, a game does not start halfway through its update.
         if (Accounts.Downloads.Updating(game.Id)) throw new InvalidOperationException(L.F("{0} is updating. It can start once the update in Downloads is done.", game.Name));
         var args = settings.LaunchArgs?.Trim() ?? "";
         var exe = GameScanner.EffectiveExe(game, settings);
+        // 3.0.0-rc.10, ground rule: a copy started by the test scripts (self-test, perf, UI tour) never starts one of the
+        // user's real games, whatever a test step presses. Only the fake games the tests make in %TEMP% may start.
+        if (AppInfo.AgentTest && !IsTestGame(exe))
+        {
+            Log.Info($"Test copy: not starting {game.Name} (only fake test games start in a test run)");
+            throw new InvalidOperationException(L.F("{0} was not started: this is a test copy of Hybrid Launcher.", game.Name));
+        }
 
         // Downloaded by Hybrid Launcher: no launcher knows it, so it starts from its own exe with the store's launch arguments. A Steam game
         // Hybrid Launcher downloaded into a Steam library does the same while Steam is closed: Steam stays closed (no start, no update check);

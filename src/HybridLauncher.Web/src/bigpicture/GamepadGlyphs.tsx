@@ -234,11 +234,13 @@ export function PadPrompt({
   label,
   layout = "xbox",
   onClick,
+  size = 20,
 }: {
   button: PadButtonId;
   label: string;
   layout?: PadLayout;
   onClick?: () => void;
+  size?: number;
 }) {
   const Tag = onClick ? "button" : "span";
   return (
@@ -247,7 +249,7 @@ export function PadPrompt({
       className={"bp-prompt" + (onClick ? " clickable" : "")}
       onClick={onClick}
     >
-      <PadGlyph button={button} layout={layout} size={20} />
+      <PadGlyph button={button} layout={layout} size={size} />
       <span>{label}</span>
     </Tag>
   );

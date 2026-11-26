@@ -1,10 +1,13 @@
-// Big Picture's theme picker: one grid of cards, each a small picture of the console with that theme (its background, its
-// glow, a row of tiles with the focused one ringed in the accent, the Play pill), the app's themes first and the colour
-// presets after them; then My colours as rows of big swatches. Everything is a plain button in a grid, so the stick moves
-// across it the way it moves across the games, and A picks. Picking applies at once: the whole console takes the colours.
+// Big Picture's theme picker (3.0.0-rc.9): six themes that look clearly different, each a card with a small picture of
+// the console in it (top bar, a row of games with the focused one ringed, the title and the Play button), its name and
+// what it is for. The app's own themes (Hybrid, Windows, OLED) and three colour sets; the theme in use is marked with a
+// tick and its ring. "Make your own" opens My colours (accent, glow, background, text) under the cards. Picking applies
+// at once: the whole console takes the colours. Dark and Gray stay available on the desktop (Settings, Look) and show
+// here only while one of them is in use.
+import { useState } from "react";
 import { fire } from "../bridge";
 import { Glyph } from "../icons";
-import { t } from "../strings";
+import { t, tx } from "../strings";
 import type { SettingsState } from "../types";
 import { playBpSound } from "./bpAudio";
 
@@ -12,15 +15,17 @@ const ACCENTS = ["#9A5CFF", "#6E7BFF", "#2F8CF0", "#00B8D4", "#2EA043", "#A3C93A
 const BACKGROUNDS = ["#0B0C10", "#0E1018", "#111624", "#181122", "#1F1217", "#0F1C19", "#1A1610", "#18181D", "#202127"];
 const TEXTS = ["#FFFFFF", "#F2F4FA", "#E3ECFA", "#FFF4E5", "#DCF4E8", "#F4DCFA"];
 
-const PRESETS: { name: string; accent: string; tint: string; background: string }[] = [
-  { name: "Cobalt", accent: "#3B82F6", tint: "#2563EB", background: "#0D1526" },
-  { name: "Emerald", accent: "#2EA043", tint: "#22C55E", background: "#0B1914" },
-  { name: "Crimson", accent: "#E8234A", tint: "#FF4F6D", background: "#1B0E14" },
-  { name: "OLED", accent: "#A78BFA", tint: "#7C3AED", background: "#07080C" },
-  { name: "Sunset", accent: "#F07F2A", tint: "#F59E0B", background: "#1B130B" },
-  { name: "Orchid", accent: "#E05CB8", tint: "#9A5CFF", background: "#181022" },
-  { name: "Arctic", accent: "#00B8D4", tint: "#38BDF8", background: "#0B161C" },
-  { name: "Graphite", accent: "#94A3B8", tint: "#64748B", background: "#14161B" },
+const PRESETS: { name: string; desc: string; accent: string; tint: string; background: string }[] = [
+  { name: "Midnight", desc: "Deep navy with a cool blue light", accent: "#3B82F6", tint: "#2563EB", background: "#0D1526" },
+  { name: "Forest", desc: "Dark green with a fresh green light", accent: "#2EA043", tint: "#22C55E", background: "#0B1914" },
+  { name: "Dusk", desc: "Plum and violet, warm in a dark room", accent: "#E05CB8", tint: "#9A5CFF", background: "#181022" },
+];
+
+/** The app's themes shown as cards, in this order, with the words the cards use. */
+const APP_THEMES: { key: string; name?: string; desc: string }[] = [
+  { key: "Hybrid", desc: "Night crimson, the logo's red" },
+  { key: "Windows", desc: "Your Windows accent colour" },
+  { key: "TotalDark", name: "OLED", desc: "Pure black, best on OLED screens" },
 ];
 
 const up = (s: string) => (s || "").toUpperCase();
@@ -29,6 +34,7 @@ const up = (s: string) => (s || "").toUpperCase();
 function Preview({ bg, accent, glow }: { bg: string; accent: string; glow: string }) {
   return (
     <span className="bp-tp-preview" style={{ background: `radial-gradient(120% 90% at 18% 0%, ${glow}55, transparent 60%), radial-gradient(90% 80% at 100% 100%, ${accent}2a, transparent 60%), ${bg}` }}>
+      <span className="bp-tp-bar"><i style={{ background: accent }} /><i /><i /></span>
       <span className="bp-tp-tiles">
         <i style={{ boxShadow: `0 0 0 2px ${accent}`, background: `linear-gradient(160deg, ${accent}66, ${bg})` }} />
         <i />
@@ -41,6 +47,7 @@ function Preview({ bg, accent, glow }: { bg: string; accent: string; glow: strin
 }
 
 export function BpThemePicker({ settings, compact = false }: { settings: SettingsState | null | undefined; compact?: boolean }) {
+  const [ownOpen, setOwnOpen] = useState(false);
   if (!settings) return null;
   const a = settings.appearance;
   const mc = a.myColours;
@@ -58,16 +65,23 @@ export function BpThemePicker({ settings, compact = false }: { settings: Setting
   };
   const presetOn = (p: (typeof PRESETS)[number]) => custom && up(mc.accent) === up(p.accent) && mc.backdropOn && up(mc.background) === up(p.background);
 
+  const shown = [
+    ...APP_THEMES.map((x) => ({ x, p: a.palettes.find((p) => p.key === x.key) })).filter((v) => !!v.p),
+    // A theme no longer offered here but still in use stays visible, so the tick is never missing.
+    ...a.palettes.filter((p) => p.key === a.palette && p.key !== "Custom" && !APP_THEMES.some((x) => x.key === p.key)).map((p) => ({ x: { key: p.key, name: undefined as string | undefined, desc: p.description }, p })),
+  ];
+  const anyPresetOn = PRESETS.some(presetOn);
+
   return (
     <div className={"bp-tp" + (compact ? " compact" : "")} data-bp-flow="grid">
       <div className="bp-tp-grid">
-        {a.palettes.filter((p) => p.key !== "Custom").map((p) => {
-          const on = a.palette === p.key;
+        {shown.map(({ x, p }) => {
+          const on = a.palette === p!.key;
           return (
-            <button key={p.key} type="button" className={"bp-tp-card" + (on ? " on" : "")} aria-pressed={on} onClick={() => { playBpSound("select"); fire("settings.set", { key: "palette", value: p.key }); }}>
-              <Preview bg={p.bg} accent={p.accent} glow={p.accent} />
-              <span className="bp-tp-name">{p.name}{on && <Glyph code="E73E" size={12} />}</span>
-              {!compact && <span className="bp-tp-desc">{p.description}</span>}
+            <button key={p!.key} type="button" className={"bp-tp-card" + (on ? " on" : "")} aria-pressed={on} onClick={() => { playBpSound("select"); fire("settings.set", { key: "palette", value: p!.key }); }}>
+              <Preview bg={p!.bg} accent={p!.accent} glow={p!.accent} />
+              <span className="bp-tp-name">{x.name ?? p!.name}{on && <span className="bp-tp-tick"><Glyph code="E73E" size={11} /></span>}</span>
+              {!compact && <span className="bp-tp-desc">{tx(x.desc)}</span>}
             </button>
           );
         })}
@@ -76,14 +90,32 @@ export function BpThemePicker({ settings, compact = false }: { settings: Setting
           return (
             <button key={p.name} type="button" className={"bp-tp-card" + (on ? " on" : "")} aria-pressed={on} onClick={() => usePreset(p)}>
               <Preview bg={p.background} accent={p.accent} glow={p.tint} />
-              <span className="bp-tp-name">{p.name}{on && <Glyph code="E73E" size={12} />}</span>
-              {!compact && <span className="bp-tp-desc">{t("myColours")}</span>}
+              <span className="bp-tp-name">{p.name}{on && <span className="bp-tp-tick"><Glyph code="E73E" size={11} /></span>}</span>
+              {!compact && <span className="bp-tp-desc">{tx(p.desc)}</span>}
             </button>
           );
         })}
       </div>
 
-      <div className="bp-tp-sec">
+      <button
+        type="button"
+        className={"bp-tp-own" + (ownOpen ? " open" : "") + (custom && !anyPresetOn ? " on" : "")}
+        aria-expanded={ownOpen}
+        onClick={() => { playBpSound("select"); setOwnOpen(!ownOpen); }}
+      >
+        <span className="bp-tp-own-dots" aria-hidden>
+          <i style={{ background: mc.accent }} />
+          <i style={{ background: mc.tint }} />
+          <i style={{ background: mc.backdropOn ? mc.background : "#15161c" }} />
+        </span>
+        <span className="bp-tp-own-copy">
+          <b>{tx("Make your own")}</b>
+          <span>{custom && !anyPresetOn ? tx("Your colours are in use") : tx("Pick the accent, glow, background and text colours")}</span>
+        </span>
+        <Glyph code={ownOpen ? "E70E" : "E70D"} size={14} />
+      </button>
+
+      {ownOpen && <div className="bp-tp-sec">
         <div className="bp-tp-sec-head">
           <span>{t("myColours")}</span>
           {custom && <span className="bp-tp-badge">{t("onLabel")}</span>}
@@ -94,7 +126,7 @@ export function BpThemePicker({ settings, compact = false }: { settings: Setting
         {custom && mc.backdropOn && <SwatchRow label={t("background")} colours={BACKGROUNDS} current={mc.background} onPick={(c) => setColour(c, "background")} dark />}
         <SwitchRow label={t("textOn")} on={custom && mc.textOn} onToggle={() => setColour(!mc.textOn, "textOn")} />
         {custom && mc.textOn && <SwatchRow label={t("textColour")} colours={TEXTS} current={mc.text} onPick={(c) => setColour(c, "text")} />}
-      </div>
+      </div>}
     </div>
   );
 }

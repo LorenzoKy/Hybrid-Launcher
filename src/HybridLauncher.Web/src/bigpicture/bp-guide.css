@@ -1,0 +1,135 @@
+/* Big Picture's button guide (3.0.0-rc.9): one quiet line along the bottom edge as a console draws it, no boxed docks.
+   Round button glyphs (filled discs with the button's own colour on the symbol), readable labels, wide spacing; a soft
+   shade under it keeps it legible over any picture. Imported after bp.css and bp-refresh.css. */
+
+.bp-glyph-circle { border-radius: 50%; }
+
+.bp-footer {
+  padding: 22px 48px 22px;
+  background: none;
+}
+/* The shade rises well above the line, so covers scrolling under it never sit behind the labels. */
+.bp-footer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(100% + 70px);
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(0deg, rgba(6, 7, 11, 0.97) 0%, rgba(6, 7, 11, 0.9) 48%, rgba(6, 7, 11, 0.55) 74%, transparent 100%);
+}
+@media (max-width: 1460px) { .bp-footer { padding: 18px 32px; } }
+
+.bp-footer .bp-footer-dock {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.bp-footer .bp-footer-left,
+.bp-footer .bp-footer-right { gap: 30px; }
+
+.bp-footer .bp-prompt {
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.84);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+.bp-footer .bp-prompt.clickable { padding: 4px 10px 4px 4px; margin: -4px -10px -4px -4px; }
+.bp-footer .bp-prompt.clickable:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+
+/* The glyphs: a solid dark disc, a thin light rim, the symbol in the button's colour (Xbox letters, PlayStation shapes). */
+.bp-footer .bp-glyph-circle {
+  border: 0;
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.16), 0 2px 10px rgba(0, 0, 0, 0.35);
+  font-weight: 800;
+}
+.bp-footer .bp-glyph-circle.neutral { color: rgba(255, 255, 255, 0.9); }
+.bp-footer .bp-glyph-pill {
+  border: 0;
+  border-radius: 8px;
+  padding: 0 9px;
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.92);
+  font-weight: 750;
+}
+.bp-footer .bp-prompt-pair { gap: 6px; }
+.bp-footer .bp-prompt-pair > span { margin-left: 6px; }
+
+/* CrispImg: a small picture at its own size over a blurred copy of itself, instead of stretched. */
+.crisp-small { position: relative; display: grid; place-items: center; overflow: hidden; background-size: cover; background-position: center; }
+.crisp-small::before { content: ""; position: absolute; inset: -20px; background: inherit; filter: blur(22px) brightness(0.6); }
+.crisp-small > img { position: relative; max-width: 100%; max-height: 100%; width: auto !important; height: auto !important; object-fit: contain; }
+.bp-news2-spot > .crisp-small { position: absolute; inset: 0; }
+.bp-news2-row > .crisp-small { width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; }
+.bp-spot-grid > .crisp-small { width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; }
+.bp-news-item > .crisp-small { width: 144px; height: 81px; border-radius: 10px; flex: none; }
+
+/* ---------- Theme picker (3.0.0-rc.9): six big cards in three columns, a tick on the one in use, "Make your own" below. */
+.bp-tp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 1.2vw, 22px); }
+.bp-tp.compact .bp-tp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bp-tp-card { padding: 10px 10px 14px; gap: 10px; }
+.bp-tp-card.on { border-color: #fff; box-shadow: 0 0 0 2px #fff, 0 18px 36px -16px rgba(0, 0, 0, 0.7); }
+.bp-tp-name { font-size: clamp(16px, 1.7vh, 22px); font-weight: 600; }
+.bp-tp-desc { font-size: clamp(13px, 1.35vh, 17px); white-space: normal; line-height: 1.35; }
+.bp-tp-tick { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #111; background: #fff; }
+.bp-tp-bar { position: absolute; left: 7%; right: 7%; top: 7%; display: flex; gap: 5%; align-items: center; }
+.bp-tp-bar > i { display: block; width: 12%; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.28); }
+.bp-tp-bar > i:first-child { width: 14%; }
+.bp-tp-tiles { top: 22%; }
+
+.bp-tp-own {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 16px 20px;
+  border: 0;
+  border-radius: 16px;
+  color: #fff;
+  text-align: left;
+  font: inherit;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+}
+.bp-tp-own:hover, .bp-tp-own:focus-visible { background: rgba(255, 255, 255, 0.09); outline: none; }
+.bp-tp-own:focus-visible { box-shadow: 0 0 0 2px #fff; }
+.bp-tp-own.on { box-shadow: 0 0 0 2px #fff; }
+.bp-tp-own-dots { display: flex; }
+.bp-tp-own-dots > i { width: 26px; height: 26px; border-radius: 50%; margin-left: -8px; box-shadow: 0 0 0 2px rgba(10, 11, 15, 0.9); }
+.bp-tp-own-dots > i:first-child { margin-left: 0; }
+.bp-tp-own-copy { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.bp-tp-own-copy b { font-size: clamp(16px, 1.7vh, 21px); font-weight: 600; }
+.bp-tp-own-copy span { font-size: clamp(13px, 1.35vh, 16px); color: rgba(255, 255, 255, 0.6); }
+
+/* ---------- Library bar (3.0.0-rc.9): the same pills as the Downloads filters, readable from the sofa, white when on. */
+.bp-lib .bp-lib-bar { gap: 18px; padding-bottom: 6px; }
+.bp-lib .bp-filter-pills,
+.bp-lib .bp-sort-pills { gap: 8px; }
+.bp-lib .bp-pill-filter,
+.bp-lib .bp-sort-pills .bp-chip-btn {
+  height: clamp(38px, 4vh, 50px);
+  padding: 0 clamp(14px, 1.2vw, 22px);
+  border: 0;
+  border-radius: 999px;
+  font-size: clamp(15px, 1.7vh, 22px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+.bp-lib .bp-pill-filter:hover,
+.bp-lib .bp-sort-pills .bp-chip-btn:hover { background: rgba(255, 255, 255, 0.13); color: #fff; }
+.bp-lib .bp-pill-filter.on,
+.bp-lib .bp-sort-pills .bp-chip-btn.primary { color: #101218; background: rgba(255, 255, 255, 0.92); }
+.bp-lib .bp-lib-search { height: clamp(38px, 4vh, 50px); border-radius: 999px; background: rgba(255, 255, 255, 0.07); border: 0; }
+.bp-lib .bp-lib-search input { font-size: clamp(15px, 1.7vh, 22px); }

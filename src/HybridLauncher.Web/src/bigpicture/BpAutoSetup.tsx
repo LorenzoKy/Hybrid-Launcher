@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+// Big Picture's Auto setup tab (rebuilt in 3.0.0-rc.10 in the flat PS5 look of Settings): the mods for this game on the
+// left as a list (A ticks one, Right opens its options), the chosen mod's rows on the right (an Install switch, its
+// build and version as choices, its actions), and a last entry, "This game", with what concerns every mod at once. The
+// button that runs the plan sits on top with what it will do.
+import { useEffect, useState } from "react";
 import { fire, useStore } from "../bridge";
 import { Glyph } from "../icons";
 import { t, tx, useTx } from "../strings";
 import type { AutoItemState, AutoState } from "../types";
 import { playBpSound } from "./bpAudio";
+import { Head, Note, RowAction, RowChoice, RowInfo, RowToggle } from "./BpRows";
 
 const auDo = (action: string, extra: Record<string, unknown> = {}) => fire("auto.do", { action, ...extra });
 
@@ -19,6 +24,9 @@ const MOD_LOOK: Record<string, { glyph: string; tint: string }> = {
 
 const look = (id: string) => MOD_LOOK[id] ?? { glyph: "EA86", tint: "#9A7CFF" };
 
+/** The id of the last entry of the list (what concerns every mod of the game). */
+const GAME = "__game";
+
 export function BpAutoSetup({ gameId }: { gameId: string }) {
   useTx();
   const a = useStore((s) => s.auto);
@@ -30,7 +38,7 @@ export function BpAutoSetup({ gameId }: { gameId: string }) {
 
   if (!a || a.id !== gameId) {
     return (
-      <div className="bp-panel bp-empty">
+      <div className="bp-ps-settings bp-auto-ps bp-auto-wait">
         <div className="spinner" />
       </div>
     );
@@ -38,9 +46,9 @@ export function BpAutoSetup({ gameId }: { gameId: string }) {
 
   if (a.missingDir) {
     return (
-      <div className="bp-panel bp-auto-hero">
-        <div className="bp-panel-title">{t("auTitle")}</div>
-        <div className="muted" style={{ fontSize: 15.5 }}>{t("auPickExe")}</div>
+      <div className="bp-ps-settings bp-auto-ps">
+        <h2 className="bp-ps-cat-title">{t("auTitle")}</h2>
+        <Note>{t("auPickExe")}</Note>
       </div>
     );
   }
@@ -48,338 +56,173 @@ export function BpAutoSetup({ gameId }: { gameId: string }) {
   return <BpAutoPlan a={a} />;
 }
 
+/** What the state of a mod reads as, in a few words. */
+function stateText(it: AutoItemState): string {
+  const removing = it.inGame && !it.replaceable && it.checked;
+  if (removing) return tx("Will be uninstalled");
+  if (it.inGame && it.checked) return tx("Will be replaced");
+  if (!it.inGame && it.checked) return it.canTick ? tx("Will be installed") : it.pill ?? tx("Will be installed");
+  if (it.inGame) return tx("Installed");
+  return it.pill ?? tx("Not installed");
+}
+
 function BpAutoPlan({ a }: { a: AutoState }) {
   const items = a.items ?? [];
-  const [selectedModId, setSelectedModId] = useState<string>(() => items[0]?.id ?? "");
-
-  useEffect(() => {
-    if (items.length > 0 && !items.some((i) => i.id === selectedModId)) {
-      setSelectedModId(items[0].id);
-    }
-  }, [items, selectedModId]);
-
-  const activeMod = items.find((i) => i.id === selectedModId) ?? items[0] ?? null;
-  const ticked = items.filter((i) => i.checked).length;
-  const toInstall = items.filter((i) => i.state === "Update" || (!i.inGame && i.checked));
-  const toRemove = items.filter((i) => i.inGame && !i.replaceable && i.checked);
-  const stepMap = new Map(toInstall.map((m, idx) => [m.id, idx + 1]));
+  // Nothing picked yet = the first mod (the list may still be empty while the game's folder is read).
+  const [picked, setSel] = useState<string | null>(null);
+  const sel = picked === GAME || items.some((i) => i.id === picked) ? picked! : items[0]?.id ?? GAME;
+  const active = items.find((i) => i.id === sel) ?? null;
   const running = !!a.running;
+  const toInstall = items.filter((i) => i.state === "Update" || (!i.inGame && i.checked));
+  const order = new Map(toInstall.map((m, idx) => [m.id, idx + 1]));
+  const facts = (a.facts ?? []).map((f) => f.text);
+  if (a.reading) facts.push(t("auReading"));
 
   return (
-    <div className="bp-auto-wrap">
-      {/* Cohesive Glass Hero + Install Order & Pad Action Bar */}
-      <div className="bp-panel bp-auto-hero">
-        <div className="bp-auto-hero-top">
-          <div className="grow" style={{ minWidth: 260 }}>
-            <div className="row wrap" style={{ gap: 10, alignItems: "center", marginBottom: 6 }}>
-              <span className="bp-auto-ic" style={{ color: "var(--accentText, #be96ff)", background: "color-mix(in srgb, var(--accent, #783ce6) 22%, rgba(255,255,255,0.04))" }}>
-                <Glyph code="E740" size={20} />
-              </span>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.015em" }}>{t("auTitle")}</h3>
-                <div className="muted" style={{ fontSize: 14.5, marginTop: 2 }}>{t("auSub")}</div>
-              </div>
-            </div>
-
-            {((a.facts && a.facts.length > 0) || a.reading) && (
-              <div className="bp-hero-meta" style={{ marginTop: 12 }}>
-                {a.facts?.map((f) => (
-                  <span key={f.text} className={"bp-meta-pill" + (f.tone === "good" ? " score" : "")} title={f.tip ?? undefined}>
-                    {f.text}
-                  </span>
-                ))}
-                {a.reading && <span className="bp-meta-pill">{t("auReading")}</span>}
-              </div>
-            )}
-          </div>
-
-          <div className="bp-auto-plan-box">
-            <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
-              <span className="bp-auto-plan-lbl">{t("auPlan")}</span>
-              {ticked > 0 && <span className="bp-meta-pill score">{ticked} selected</span>}
-              {toInstall.map((m, idx) => (
-                <span key={m.id} className="bp-meta-pill">
-                  <span className="bp-mod-dot" style={{ background: look(m.id).tint }} />
-                  <span>{idx + 1}. {m.name}</span>
-                </span>
-              ))}
-              {toRemove.map((m) => (
-                <span key={m.id} className="bp-meta-pill" style={{ borderColor: "rgba(255,95,95,0.48)", color: "#ff9d9d" }}>
-                  <Glyph code="E74D" size={11} />
-                  <span>{m.name}</span>
-                </span>
-              ))}
-              {toInstall.length === 0 && toRemove.length === 0 && (
-                <span className="muted small">{tx("Pick the mods to set up")}</span>
-              )}
-            </div>
-            {a.status && <div className="muted small" style={{ marginTop: 8 }}>{a.status}</div>}
-          </div>
+    <div className="bp-ps-settings bp-auto-ps">
+      <header className="bp-auto-top">
+        <div className="bp-auto-top-copy">
+          <h2 className="bp-ps-cat-title">{t("auTitle")}</h2>
+          {facts.length > 0 && <div className="bp-auto-facts">{facts.join("  ·  ")}</div>}
         </div>
-
-        <div className="bp-auto-toolbar" data-bp-zone="hub-actions" data-bp-flow="row">
+        <div className="bp-auto-go" data-bp-zone="hub-actions" data-bp-flow="row">
           <button
             type="button"
-            className="bp-play-btn"
+            className="bp-auto-go-btn primary"
             disabled={!a.canGo}
             onClick={() => {
               playBpSound("launch");
               auDo("run");
             }}
           >
-            <Glyph code="E896" size={16} />
+            <Glyph code="E896" size={20} />
             <span>{a.goLabel}</span>
           </button>
-
-          <button
-            type="button"
-            className="bp-action-btn"
-            disabled={!!a.reading || running}
-            onClick={() => {
-              playBpSound("select");
-              auDo("refresh");
-            }}
-          >
-            <Glyph code="E72C" size={15} className={a.reading ? "spin-icon" : undefined} />
-            <span>{t("auReadAgain")}</span>
-          </button>
-
-          <button
-            type="button"
-            className="bp-action-btn"
-            disabled={ticked === 0 || !!a.busy}
-            onClick={() => {
-              playBpSound("tab");
-              auDo("clear");
-            }}
-          >
-            <Glyph code="E711" size={13} />
-            <span>{t("auClearAll")}</span>
-          </button>
-
-          <button
-            type="button"
-            className="bp-action-btn"
-            onClick={() => {
-              playBpSound("tab");
-              auDo("details");
-            }}
-          >
-            <Glyph code={a.details ? "E70E" : "E70D"} size={14} />
-            <span>{a.details ? t("auHideDetails") : t("auShowDetails")}</span>
-          </button>
-
           {a.canUninstall && (
             <button
               type="button"
-              className="bp-action-btn danger"
+              className="bp-auto-go-btn danger"
               onClick={() => {
                 playBpSound("select");
                 auDo("uninstallTicked");
               }}
             >
-              <Glyph code="E74D" size={14} />
+              <Glyph code="E74D" size={18} />
               <span>{a.uninstallLabel}</span>
             </button>
           )}
+        </div>
+      </header>
 
+      {(toInstall.length > 0 || a.status || running) && (
+        <div className="bp-auto-plan">
+          {toInstall.length > 0 && (
+            <span className="bp-auto-plan-steps">
+              <span className="bp-auto-plan-lbl">{t("auPlan")}</span>
+              {toInstall.map((m, i) => (
+                <span key={m.id}>
+                  {i > 0 && <span className="bp-auto-plan-arrow">›</span>}
+                  {m.name}
+                </span>
+              ))}
+            </span>
+          )}
+          {a.status && <span className="bp-auto-plan-status">{a.status}</span>}
+          {running && (
+            <span className="bp-ps-bar bp-auto-plan-bar" aria-hidden>
+              <span className={(a.progress ?? -1) < 0 ? "busy" : undefined} style={{ width: (a.progress ?? -1) >= 0 ? `${Math.round((a.progress ?? 0) * 100)}%` : "38%" }} />
+            </span>
+          )}
+        </div>
+      )}
+
+      <div className="bp-ps-page bp-auto-page">
+        <nav className="bp-ps-rail bp-auto-nav" data-bp-zone="auto-nav" aria-label={t("auTitle")}>
+          {items.map((it) => {
+            const l = look(it.id);
+            const on = it.id === sel;
+            return (
+              <button
+                key={it.id}
+                type="button"
+                className={"bp-ps-cat bp-auto-mod-row" + (on ? " on focused" : "") + (it.checked ? " ticked" : "")}
+                onFocus={() => setSel(it.id)}
+                onMouseEnter={() => setSel(it.id)}
+                onClick={() => {
+                  setSel(it.id);
+                  if (!it.canTick) return;
+                  playBpSound("toggle");
+                  auDo("tick", { id: it.id, on: !it.checked });
+                }}
+              >
+                <span className="bp-ps-icon" style={{ color: l.tint }}>
+                  <Glyph code={l.glyph} size={22} />
+                </span>
+                <span className="bp-ps-copy">
+                  <span className="bp-ps-label">{it.name}</span>
+                  <span className="bp-ps-desc">{stateText(it)}</span>
+                </span>
+                <span className={"bp-auto-tick" + (it.checked ? " on" : "")} aria-hidden>
+                  {it.checked && <Glyph code="E73E" size={14} />}
+                </span>
+              </button>
+            );
+          })}
           <button
             type="button"
-            className="bp-action-btn danger"
-            disabled={!!a.busy}
-            onClick={() => {
-              playBpSound("select");
-              auDo("uninstallAll");
-            }}
+            className={"bp-ps-cat bp-auto-mod-row" + (sel === GAME ? " on focused" : "")}
+            onFocus={() => setSel(GAME)}
+            onMouseEnter={() => setSel(GAME)}
+            onClick={() => setSel(GAME)}
           >
-            <Glyph code="E74D" size={14} />
-            <span>{t("mUninstallAll")}</span>
+            <span className="bp-ps-icon">
+              <Glyph code="E7FC" size={22} />
+            </span>
+            <span className="bp-ps-copy">
+              <span className="bp-ps-label">{tx("All mods")}</span>
+              <span className="bp-ps-desc">{tx("Read again, uninstall, results")}</span>
+            </span>
           </button>
-        </div>
+        </nav>
 
-        {running && (
-          <div className="bp-meter bp-dl-meter" style={{ marginTop: 14 }}>
-            <div style={{ width: (a.progress ?? -1) >= 0 ? `${Math.round((a.progress ?? 0) * 100)}%` : "38%" }} />
-          </div>
-        )}
+        <section className="bp-ps-body bp-auto-body" data-bp-zone="auto-body" key={sel} aria-label={active?.name ?? tx("All mods")}>
+          {active ? <ModRows it={active} running={running} step={order.get(active.id) ?? null} details={!!a.details} /> : <GameRows a={a} running={running} />}
+        </section>
       </div>
-
-      {/* Console Two-Column Mod Configurator */}
-      {items.length > 0 && (
-        <div className="bp-auto-shell">
-          <aside className="bp-auto-nav" data-bp-zone="auto-nav" aria-label={tx("Available Mods")}>
-            <div className="bp-auto-nav-head">
-              <span>{tx("Compatible Mods")}</span>
-              <span className="muted small">{tx("A to switch, right to set it up")}</span>
-            </div>
-            {items.map((it) => {
-              const l = look(it.id);
-              const isSelected = activeMod?.id === it.id;
-              const isRemove = it.inGame && !it.replaceable && it.checked;
-              const stepIdx = stepMap.get(it.id) ?? null;
-              return (
-                <button
-                  key={it.id}
-                  type="button"
-                  className={
-                    "bp-auto-mod-row"
-                    + (isSelected ? " focused" : "")
-                    + (it.checked ? " on" : "")
-                    + (isRemove ? " remove" : "")
-                  }
-                  onFocus={() => setSelectedModId(it.id)}
-                  onMouseEnter={() => setSelectedModId(it.id)}
-                  onClick={() => {
-                    setSelectedModId(it.id);
-                    if (!it.canTick) return;
-                    playBpSound("select");
-                    auDo("tick", { id: it.id, on: !it.checked });
-                  }}
-                >
-                  <span
-                    className="bp-auto-ic"
-                    style={{ color: l.tint, background: `color-mix(in srgb, ${l.tint} 18%, rgba(255,255,255,0.04))` }}
-                  >
-                    <Glyph code={l.glyph} size={18} />
-                  </span>
-                  <div className="bp-auto-mod-copy">
-                    <div className="row wrap" style={{ gap: 6, alignItems: "center" }}>
-                      <span className="bp-auto-mod-name">{it.name}</span>
-                      {stepIdx != null && <span className="bp-mod-ver">#{stepIdx}</span>}
-                    </div>
-                    <div className="bp-auto-mod-sub">
-                      {isRemove
-                        ? t("oUninstall")
-                        : it.pill
-                          ? it.pill
-                          : it.inGame
-                            ? tx("In the game")
-                            : tx("Not installed")}
-                    </div>
-                  </div>
-                  <span className="bp-switch" aria-hidden />
-                </button>
-              );
-            })}
-          </aside>
-
-          {activeMod && (
-            <BpAutoModPane
-              key={activeMod.id}
-              it={activeMod}
-              running={running}
-              stepIndex={stepMap.get(activeMod.id) ?? null}
-            />
-          )}
-        </div>
-      )}
-
-      {a.notHere && a.notHere.length > 0 && (
-        <div className="bp-panel">
-          <div className="bp-widgets-head" style={{ marginBottom: 10 }}>{t("auNotHere")}</div>
-          <div className="bp-hero-meta">
-            {a.notHere.map((nh) => (
-              <span key={nh.name} className="bp-meta-pill" title={nh.why}>{nh.name}</span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {((a.results?.length ?? 0) > 0 || (a.resolved?.length ?? 0) > 0) && (
-        <div className="bp-detail-grid">
-          {a.results && a.results.length > 0 && (
-            <div className="bp-panel">
-              <div className="bp-panel-title">{t("auResults")}</div>
-              <div className="bp-mods-list">
-                {a.results.map((r, i) => (
-                  <div key={i} className="bp-mod-card" style={{ cursor: "default" }}>
-                    <span className="bp-mod-bar" style={{ background: r.ok ? "#48d682" : "#ff6b6b" }} />
-                    <div className="grow" style={{ minWidth: 0 }}>
-                      <strong>{r.name}</strong>
-                      <div className="muted small">{r.text}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {a.resolved && a.resolved.length > 0 && (
-            <div className="bp-panel">
-              <div className="bp-panel-title">{t("auResolved")}</div>
-              <div className="bp-mods-list">
-                {a.resolved.map((r, i) => (
-                  <div key={i} className="bp-mod-card" style={{ cursor: "default" }}>
-                    <span className="bp-mod-bar" style={{ background: "#f29d38" }} />
-                    <div className="grow muted small">{r}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }
 
-function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running: boolean; stepIndex: number | null }) {
-  const l = look(it.id);
+function ModRows({ it, running, step, details }: { it: AutoItemState; running: boolean; step: number | null; details: boolean }) {
   const op = it.options;
-  const isRemove = it.inGame && !it.replaceable && it.checked;
+  const removing = it.inGame && !it.replaceable;
+  const tick = (on: boolean) => {
+    playBpSound("toggle");
+    auDo("tick", { id: it.id, on });
+  };
+  const toggleLabel = removing ? tx("Uninstall") : it.inGame ? tx("Replace with a new copy") : tx("Install");
+  const toggleDesc = !it.canTick
+    ? it.pill ?? tx("Set up together with the mods it needs")
+    : removing
+      ? tx("Taken out of the game when you press Uninstall above")
+      : step != null
+        ? `${tx("Step")} ${step} · ${tx("installed in this order with the others")}`
+        : undefined;
 
   return (
-    <section className="bp-panel bp-auto-body" data-bp-zone="auto-body" aria-label={it.name}>
-      <div className="bp-auto-mod-hero">
-        <span
-          className="bp-auto-ic lg"
-          style={{ color: l.tint, background: `color-mix(in srgb, ${l.tint} 22%, rgba(255,255,255,0.04))` }}
-        >
-          <Glyph code={l.glyph} size={24} />
-        </span>
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
-            <h3 style={{ margin: 0, fontSize: 24, letterSpacing: "-0.015em" }}>{it.name}</h3>
-            {it.pill && (
-              <span className={"bp-mod-ver" + (it.pillTone === "good" ? " good" : "")}>
-                {isRemove ? t("oUninstall") : it.pill}
-              </span>
-            )}
-            {stepIndex != null && <span className="bp-mod-ver">Order #{stepIndex}</span>}
-            {it.generic && <span className="bp-mod-ver">{t("rdxGeneric")} ({it.generic})</span>}
-          </div>
-          <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{it.why}</div>
-        </div>
+    <>
+      <h2 className="bp-ps-cat-title">{it.name}</h2>
+      {it.why && <Note>{it.why}</Note>}
+      <div className="bp-ps-group">
+        <RowToggle label={toggleLabel} desc={toggleDesc} on={it.checked} disabled={!it.canTick} onChange={tick} />
+        {it.generic && <RowInfo label={t("rdxGeneric")} value={it.generic} />}
       </div>
 
-      <button
-        type="button"
-        className={"bp-qam-toggle" + (it.checked ? " on" : "")}
-        style={isRemove ? { borderColor: "rgba(255,105,105,0.5)", background: "rgba(255,80,80,0.12)" } : undefined}
-        disabled={!it.canTick}
-        onClick={() => {
-          playBpSound("select");
-          auDo("tick", { id: it.id, on: !it.checked });
-        }}
-      >
-        <div>
-          <div style={{ fontSize: 16.5, fontWeight: 700 }}>
-            {isRemove
-              ? t("oUninstall")
-              : it.checked
-                ? tx("Will be installed")
-                : tx("Install it too")}
-          </div>
-          <div className="muted small" style={{ marginTop: 2 }}>
-            {!it.canTick ? tx("Set up with the others") : tx("A to add or leave out")}
-          </div>
-        </div>
-        <span className="bp-switch" aria-hidden />
-      </button>
-
-      {op && (
-        <div className="bp-auto-opts">
+      {op && (op.sources || op.versions || op.dlls || op.ways || op.mods || op.releases || op.modelText !== undefined || it.id === "reshade") && (
+        <div className="bp-ps-group">
+          <Head>{tx("Options")}</Head>
           {op.sources && (
-            <BpPick
+            <RowChoice
               label={t("auBuild")}
               value={op.source}
               disabled={running || op.sources.length <= 1}
@@ -387,9 +230,8 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo("optiSource", { value: v })}
             />
           )}
-
           {it.id === "opti" && op.versions && (
-            <BpPick
+            <RowChoice
               label={t("auVersion")}
               value={op.version}
               disabled={running || op.versions.length === 0}
@@ -397,9 +239,8 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo("optiVersion", { value: v })}
             />
           )}
-
           {it.id === "opti" && op.dlls && (
-            <BpPick
+            <RowChoice
               label={t("auFileName")}
               value={op.dll}
               disabled={running}
@@ -407,9 +248,8 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo("optiDll", { value: v })}
             />
           )}
-
           {it.id === "reshade" && (
-            <BpPick
+            <RowChoice
               label={t("auBuild")}
               value={op.addon ? "1" : "0"}
               disabled={running || !!op.addonLocked}
@@ -417,9 +257,8 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo("rsAddon", { on: v === "1" })}
             />
           )}
-
           {it.id === "reshade" && op.versions && op.versions.length > 0 && (
-            <BpPick
+            <RowChoice
               label={t("auVersion")}
               value={op.version}
               disabled={running}
@@ -427,9 +266,8 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo("rsVersion", { value: v })}
             />
           )}
-
           {op.ways && (
-            <BpPick
+            <RowChoice
               label={t("auMethod")}
               value={op.way ?? ""}
               disabled={running}
@@ -437,19 +275,20 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo("dlss5Way", { value: v })}
             />
           )}
-
           {op.modelText !== undefined && (
-            <button type="button" className="bp-stepper-btn" disabled={running} onClick={() => { playBpSound("select"); auDo("pickModel"); }}>
-              <div className="bp-setting-copy">
-                <span className="bp-stepper-label">nvngx_dlssnr.dll</span>
-                <span className="muted small ellipsis">{op.modelText}</span>
-              </div>
-              <span className="bp-chip-btn primary">{op.hasModel ? t("d5Change") : t("auChooseFile")}</span>
-            </button>
+            <RowAction
+              label="nvngx_dlssnr.dll"
+              desc={op.modelText}
+              value={op.hasModel ? t("d5Change") : t("auChooseFile")}
+              disabled={running}
+              onClick={() => {
+                playBpSound("select");
+                auDo("pickModel");
+              }}
+            />
           )}
-
           {op.mods && op.mods.length > 0 && (
-            <BpPick
+            <RowChoice
               label={t("auMod")}
               value={op.mod}
               disabled={running}
@@ -457,9 +296,8 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo(it.id === "renodx" ? "renoMod" : "lumaMod", { value: v })}
             />
           )}
-
           {op.versions && (it.id === "luma" || it.id === "ultra") && op.versions.length > 0 && (
-            <BpPick
+            <RowChoice
               label={t("auVersion")}
               value={op.version}
               disabled={running}
@@ -467,9 +305,8 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo(it.id === "luma" ? "lumaVersion" : "ultraVersion", { value: v })}
             />
           )}
-
           {op.releases && (
-            <BpPick
+            <RowChoice
               label={t("auVersion")}
               value={op.release}
               disabled={running || op.releases.length === 0}
@@ -477,107 +314,97 @@ function BpAutoModPane({ it, running, stepIndex }: { it: AutoItemState; running:
               onChange={(v) => auDo("dxvkRelease", { value: v })}
             />
           )}
+          {op.fixedWhy && <Note>{op.fixedWhy}</Note>}
         </div>
       )}
 
-      {op?.fixedWhy && <div className="muted small">{op.fixedWhy}</div>}
-      {it.matchNote && <div className="muted small">{it.matchNote}</div>}
+      {it.matchNote && <Note>{it.matchNote}</Note>}
 
-      {it.settings.length > 0 && (
-        <ul className="bp-auto-settings">
-          {it.settings.map((s, i) => <li key={i}>· {s}</li>)}
-        </ul>
+      {details && it.settings.length > 0 && (
+        <div className="bp-ps-group">
+          <Head>{tx("What it sets")}</Head>
+          {it.settings.map((s, i) => (
+            <RowInfo key={i} label={s} value="" />
+          ))}
+        </div>
       )}
 
       {(it.id === "opti" || it.inGame) && (
-        <div className="bp-auto-mod-actions" data-bp-flow="row">
+        <div className="bp-ps-group">
+          <Head>{tx("More")}</Head>
           {it.id === "opti" && (
             <>
-              <button type="button" className="bp-action-btn" disabled={running} onClick={() => { playBpSound("select"); auDo("importFolder"); }}>{t("auAddFolder")}</button>
-              <button type="button" className="bp-action-btn" disabled={running} onClick={() => { playBpSound("select"); auDo("importArchive"); }}>{t("auAddArchive")}</button>
-              <button type="button" className="bp-action-btn" disabled={running} onClick={() => { playBpSound("select"); auDo("addFork"); }}>{t("auAddFork")}</button>
+              <RowAction glyph="E8B7" label={t("auAddFolder")} disabled={running} onClick={() => { playBpSound("select"); auDo("importFolder"); }} />
+              <RowAction glyph="E7B8" label={t("auAddArchive")} disabled={running} onClick={() => { playBpSound("select"); auDo("importArchive"); }} />
+              <RowAction glyph="E710" label={t("auAddFork")} disabled={running} onClick={() => { playBpSound("select"); auDo("addFork"); }} />
             </>
           )}
           {it.inGame && (
-            <button
-              type="button"
-              className="bp-action-btn danger"
-              style={{ marginLeft: it.id === "opti" ? "auto" : undefined }}
+            <RowAction
+              glyph="E74D"
+              danger
+              label={tx("Uninstall now")}
+              desc={tx("Takes this mod out of the game and puts back what it replaced")}
               disabled={running}
               onClick={() => {
                 playBpSound("select");
                 auDo("uninstallOne", { id: it.id, name: it.name });
               }}
-            >
-              <Glyph code="E74D" size={14} />
-              <span>{t("oUninstall")}</span>
-            </button>
+            />
           )}
         </div>
       )}
-    </section>
+    </>
   );
 }
 
-function BpPick({
-  label,
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  value: string | undefined | null;
-  options: { value: string; label: string }[];
-  onChange: (v: string) => void;
-  disabled?: boolean;
-}) {
-  const btnRef = useRef<HTMLButtonElement | null>(null);
-  const curIdx = Math.max(0, options.findIndex((o) => o.value === (value ?? options[0]?.value)));
-  const current = options[curIdx] ?? options[0] ?? { value: "", label: "—" };
-  const canStep = !disabled && options.length > 1;
-
-  const stepBy = useCallback((delta: number) => {
-    if (!canStep) return;
-    const nextIdx = (curIdx + delta + options.length) % options.length;
-    const next = options[nextIdx];
-    if (next && next.value !== current.value) onChange(next.value);
-  }, [canStep, curIdx, options, current.value, onChange]);
-
-  const stepRef = useRef(stepBy);
-  stepRef.current = stepBy;
-
-  useEffect(() => {
-    const el = btnRef.current;
-    if (!el) return;
-    const onStep = (e: Event) => {
-      const dir = (e as CustomEvent<{ dir?: number }>).detail?.dir ?? 1;
-      stepRef.current(dir >= 0 ? 1 : -1);
-    };
-    el.addEventListener("bp-step", onStep);
-    return () => el.removeEventListener("bp-step", onStep);
-  }, []);
-
+function GameRows({ a, running }: { a: AutoState; running: boolean }) {
+  const ticked = (a.items ?? []).filter((i) => i.checked).length;
   return (
-    <button
-      ref={btnRef}
-      type="button"
-      className="bp-stepper-btn"
-      data-bp-stepper="1"
-      aria-label={`${label}: ${current.label}`}
-      disabled={!canStep}
-      onClick={() => {
-        playBpSound("select");
-        stepBy(1);
-      }}
-    >
-      <span className="bp-stepper-label">{label}</span>
-      <span className="bp-stepper-ctrl">
-        {canStep && <span className="bp-stepper-arrow" aria-hidden>‹</span>}
-        <span className="bp-stepper-val ellipsis">{current.label}</span>
-        {options.length > 1 && <span className="bp-stepper-idx">{curIdx + 1}/{options.length}</span>}
-        {canStep && <span className="bp-stepper-arrow" aria-hidden>›</span>}
-      </span>
-    </button>
+    <>
+      <h2 className="bp-ps-cat-title">{tx("All mods")}</h2>
+      <Note>{t("auSub")}</Note>
+      <div className="bp-ps-group">
+        <RowToggle
+          label={tx("Show what each mod sets")}
+          desc={tx("The settings each mod changes, under its options")}
+          on={!!a.details}
+          onChange={() => {
+            playBpSound("toggle");
+            auDo("details");
+          }}
+        />
+        <RowAction glyph="E72C" label={t("auReadAgain")} desc={tx("Looks at the game's folder again")} disabled={!!a.reading || running} onClick={() => { playBpSound("select"); auDo("refresh"); }} />
+        <RowAction glyph="E711" label={t("auClearAll")} disabled={ticked === 0 || !!a.busy} onClick={() => { playBpSound("select"); auDo("clear"); }} />
+        <RowAction glyph="E74D" danger label={t("mUninstallAll")} disabled={!!a.busy} onClick={() => { playBpSound("select"); auDo("uninstallAll"); }} />
+      </div>
+
+      {a.results && a.results.length > 0 && (
+        <div className="bp-ps-group">
+          <Head>{t("auResults")}</Head>
+          {a.results.map((r, i) => (
+            <RowInfo key={i} label={r.name} value={<span className={r.ok ? "bp-auto-ok" : "bp-auto-fail"}>{r.text}</span>} />
+          ))}
+        </div>
+      )}
+
+      {a.resolved && a.resolved.length > 0 && (
+        <div className="bp-ps-group">
+          <Head>{t("auResolved")}</Head>
+          {a.resolved.map((r, i) => (
+            <Note key={i}>{r}</Note>
+          ))}
+        </div>
+      )}
+
+      {a.notHere && a.notHere.length > 0 && (
+        <div className="bp-ps-group">
+          <Head>{t("auNotHere")}</Head>
+          {a.notHere.map((nh) => (
+            <RowInfo key={nh.name} label={nh.name} value={nh.why} />
+          ))}
+        </div>
+      )}
+    </>
   );
 }

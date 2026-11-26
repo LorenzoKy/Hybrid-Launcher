@@ -4,6 +4,7 @@ import { Glyph, StoreTile, Trophy } from "../icons";
 import { f, t, tx, useTx } from "../strings";
 import { playBpSound } from "./bpAudio";
 import { padActions } from "./bpPad";
+import "./bp-profile.css";
 
 export function BpProfile({ onOpenGame }: { onOpenGame: (id: string, tab?: "overview" | "achievements") => void }) {
   useTx();
@@ -170,7 +171,7 @@ export function BpProfile({ onOpenGame }: { onOpenGame: (id: string, tab?: "over
         {/* Last Two Weeks Activity */}
         <div className="bp-panel">
           <div className="row between" style={{ marginBottom: 12 }}>
-            <div className="bp-panel-title" style={{ margin: 0 }}>{t("theLastTwoWeeks")}</div>
+            <div className="bp-panel-title" style={{ margin: 0 }}>{tx("The last two weeks")}</div>
             {data.activity.total && <span className="bp-meta-pill">{data.activity.total}</span>}
           </div>
           <div className="bp-prof-bars">
@@ -195,7 +196,7 @@ export function BpProfile({ onOpenGame }: { onOpenGame: (id: string, tab?: "over
 
         {/* Connected Accounts & Launchers */}
         <div className="bp-panel">
-          <div className="bp-panel-title">{tx("Connected Accounts")}</div>
+          <div className="bp-panel-title">{tx("Connected accounts")}</div>
           <div className="bp-mods-list">
             {data.launchers.map((l) => (
               <div key={l.store} className="bp-mod-card" style={{ cursor: "default" }}>
@@ -213,7 +214,7 @@ export function BpProfile({ onOpenGame }: { onOpenGame: (id: string, tab?: "over
                     className="bp-chip-btn primary"
                     onClick={() => fire("profile.signIn", { store: l.store })}
                   >
-                    Sign In
+                    {tx("Sign in")}
                   </button>
                 )}
                 {l.signedIn && <span className="bp-mod-ver good">{tx("Linked")}</span>}
@@ -226,7 +227,7 @@ export function BpProfile({ onOpenGame }: { onOpenGame: (id: string, tab?: "over
       {/* Most Played & Recent Unlocks */}
       <div className="bp-detail-grid">
         <div className="bp-panel">
-          <div className="bp-panel-title">{t("mostPlayed")}</div>
+          <div className="bp-panel-title">{tx("Most played")}</div>
           {data.mostPlayed.length > 0 ? (
             <div className="bp-mods-list">
               {data.mostPlayed.map((g, i) => (
@@ -255,7 +256,7 @@ export function BpProfile({ onOpenGame }: { onOpenGame: (id: string, tab?: "over
 
         <div className="bp-panel">
           <div className="row between" style={{ marginBottom: 10 }}>
-            <div className="bp-panel-title" style={{ margin: 0 }}>{t("latestAchievements")}</div>
+            <div className="bp-panel-title" style={{ margin: 0 }}>{tx("Latest achievements")}</div>
             {data.unlocksWeek && <span className="bp-meta-pill">{data.unlocksWeek}</span>}
           </div>
           {data.unlocks.length > 0 ? (

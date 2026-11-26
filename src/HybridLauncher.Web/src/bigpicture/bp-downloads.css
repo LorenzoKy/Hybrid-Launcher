@@ -1,0 +1,125 @@
+/* Big Picture Downloads (BpDownloads.tsx, 3.0.0-rc.9): the frame of Settings (bp-settings.css) with its own content. Flat
+   on the background; the download in progress is the one wide band, everything else is rows and a cover grid. */
+
+.bp-dl2 .bp-ps-body { max-width: none; }
+.bp-dl2-count {
+  margin-left: auto;
+  min-width: 28px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: var(--ps-small);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.bp-dl2-hint { display: flex; align-items: center; gap: 14px; padding: 6px var(--ps-pad-x) 12px; font-size: var(--ps-small); color: var(--ps-dim); }
+.bp-dl2-clear { margin-left: 6px; padding: 4px 12px; border: 0; border-radius: 999px; font: inherit; color: rgba(255, 255, 255, 0.88); background: rgba(255, 255, 255, 0.08); cursor: pointer; }
+.bp-dl2-clear:hover, .bp-dl2-clear:focus-visible { background: rgba(255, 255, 255, 0.16); }
+
+.bp-dl2-empty { display: flex; flex-direction: column; gap: 10px; padding: clamp(16px, 3vh, 44px) var(--ps-pad-x); font-size: var(--ps-text); color: var(--ps-dim); }
+.bp-dl2-empty b { font-size: clamp(22px, 2.6vh, 38px); font-weight: 300; color: #fff; }
+.bp-dl2-empty .row { margin-top: 12px; }
+
+/* The download in progress: cover, name, a long thin bar, the numbers under it. */
+.bp-dl2-job {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(18px, 1.6vw, 32px);
+  padding: clamp(14px, 1.8vh, 26px) var(--ps-pad-x);
+  border-bottom: 1px solid var(--ps-line);
+}
+.bp-dl2-job.lead { padding-top: clamp(8px, 1vh, 14px); }
+.bp-dl2-cover { width: clamp(96px, 7.4vw, 150px); aspect-ratio: 2 / 3; border-radius: 10px; object-fit: cover; background: rgba(255, 255, 255, 0.06); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.bp-dl2-job.lead .bp-dl2-cover { width: clamp(130px, 10vw, 200px); }
+.bp-dl2-job-copy { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.bp-dl2-job-top { display: flex; align-items: baseline; gap: 16px; min-width: 0; }
+.bp-dl2-job-top b { font-size: clamp(22px, 2.5vh, 36px); font-weight: 400; color: #fff; }
+.bp-dl2-job.lead .bp-dl2-job-top b { font-size: clamp(28px, 3.2vh, 46px); font-weight: 300; }
+.bp-dl2-pct { margin-left: auto; font-size: var(--ps-text); font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.86); }
+.bp-dl2-job-meta { display: flex; gap: 22px; min-width: 0; font-size: var(--ps-small); color: var(--ps-dim); }
+.bp-dl2-job-acts { display: flex; gap: 10px; }
+
+.bp-dl2-bar { position: relative; height: 6px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.12); }
+.bp-dl2-job.lead .bp-dl2-bar { height: 8px; }
+.bp-dl2-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accentText, #fff); transition: width 400ms ease; }
+.bp-dl2-bar.paused > span { background: rgba(255, 255, 255, 0.5); }
+.bp-dl2-bar.bad > span { background: #ff7d6e; }
+
+/* Rows (finished, updates, folders, accounts): the row look of Settings. */
+.bp-dl2-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 1.2vw, 22px);
+  min-height: var(--ps-row);
+  padding: 8px var(--ps-pad-x);
+  border-radius: 8px;
+}
+.bp-dl2-row::after { content: ""; position: absolute; left: var(--ps-pad-x); right: var(--ps-pad-x); bottom: 0; height: 1px; background: var(--ps-line); }
+.bp-dl2-row:last-child::after { display: none; }
+.bp-dl2-row:focus-visible, .bp-dl2-row:focus-within { background: rgba(255, 255, 255, 0.06); outline: none; }
+.bp-dl2-thumb { width: clamp(42px, 3.4vw, 62px); aspect-ratio: 2 / 3; border-radius: 6px; object-fit: cover; flex: none; background: rgba(255, 255, 255, 0.06); }
+.bp-dl2-mark { width: 40px; display: grid; place-items: center; flex: none; opacity: 0.9; }
+.bp-dl2-row-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.bp-dl2-row-copy b { font-size: var(--ps-text); font-weight: 400; color: #fff; }
+.bp-dl2-row-copy span { font-size: var(--ps-small); color: var(--ps-dim); }
+.bp-dl2-tag { flex: none; font-size: var(--ps-small); color: var(--ps-dim); }
+.bp-dl2-tag.good { color: #6fdc8c; }
+
+.bp-dl2-toolbar { display: flex; align-items: center; gap: 12px; padding: 4px var(--ps-pad-x) 14px; }
+.bp-dl2-toolbar .bp-dl2-hint { padding: 0; }
+
+/* Your games: two rows of filter chips, then the covers. */
+.bp-dl2-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 var(--ps-pad-x) 10px; }
+.bp-dl2-filters-sep { width: 1px; height: 26px; margin: 0 8px; background: var(--ps-line); }
+.bp-dl2-flabel { font-size: var(--ps-small); color: var(--ps-dim); margin-right: 4px; }
+.bp-dl2-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: clamp(36px, 3.9vh, 52px);
+  padding: 0 clamp(14px, 1.1vw, 20px);
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: var(--ps-small);
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+.bp-dl2-chip:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.bp-dl2-chip.on { color: #111318; background: rgba(255, 255, 255, 0.92); }
+.bp-dl2-chip:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.bp-dl2-dot { width: 8px; height: 8px; border-radius: 50%; background: #6fdc8c; }
+
+.bp-dl2-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 10.5vw, 210px), 1fr));
+  gap: clamp(16px, 1.6vw, 28px) clamp(14px, 1.2vw, 22px);
+  padding: 4px var(--ps-pad-x) 24px;
+}
+.bp-dl2-tile { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: none; text-align: left; color: inherit; cursor: pointer; min-width: 0; }
+.bp-dl2-tile-art { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: 12px; overflow: hidden; background: rgba(255, 255, 255, 0.06); transition: transform 160ms ease, box-shadow 160ms ease; }
+.bp-dl2-tile-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bp-dl2-tile:hover .bp-dl2-tile-art { transform: translateY(-2px); }
+.bp-dl2-tile:focus-visible { outline: none; }
+.bp-dl2-tile:focus-visible .bp-dl2-tile-art { box-shadow: 0 0 0 3px #fff, 0 14px 34px rgba(0, 0, 0, 0.45); transform: translateY(-2px); }
+.bp-dl2-tile-deck { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: #6fdc8c; background: rgba(8, 10, 14, 0.72); }
+.bp-dl2-tile-name { font-size: clamp(15px, 1.55vh, 22px); color: rgba(255, 255, 255, 0.94); }
+.bp-dl2-tile-meta { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: clamp(12.5px, 1.25vh, 17px); color: var(--ps-dim); white-space: nowrap; }
+.bp-dl2-run.ok { color: #6fdc8c; }
+.bp-dl2-run.warn { color: #f5c451; }
+.bp-dl2-run.bad { color: #ff9a8e; }
+
+/* Storage: one block per drive. */
+.bp-dl2-drive { display: flex; flex-direction: column; gap: 10px; padding: clamp(12px, 1.6vh, 22px) var(--ps-pad-x); border-bottom: 1px solid var(--ps-line); border-radius: 8px; }
+.bp-dl2-drive:focus-visible { background: rgba(255, 255, 255, 0.06); outline: none; }
+.bp-dl2-drive-top { display: flex; align-items: baseline; gap: 16px; }
+.bp-dl2-drive-top b { font-size: var(--ps-text); font-weight: 400; color: #fff; }
+.bp-dl2-drive-top span { margin-left: auto; font-size: var(--ps-small); color: var(--ps-dim); }
+.bp-dl2-drive .bp-dl2-bar { height: 10px; }
+.bp-dl2-drive-sub { font-size: var(--ps-small); color: var(--ps-dim); }

@@ -27,6 +27,15 @@ public static class AppInfo
     static string? _dataRoot;
 
     /// <summary>A separate data folder (HL_DATA): a test instance, which must leave the user's own setup (start with Windows) alone.</summary>
+    /// <summary>
+    /// A copy started by the agents' test scripts (they set HL_MUTE_SOUNDS=1) or for a test (--selftest, HL_SELFTEST_ONLY,
+    /// HL_PERF, HL_DEMO, HL_SHOTS). It never starts the user's real games (GameLauncher). A test build the user opens himself
+    /// is not one.
+    /// </summary>
+    public static bool AgentTest { get; } = Environment.GetEnvironmentVariable("HL_MUTE_SOUNDS") == "1"
+        || Environment.GetCommandLineArgs().Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase))
+        || new[] { "HL_SELFTEST_ONLY", "HL_PERF", "HL_DEMO", "HL_SHOTS" }.Any(v => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(v)));
+
     public static bool SeparateData { get { _ = DataRoot; return !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HL_DATA")); } }
 
     /// <summary>

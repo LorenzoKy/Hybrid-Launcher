@@ -61,56 +61,63 @@ function tierColor(tier: string): string {
   }
 }
 
-const SHOWN = 4;
+const ICONS = 6;
 
 /**
- * The last session, above the game's tabs: when and how long, the achievements' progress, the ones unlocked in it. Hidden
- * once dismissed, until the next session.
+ * The last session, first card of the Overview side column: when, how long, the share of the total play time, and the
+ * achievements won in it as small pictures (their names and the overall progress are the Achievements card, not repeated
+ * here). Hidden once dismissed, until the next session.
  */
-export function PostGameSummary({ gameId, data, onOpenAch }: { gameId: string; data?: PostGameSummaryData | null; onOpenAch: () => void }) {
+export function PostGameSummary({ gameId, data, total, onOpenAch }: { gameId: string; data?: PostGameSummaryData | null; total?: string; onOpenAch: () => void }) {
   const { hidden, dismiss } = usePostGameDismissed(gameId, data?.key);
   if (!data || hidden) return null;
-  const pct = data.totalCount > 0 ? Math.round((data.unlockedCount / data.totalCount) * 100) : 0;
-  const shown = data.unlocks.slice(0, SHOWN);
-  const more = data.unlocks.length - shown.length;
+  const icons = data.unlocks.slice(0, ICONS);
+  const more = data.unlocks.length - icons.length;
+  const tiers: Record<string, number> = {};
+  for (const a of data.unlocks) tiers[a.tier] = (tiers[a.tier] ?? 0) + 1;
   return (
-    <section className="pg" aria-label={t("pgTitle")}>
+    <section className="dash-card pg" aria-label={t("pgTitle")}>
       <div className="pg-head">
-        <span className="pg-mark"><Glyph code="E823" size={16} /></span>
-        <div className="pg-titles">
-          <div className="pg-title">{t("pgTitle")}</div>
-          <div className="pg-sub">{data.duration ? `${data.when}  ·  ${f("pgPlayed", data.duration)}` : data.when}</div>
-        </div>
-        {data.totalCount > 0 && (
-          <button type="button" className="pg-progress" onClick={onOpenAch} title={t("pgAll")}>
-            <span className="pg-progress-text">
-              <Trophy size={13} tier="Gold" />
-              {f("pgAch", data.unlockedCount, data.totalCount)}
-              {data.unlocks.length > 0 && <b className="pg-new">{f("pgNew", data.unlocks.length)}</b>}
-            </span>
-            <span className="pg-bar"><i style={{ width: `${pct}%` }} /></span>
-          </button>
-        )}
+        <span className="pg-mark"><Glyph code="E823" size={15} /></span>
+        <span className="pg-title">{t("pgTitle")}</span>
         <button type="button" className="btn ghost icon-btn pg-close" title={t("pgHide")} aria-label={t("pgHide")} onClick={dismiss}>
-          <Glyph code="E711" size={11} />
+          <Glyph code="E711" size={10} />
         </button>
       </div>
-      {shown.length > 0 && (
-        <div className="pg-list">
-          {shown.map((a) => (
-            <button key={a.key} type="button" className="pg-row" onClick={onOpenAch}>
-              <span className="pg-ic" style={{ boxShadow: `0 0 0 1.5px ${tierColor(a.tier)}` }}>
-                {a.icon ? <img src={a.icon} alt="" loading="lazy" draggable={false} /> : <Trophy size={20} tier={a.tier as "Bronze" | "Silver" | "Gold"} />}
-              </span>
-              <span className="pg-copy">
-                <span className="pg-name ellipsis">{a.name}</span>
-                {a.description && <span className="pg-desc ellipsis">{a.description}</span>}
-              </span>
-              {a.percent != null && <span className="pg-rare">{f("pgRarity", a.percent)}</span>}
-            </button>
-          ))}
-          {more > 0 && <button type="button" className="link pg-more" onClick={onOpenAch}>{f("pgMore", more)}</button>}
+      <div className="pg-stats">
+        <div className="pg-stat">
+          <span className="pg-k">{data.when}</span>
+          <span className="pg-v">{data.duration || "—"}</span>
         </div>
+        {total && (
+          <div className="pg-stat">
+            <span className="pg-k">{t("gpPlayTime")}</span>
+            <span className="pg-v dim">{total}</span>
+          </div>
+        )}
+      </div>
+      {data.unlocks.length > 0 ? (
+        <button type="button" className="pg-won" onClick={onOpenAch} title={t("pgAll")}>
+          <span className="pg-won-top">
+            <Trophy size={14} tier="Gold" />
+            <b>{f("pgNew", data.unlocks.length)}</b>
+            <span className="pg-tiers">
+              {["Platinum", "Gold", "Silver", "Bronze"].filter((k) => tiers[k]).map((k) => (
+                <span key={k} style={{ color: tierColor(k) }}>{tiers[k]} {k === "Platinum" ? "P" : k[0]}</span>
+              ))}
+            </span>
+          </span>
+          <span className="pg-icons">
+            {icons.map((a) => (
+              <span key={a.key} className="pg-ic" style={{ boxShadow: `0 0 0 1.5px ${tierColor(a.tier)}` }} title={a.name + (a.percent != null ? " · " + f("pgRarity", a.percent) : "")}>
+                {a.icon ? <img src={a.icon} alt="" loading="lazy" draggable={false} /> : <Trophy size={18} tier={a.tier as "Bronze" | "Silver" | "Gold"} />}
+              </span>
+            ))}
+            {more > 0 && <span className="pg-ic more">+{more}</span>}
+          </span>
+        </button>
+      ) : (
+        <div className="pg-none muted">{t("pgNone")}</div>
       )}
     </section>
   );
@@ -204,5 +211,46 @@ export function BpPostGameCard({
         </button>
       )}
     </section>
+  );
+}
+
+/**
+ * The last session as one quiet line under the game's hero (3.0.0-rc.9; the side card moved Achievements down): when, how
+ * long, and the achievements won as a count with tiny pictures. Hidden once dismissed, until the next session.
+ */
+export function LastSessionLine({ gameId, data, onOpenAch, bp }: { gameId: string; data?: PostGameSummaryData | null; onOpenAch: () => void; bp?: boolean }) {
+  const { hidden, dismiss } = usePostGameDismissed(gameId, data?.key);
+  if (!data || hidden) return null;
+  const icons = data.unlocks.slice(0, 4);
+  return (
+    <div className={"ls-line" + (bp ? " bp" : "")} aria-label={t("pgTitle")}>
+      <span className="ls-dot" aria-hidden />
+      <span className="ls-k">{t("pgTitle")}</span>
+      <span className="ls-v">{data.when}</span>
+      {data.duration && (
+        <>
+          <span className="ls-sep">·</span>
+          <span className="ls-v">{data.duration}</span>
+        </>
+      )}
+      {data.unlocks.length > 0 && (
+        <>
+          <span className="ls-sep">·</span>
+          <button type="button" className="ls-ach" onClick={onOpenAch} title={t("pgAll")}>
+            <span className="ls-icons">
+              {icons.map((a) => (
+                <span key={a.key} className="ls-ic" style={{ boxShadow: `0 0 0 1px ${tierColor(a.tier)}` }}>
+                  {a.icon ? <img src={a.icon} alt="" loading="lazy" draggable={false} /> : <Trophy size={11} tier={a.tier as "Bronze" | "Silver" | "Gold"} />}
+                </span>
+              ))}
+            </span>
+            {f("pgNew", data.unlocks.length)}
+          </button>
+        </>
+      )}
+      <button type="button" className="ls-x" title={t("pgHide")} aria-label={t("pgHide")} onClick={dismiss}>
+        <Glyph code="E711" size={9} />
+      </button>
+    </div>
   );
 }

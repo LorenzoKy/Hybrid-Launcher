@@ -54,6 +54,8 @@ internal static class WebFeeds
         _registered = true;
         _ui = DispatcherQueue.GetForCurrentThread();
         ShellFeed.Register();
+        BpSounds.Register();
+        SysNotesFeed.Register();
         LibraryFeed.Register();
         DownloadsFeed.Register();
         HardwareFeed.Register();

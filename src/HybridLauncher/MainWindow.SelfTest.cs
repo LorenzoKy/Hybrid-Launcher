@@ -85,6 +85,15 @@ public sealed partial class MainWindow
         var realGames = AppState.VisibleGames.Where(g => !g.NotInstalled && !IsScratchGame(g)).ToList();
         Mem("start");
 
+        // run-perf -Only snappy: the timed walk alone (MainWindow.Snappy.cs), then the run ends.
+        if (only.Any(o => o.Equals("snappy", StringComparison.OrdinalIgnoreCase)))
+        {
+            try { await SnappyWebAsync(AppState.VisibleGames.Where(g => !g.NotInstalled).ToList()); }
+            catch (Exception ex) { Fail("snappy", ex.Message); }
+            End();
+            return;
+        }
+
         // ---------- the pages ----------
         await Do("library", OpenLibrary, 2500, "library");
         await Do("library search", () => SetSearchFromWeb("a"), 600, "library");
@@ -304,92 +313,66 @@ public sealed partial class MainWindow
             await Task.Delay(220);
         }, 300);
 
-        await Step("bigpicture autosetup controller", async () =>
+        // Since 3.0.0-rc.9 A on a Big Picture home tile STARTS the game: these steps open the game hub with Y (Details) and
+        // never press A or Y inside it (Y is Play there). The game on the home row may be one of the user's real games;
+        // GameLauncher also refuses to start anything but a fake game in a test copy (AppInfo.AgentTest).
+        async Task<bool> OpenHubAsync()
         {
-            if (await CountAsync(".bp-strip-card.active") == 0) return;
-            Pad(PadKey.A);
-            await Task.Delay(380);
-            Pad(PadKey.Right);
-            await Task.Delay(180);
-            Pad(PadKey.A);
-            await Task.Delay(550);
-            if (await CountAsync(".bp-auto-wrap") != 1) throw new InvalidOperationException("Auto-Setup did not open from Game Hub actions");
-
-            if (await CountAsync(".bp-auto-shell") == 1)
-            {
-                for (int i = 0; i < 4; i++)
-                {
-                    var inNav = await EvalStrAsync("document.activeElement?.closest('.bp-auto-nav') ? '1' : '0'");
-                    if (inNav == "1") break;
-                    Pad(PadKey.Down);
-                    await Task.Delay(180);
-                }
-                var navReached = await EvalStrAsync("document.activeElement?.closest('.bp-auto-nav') ? 'ok' : 'missed'");
-                if (navReached != "ok") throw new InvalidOperationException("Controller Down did not reach .bp-auto-nav");
-
-                Pad(PadKey.Right);
-                await Task.Delay(200);
-                var bodyReached = await EvalStrAsync("document.activeElement?.closest('.bp-auto-body') ? 'ok' : (document.activeElement?.className || 'none')");
-                if (bodyReached != "ok") throw new InvalidOperationException($"Right from .bp-auto-nav did not enter .bp-auto-body (focused: {bodyReached})");
-
-                Pad(PadKey.Down);
-                await Task.Delay(180);
-                var isStepper = await EvalStrAsync("document.activeElement?.matches('[data-bp-stepper]') ? '1' : '0'");
-                if (isStepper == "1")
-                {
-                    Pad(PadKey.Right);
-                    await Task.Delay(150);
-                }
-                var stillBody = await EvalStrAsync("document.activeElement?.closest('.bp-auto-body') ? 'ok' : 'escaped'");
-                if (stillBody != "ok") throw new InvalidOperationException("Controller focus left .bp-auto-body unexpectedly");
-
-                if (await CountAsync(".bp-auto-mod-actions button:not([disabled])") > 0)
-                {
-                    for (int i = 0; i < 6; i++)
-                    {
-                        var inRow = await EvalStrAsync("document.activeElement?.closest('.bp-auto-mod-actions') ? '1' : '0'");
-                        if (inRow == "1") break;
-                        Pad(PadKey.Down);
-                        await Task.Delay(140);
-                    }
-                    var rowHit = await EvalStrAsync("document.activeElement?.closest('.bp-auto-mod-actions') ? 'ok' : 'missed'");
-                    if (rowHit != "ok") throw new InvalidOperationException("Controller Down did not reach .bp-auto-mod-actions");
-                    Pad(PadKey.Right);
-                    await Task.Delay(140);
-                    Pad(PadKey.Left);
-                    await Task.Delay(140);
-                }
-
-                Pad(PadKey.B);
-                await Task.Delay(220);
-                var backToAutoNav = await EvalStrAsync("document.activeElement?.closest('.bp-auto-nav') ? 'ok' : (document.activeElement?.className || 'none')");
-                if (backToAutoNav != "ok") throw new InvalidOperationException($"Back (B) from .bp-auto-body did not return to .bp-auto-nav (focused: {backToAutoNav})");
-
-                // Up from top of auto-nav must reach hub-actions (Install / Read again / Clear / Uninstall all)
-                for (int i = 0; i < 8; i++)
-                {
-                    var inHub = await EvalStrAsync("document.activeElement?.closest('[data-bp-zone=\"hub-actions\"]') ? '1' : '0'");
-                    if (inHub == "1") break;
-                    Pad(PadKey.Up);
-                    await Task.Delay(140);
-                }
-                var hubReached = await EvalStrAsync("document.activeElement?.closest('[data-bp-zone=\"hub-actions\"]') ? 'ok' : 'missed'");
-                if (hubReached != "ok") throw new InvalidOperationException("Controller Up from .bp-auto-nav did not reach [data-bp-zone='hub-actions']");
-            }
-
+            if (await CountAsync(".bp-strip-card.active") == 0) return false;
+            Pad(PadKey.Y);
+            await Task.Delay(450);
+            return await CountAsync(".bp-detail-tab") > 0;
+        }
+        async Task BackHomeAsync()
+        {
             for (int i = 0; i < 3 && await CountAsync(".bp-carousel") == 0; i++)
             {
                 Pad(PadKey.B);
                 await Task.Delay(260);
             }
             if (await CountAsync(".bp-carousel") != 1) throw new InvalidOperationException("Did not return to Big Picture Home carousel via Pad(B)");
+        }
+
+        await Step("bigpicture autosetup controller", async () =>
+        {
+            if (!await OpenHubAsync()) throw new InvalidOperationException("Game Hub did not open via Pad(Y)");
+            for (int i = 0; i < 7 && await CountAsync(".bp-auto-ps") == 0; i++)
+            {
+                Pad(PadKey.RB);
+                await Task.Delay(260);
+            }
+            if (await CountAsync(".bp-auto-ps") != 1) throw new InvalidOperationException("Auto-Setup tab did not open via Pad(RB)");
+            // Wait for the plan (the game's folder is read in the background), then walk the mod list and its rows.
+            for (int i = 0; i < 20 && await CountAsync(".bp-auto-nav") == 0; i++) await Task.Delay(250);
+            if (await CountAsync(".bp-auto-nav") == 1)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    if (await EvalStrAsync("document.activeElement?.closest('.bp-auto-nav') ? '1' : '0'") == "1") break;
+                    Pad(PadKey.Down);
+                    await Task.Delay(180);
+                }
+                if (await EvalStrAsync("document.activeElement?.closest('.bp-auto-nav') ? 'ok' : 'missed'") != "ok")
+                    throw new InvalidOperationException("Controller Down did not reach .bp-auto-nav");
+                Pad(PadKey.Down);
+                await Task.Delay(180);
+                Pad(PadKey.Up);
+                await Task.Delay(180);
+                Pad(PadKey.Right);
+                await Task.Delay(220);
+                var body = await EvalStrAsync("document.activeElement?.closest('.bp-auto-body') ? 'ok' : (document.activeElement?.className || 'none')");
+                if (body != "ok") throw new InvalidOperationException($"Right from .bp-auto-nav did not enter .bp-auto-body (focused: {body})");
+                Pad(PadKey.Down);
+                await Task.Delay(180);
+                if (await EvalStrAsync("document.activeElement?.closest('.bp-auto-body') ? 'ok' : 'escaped'") != "ok")
+                    throw new InvalidOperationException("Controller focus left .bp-auto-body unexpectedly");
+            }
+            await BackHomeAsync();
         }, 300);
 
         await Step("bigpicture game hub tabs", async () =>
         {
-            if (await CountAsync(".bp-strip-card.active") == 0) return;
-            Pad(PadKey.A);
-            await Task.Delay(380);
+            if (!await OpenHubAsync()) throw new InvalidOperationException("Game Hub did not open via Pad(Y)");
             var seen = new HashSet<string>();
             for (int i = 0; i < 6; i++)
             {
@@ -404,8 +387,7 @@ public sealed partial class MainWindow
                 }
             }
             if (seen.Count < 5) throw new InvalidOperationException($"Expected >= 5 Game Hub tabs via RB, saw {seen.Count}");
-            Pad(PadKey.B);
-            await Task.Delay(260);
+            await BackHomeAsync();
         }, 300);
 
         await Step("bigpicture library controller", async () =>
@@ -421,25 +403,23 @@ public sealed partial class MainWindow
             if (focusOk != "ok") throw new InvalidOperationException("Focus lost inside Big Picture Library");
         }, 300);
 
+        // Moves only: no A in Downloads (it could start a download or an install of a real game).
         await Step("bigpicture downloads controller", async () =>
         {
-            for (int i = 0; i < 5 && await CountAsync(".bp-dl-subtabs") == 0; i++)
+            for (int i = 0; i < 5 && await CountAsync(".bp-dl2") == 0; i++)
             {
                 Pad(PadKey.RB);
                 await Task.Delay(260);
             }
-            if (await CountAsync(".bp-dl-subtabs") != 1) throw new InvalidOperationException("Downloads Hub (.bp-dl-subtabs) did not open via Pad(RB)");
+            if (await CountAsync(".bp-dl2") != 1) throw new InvalidOperationException("Downloads (.bp-dl2) did not open via Pad(RB)");
+            Pad(PadKey.Down);
+            await Task.Delay(180);
             Pad(PadKey.Right);
-            await Task.Delay(160);
-            Pad(PadKey.A);
-            await Task.Delay(240);
-            if (await CountAsync(".bp-dl-drive-grid") != 1) throw new InvalidOperationException("Downloads Storage sub-tab did not open via controller Right + A");
-            Pad(PadKey.Right);
-            await Task.Delay(160);
-            Pad(PadKey.A);
-            await Task.Delay(260);
+            await Task.Delay(180);
+            Pad(PadKey.Left);
+            await Task.Delay(180);
             var dlFocusOk = await EvalStrAsync("document.activeElement && document.activeElement !== document.body && document.activeElement.closest('.bp-root') ? 'ok' : 'lost'");
-            if (dlFocusOk != "ok") throw new InvalidOperationException("Focus lost inside Downloads Install Catalog");
+            if (dlFocusOk != "ok") throw new InvalidOperationException("Focus lost inside Big Picture Downloads");
         }, 300);
 
         await Step("bigpicture tabs", async () =>
@@ -454,34 +434,34 @@ public sealed partial class MainWindow
             {
                 var label = await EvalStrAsync("document.querySelector('.bp-nav-tab.on')?.textContent?.trim() || ''");
                 if (!string.IsNullOrEmpty(label)) seenTabs.Add(label);
-                if (await CountAsync(".bp-settings") == 1) break;
+                if (await CountAsync("[data-bp-zone=\"settings-nav\"]") == 1) break;
                 Pad(PadKey.RB);
                 await Task.Delay(260);
                 var focusOk = await EvalStrAsync("document.activeElement && document.activeElement !== document.body && document.activeElement.closest('.bp-root') ? 'ok' : 'lost'");
                 if (focusOk != "ok") throw new InvalidOperationException($"Focus lost while cycling top tabs at step {i}");
             }
             if (seenTabs.Count < 4) throw new InvalidOperationException($"Expected >= 4 distinct tabs via RB, saw {seenTabs.Count}");
-            if (await CountAsync(".bp-settings") != 1) throw new InvalidOperationException("Settings tab did not open via Pad(RB)");
+            if (await CountAsync("[data-bp-zone=\"settings-nav\"]") != 1) throw new InvalidOperationException("Settings tab did not open via Pad(RB)");
         }, 300);
 
         await Step("bigpicture settings controller", async () =>
         {
             Pad(PadKey.Down);
             await Task.Delay(220);
-            var inNav = await EvalStrAsync("document.activeElement?.closest('.bp-settings-nav') ? 'ok' : (document.activeElement?.className || 'none')");
+            var inNav = await EvalStrAsync("document.activeElement?.closest('[data-bp-zone=\"settings-nav\"]') ? 'ok' : (document.activeElement?.className || 'none')");
             if (inNav != "ok") throw new InvalidOperationException($"Down from Settings tab did not enter .bp-settings-nav (focused: {inNav})");
 
             Pad(PadKey.Down);
             await Task.Delay(200);
             Pad(PadKey.Right);
             await Task.Delay(220);
-            var inBody = await EvalStrAsync("document.activeElement?.closest('.bp-settings-body') ? 'ok' : (document.activeElement?.className || 'none')");
+            var inBody = await EvalStrAsync("document.activeElement?.closest('[data-bp-zone=\"settings-body\"]') ? 'ok' : (document.activeElement?.className || 'none')");
             if (inBody != "ok") throw new InvalidOperationException($"Right from .bp-settings-nav did not enter .bp-settings-body (focused: {inBody})");
 
             var before = await EvalStrAsync("document.activeElement?.tagName + ':' + (document.activeElement?.value || '')");
             Pad(PadKey.Down);
             await Task.Delay(200);
-            var curInfo = await EvalStrAsync("document.activeElement?.closest('.bp-settings-body') ? (document.activeElement.tagName + ':' + (document.activeElement.type || '')) : 'left'");
+            var curInfo = await EvalStrAsync("document.activeElement?.closest('[data-bp-zone=\"settings-body\"]') ? (document.activeElement.tagName + ':' + (document.activeElement.type || '')) : 'left'");
             if (curInfo == "left") throw new InvalidOperationException("Focus left .bp-settings-body on Down");
 
             if (curInfo == "INPUT:range")
@@ -493,7 +473,7 @@ public sealed partial class MainWindow
                 await Task.Delay(150);
                 Pad(PadKey.B);
                 await Task.Delay(220);
-                var bToNav = await EvalStrAsync("document.activeElement?.closest('.bp-settings-nav') ? 'ok' : (document.activeElement?.className || 'none')");
+                var bToNav = await EvalStrAsync("document.activeElement?.closest('[data-bp-zone=\"settings-nav\"]') ? 'ok' : (document.activeElement?.className || 'none')");
                 if (bToNav != "ok") throw new InvalidOperationException($"Back (B) from slider did not return to .bp-settings-nav (focused: {bToNav})");
                 Pad(PadKey.Right);
                 await Task.Delay(200);
@@ -505,7 +485,7 @@ public sealed partial class MainWindow
             {
                 Pad(PadKey.Left);
                 await Task.Delay(220);
-                var backToNav = await EvalStrAsync("document.activeElement?.closest('.bp-settings-nav') ? 'ok' : (document.activeElement?.className || 'none')");
+                var backToNav = await EvalStrAsync("document.activeElement?.closest('[data-bp-zone=\"settings-nav\"]') ? 'ok' : (document.activeElement?.className || 'none')");
                 if (backToNav != "ok") throw new InvalidOperationException($"Left from .bp-settings-body did not return to .bp-settings-nav (focused: {backToNav})");
             }
             else
@@ -542,7 +522,7 @@ public sealed partial class MainWindow
                 var stillInQam = await EvalStrAsync("document.activeElement?.closest('.bp-qam') ? 'ok' : 'escaped'");
                 if (stillInQam != "ok") throw new InvalidOperationException($"QAM tab RB step {i} lost focus outside .bp-qam");
             }
-            var tabChanged = await EvalStrAsync("Array.from(document.querySelectorAll('.bp-qam-tab')).findIndex(e => e.classList.contains('on')).toString()");
+            var tabChanged = await EvalStrAsync("Array.from(document.querySelectorAll('.bp-hub-tab')).findIndex(e => e.classList.contains('on')).toString()");
             if (tabChanged == "0" || tabChanged == "-1") throw new InvalidOperationException($"QAM RB did not switch tab (index: {tabChanged})");
 
             Pad(PadKey.B);
@@ -555,6 +535,9 @@ public sealed partial class MainWindow
             Pad(PadKey.View);
             await Task.Delay(350);
             if (await CountAsync(".bp-kb-key") < 10) throw new InvalidOperationException("Search on-screen keyboard did not open via Pad(View)");
+            // A only on a keyboard key: anywhere else (Play) it would start a game.
+            var onKey = await EvalStrAsync("document.activeElement?.closest('.bp-kb-key') ? 'ok' : (document.activeElement?.className || 'none')");
+            if (onKey != "ok") throw new InvalidOperationException($"Search keyboard opened without the focus on a key (focused: {onKey})");
             Pad(PadKey.A);
             await Task.Delay(180);
             var typed = await EvalStrAsync("document.querySelector('.bp-search-modal input')?.value?.length > 0 ? 'ok' : 'empty'");

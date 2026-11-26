@@ -575,7 +575,7 @@ function BpSteamGridDb({ id }: { id: string }) {
             >
               <Glyph code={KIND_GLYPH[x.kind] ?? "E8B9"} size={18} />
               <div className="grow" style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 15.5, fontWeight: 700 }}>{x.name}</div>
+                <div className="bp-sgdb-kind-name">{x.name}</div>
                 <div className="muted small ellipsis">{x.source}</div>
               </div>
             </button>

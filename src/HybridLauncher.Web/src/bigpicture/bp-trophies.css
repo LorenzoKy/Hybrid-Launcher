@@ -1,0 +1,197 @@
+/* A game's Achievements and Media tabs in Big Picture (3.0.0-rc.10), flat on the background as the console's trophy
+   list: no cards, sizes that follow the screen height (the --ps-* sizes of bp-settings.css). */
+
+.bp-tro {
+  padding: clamp(4px, 1vh, 16px) clamp(8px, 2vw, 40px) 6vh;
+}
+
+.bp-tro-head {
+  display: flex;
+  align-items: center;
+  gap: clamp(18px, 1.6vw, 32px);
+  padding: 0 var(--ps-pad-x);
+}
+
+.bp-tro-ring {
+  width: clamp(76px, 8vh, 120px);
+  height: clamp(76px, 8vh, 120px);
+}
+
+.bp-tro-ring .bp-trophy-ring-inner {
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+  background: #0e1017;
+  font-size: var(--ps-text);
+}
+
+.bp-tro-sum {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bp-tro-sum .bp-ps-cat-title {
+  padding: 0;
+  font-weight: 300;
+}
+
+.bp-tro-count {
+  font-size: var(--ps-text);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.bp-tro-tiers {
+  display: flex;
+  gap: clamp(18px, 1.8vw, 36px);
+}
+
+.bp-tro-tiers > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: calc(var(--ps-text) * 1.1);
+}
+
+.bp-tro-tiers strong {
+  font-weight: 500;
+}
+
+/* The filters: words that light up, the open one in white with a line under it. */
+.bp-tro-tabs {
+  display: flex;
+  gap: clamp(8px, 1vw, 18px);
+  margin: clamp(18px, 2.6vh, 36px) 0 clamp(6px, 1vh, 14px);
+  padding: 0 calc(var(--ps-pad-x) - 14px);
+}
+
+.bp-tro-tab {
+  position: relative;
+  padding: 10px 14px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  font-size: var(--ps-text);
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.bp-tro-tab span {
+  margin-left: 6px;
+  font-size: var(--ps-small);
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.bp-tro-tab:hover {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.bp-tro-tab.on {
+  color: #ffffff;
+}
+
+.bp-tro-tab.on::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: #ffffff;
+}
+
+/* One trophy per row. */
+.bp-tro-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.bp-tro-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 1.4vw, 26px);
+  min-height: calc(var(--ps-row) * 1.15);
+  padding: clamp(8px, 1vh, 14px) var(--ps-pad-x);
+  border-radius: 6px;
+  outline: none;
+}
+
+.bp-tro-row::after {
+  content: "";
+  position: absolute;
+  left: var(--ps-pad-x);
+  right: var(--ps-pad-x);
+  bottom: 0;
+  height: 1px;
+  background: var(--ps-line);
+}
+
+.bp-tro-row:last-child::after {
+  display: none;
+}
+
+.bp-tro-ic {
+  flex: none;
+  width: clamp(52px, 5.6vh, 84px);
+  height: clamp(52px, 5.6vh, 84px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.bp-tro-ic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bp-tro-row:not(.unlocked) .bp-tro-ic img {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.bp-tro-row:not(.unlocked) .bp-ps-label {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.bp-tro-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  font-size: var(--ps-small);
+  color: var(--ps-dim);
+}
+
+.bp-tro-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.bp-tro-none {
+  padding-top: clamp(10px, 1.6vh, 22px);
+}
+
+.bp-tro-shots {
+  margin-top: clamp(12px, 1.8vh, 26px);
+  padding: 0 var(--ps-pad-x);
+}
+
+body.pad-focus .bp-root .bp-tro .bp-tro-row:focus,
+.bp-tro .bp-tro-row:focus-visible,
+body.pad-focus .bp-root .bp-tro .bp-tro-tab:focus,
+.bp-tro .bp-tro-tab:focus-visible {
+  outline: none !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 0 22px rgba(255, 255, 255, 0.1) !important;
+}
