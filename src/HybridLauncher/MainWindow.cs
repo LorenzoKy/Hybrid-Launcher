@@ -539,6 +539,7 @@ public sealed partial class MainWindow
             var name = p.ProcessName.ToLowerInvariant();
             return name is "explorer" or "steam" or "steamwebhelper" or "epicgameslauncher" or "galaxyclient" or "galaxyclient helper"
                 or "ubisoftconnect" or "upc" or "eadesktop" or "launcher" or "xboxpcapp" or "gamebar" or "shellexperiencehost"
+                or "omniconsole" or "anyfse" or "shellhost" or "onexconsole"
                 or "searchhost" or "startmenuexperiencehost" or "lockapp" or "applicationframehost";
         }
         catch { return true; }

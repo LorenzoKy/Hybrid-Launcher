@@ -52,7 +52,7 @@ public static class FocusGuard
     public static bool IsGamingShellInFront()
     {
         var fg = GetForegroundWindow();
-        return fg != 0 && ProcessShortName(fg) is "omniconsole";
+        return fg != 0 && ProcessShortName(fg) is "omniconsole" or "anyfse" or "shellhost" or "onexconsole";
     }
 
     /// <summary>
@@ -164,7 +164,7 @@ public static class FocusGuard
         var cls = Class(hwnd);
         if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return true;
         var proc = ProcessShortName(hwnd);
-        return proc is "omniconsole" or "onexconsole" or "xboxpcapp" or "xboxgamebar" or "xboxgamebarwidgets"
+        return proc is "omniconsole" or "anyfse" or "shellhost" or "onexconsole" or "xboxpcapp" or "xboxgamebar" or "xboxgamebarwidgets"
             or "gamebar" or "gamebarftserver" or "applicationframehost" or "shellexperiencehost"
             or "startmenuexperiencehost" or "searchhost" or "explorer" or "lockapp" or "textinputhost" or "dwm"
             or "armourycrate" or "armourycratese" or "legionspace" or "msicenterm" or "ayaspace"
