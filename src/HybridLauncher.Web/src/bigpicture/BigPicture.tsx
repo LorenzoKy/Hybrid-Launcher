@@ -2075,7 +2075,7 @@ export function BigPicture() {
                       <span className="bp-ps5-ring-spin" />
                     </span>
                   )}
-                  <div className="bp-add-label ellipsis">{tx("Add Game")}</div>
+                  {addTileFocused && <div className="bp-strip-title ellipsis">{tx("Add Game")}</div>}
                 </div>
               </div>
             </section>

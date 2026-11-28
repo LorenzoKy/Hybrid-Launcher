@@ -19,29 +19,6 @@
   display: none;
 }
 
-.bp-root .bp-add-slot {
-  height: auto;
-  min-height: var(--bp-tile-on);
-  gap: 0;
-}
-
-.bp-root .bp-add-label {
-  margin-top: 15px;
-  padding: 0 2px;
-  width: 100%;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: #ffffff;
-  pointer-events: none;
-  transition: font-size 240ms var(--bp-ease), margin-top 240ms var(--bp-ease);
-}
-
-.bp-root .bp-add-slot.active .bp-add-label {
-  margin-top: 10px;
-  font-size: 18px;
-}
-
 .bp-root .bp-add-plus {
   width: 44px;
   height: 44px;
