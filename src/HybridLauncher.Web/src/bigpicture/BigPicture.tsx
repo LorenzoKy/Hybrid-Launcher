@@ -221,6 +221,15 @@ export function BigPicture() {
   const [detailGameId, setDetailGameId] = useState<string | null>(null);
   const [detailOwnedId, setDetailOwnedId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTab>("overview");
+  const detailTabRef = useRef<DetailTab>("overview");
+  detailTabRef.current = detailTab;
+  const [hubReturn, setHubReturn] = useState<{
+    prevTab: BpTab;
+    prevDetailGameId: string | null;
+    prevDetailOwnedId: string | null;
+    prevDetailTab: DetailTab;
+    qamTab: QamTab;
+  } | null>(null);
   const [settingsCat, setSettingsCat] = useState<SettingsCat | null>(null);
   const settingsBackRef = useRef<(() => boolean) | null>(null);
   const [qamOpen, setQamOpen] = useState(false);
@@ -413,7 +422,8 @@ export function BigPicture() {
       if (actionSheetGameId) bpEnsureFocus(".bp-action-sheet button");
       else if (helpOpen) bpEnsureFocus(".bp-help-modal button");
       else if (searchOpen) bpEnsureFocus(".bp-kb-key");
-      else if (detailGameId || detailOwnedId) bpEnsureFocus(".bp-play-btn");
+      else if (detailGameId || detailOwnedId)
+        bpEnsureFocus(detailTabRef.current === "achievements" ? ".bp-tro-tab.on, .bp-tro-row, .bp-play-btn" : ".bp-play-btn");
       else if (tab === "home") bpEnsureFocus(".bp-strip-card.active, .bp-add-card");
       else if (tab === "library") bpEnsureFocus(".bp-lib-tile, .bp-pill-filter.on");
       else if (tab === "downloads") bpEnsureFocus(".bp-dl2 .bp-ps-cat.on");
@@ -647,6 +657,7 @@ export function BigPicture() {
   const activeSession = activeGame ? live.sessions[activeGame.id] : undefined;
 
   const toggleQam = useCallback((forcedTab?: QamTab) => {
+    setHubReturn(null);
     setQamOpen((prev) => {
       const next = forcedTab ? true : !prev;
       if (forcedTab) setQamTab(forcedTab);
@@ -726,8 +737,38 @@ export function BigPicture() {
     }
   }, [allGames, selectedId]);
 
+  const openAchievementsFromHub = useCallback((gameId: string) => {
+    setHubReturn({
+      prevTab: tab,
+      prevDetailGameId: detailGameId,
+      prevDetailOwnedId: detailOwnedId,
+      prevDetailTab: detailTab,
+      qamTab,
+    });
+    setQamOpen(false);
+    fire("bp.achFromHub", { gameId });
+    openGameHub(gameId, "achievements");
+    window.setTimeout(() => bpEnsureFocus(".bp-tro-tab.on, .bp-tro-row, .bp-play-btn"), 40);
+  }, [tab, detailGameId, detailOwnedId, detailTab, qamTab, openGameHub]);
+
+  const openProfileFromHub = useCallback(() => {
+    setHubReturn({
+      prevTab: tab,
+      prevDetailGameId: detailGameId,
+      prevDetailOwnedId: detailOwnedId,
+      prevDetailTab: detailTab,
+      qamTab,
+    });
+    setQamOpen(false);
+    setDetailGameId(null);
+    setDetailOwnedId(null);
+    setTab("profile");
+    playBpSound("select");
+  }, [tab, detailGameId, detailOwnedId, detailTab, qamTab]);
+
   const cycleMainTab = useCallback((dir: -1 | 1) => {
     playBpSound("tab");
+    setHubReturn(null);
     setDetailGameId(null);
     setDetailOwnedId(null);
     setTab((cur) => {
@@ -751,7 +792,17 @@ export function BigPicture() {
         } else if (searchOpen) setSearchOpen(false);
         else if (qamOpen) setQamOpen(false);
         else if (tab === "settings" && settingsBackRef.current?.()) return;
-        else if (detailGameId) setDetailGameId(null);
+        else if (hubReturn && (detailGameId || detailOwnedId || tab === "profile")) {
+          const ret = hubReturn;
+          setHubReturn(null);
+          setTab(ret.prevTab);
+          setDetailGameId(ret.prevDetailGameId);
+          setDetailOwnedId(ret.prevDetailOwnedId);
+          setDetailTab(ret.prevDetailTab);
+          setQamTab(ret.qamTab);
+          setQamOpen(true);
+          playBpSound("qamOpen");
+        } else if (detailGameId) setDetailGameId(null);
         else if (detailOwnedId) setDetailOwnedId(null);
         else if (tab !== "home") setTab("home");
         else toggleQam("power");
@@ -844,6 +895,7 @@ export function BigPicture() {
     searchOpen,
     qamOpen,
     qamTab,
+    hubReturn,
     detailGameId,
     detailOwnedId,
     detailTab,
@@ -987,6 +1039,16 @@ export function BigPicture() {
         installed: false,
       };
     }
+    const ap = profile?.achProgress.find((x) => x.id === detailOwnedId);
+    if (ap) {
+      return {
+        id: ap.id,
+        name: ap.title,
+        store: card?.storeLabel?.toLowerCase() ?? "steam",
+        cover: ap.cover,
+        installed: false,
+      };
+    }
     const unl = profile?.unlocks.find((u) => u.gameId === detailOwnedId);
     if (unl) {
       return {
@@ -1013,7 +1075,7 @@ export function BigPicture() {
       cover: "",
       installed: false,
     };
-  }, [detailOwnedId, owned?.items, lib?.owned, profile?.mostPlayed, profile?.unlocks, cards]);
+  }, [detailOwnedId, owned?.items, lib?.owned, profile?.mostPlayed, profile?.achProgress, profile?.unlocks, cards]);
   const ownedCard = detailOwnedGame ? cards[detailOwnedGame.id] : undefined;
   const ownedDetails = detailOwnedGame ? detailsMap[detailOwnedGame.id] : undefined;
   const heroImageUrl = detailOwnedGame
@@ -1262,6 +1324,7 @@ export function BigPicture() {
                   className={"bp-nav-tab" + (on ? " on" : "")}
                   onClick={() => {
                     playBpSound("tab");
+                    setHubReturn(null);
                     setDetailGameId(null);
                     setDetailOwnedId(null);
                     setTab(item.id);
@@ -1315,7 +1378,9 @@ export function BigPicture() {
             className="bp-profile-chip"
             onClick={() => {
               playBpSound("tab");
+              setHubReturn(null);
               setDetailGameId(null);
+              setDetailOwnedId(null);
               setTab("profile");
             }}
             title={profileChip?.hasProfile ? profileChip.name : tx("Profile")}
@@ -2852,11 +2917,15 @@ export function BigPicture() {
           setQamOpen(false);
         }}
         onOpenSettings={(cat) => {
+          setHubReturn(null);
           setDetailGameId(null);
+          setDetailOwnedId(null);
           setTab("settings");
           const map: Record<string, SettingsCat> = { display: "display", controller: "controller", appearance: "sound", hardware: "system", power: "power", cloud: "cloud" };
           setSettingsCat(cat ? map[cat] ?? null : null);
         }}
+        onOpenGameAchievements={openAchievementsFromHub}
+        onOpenProfile={openProfileFromHub}
         padLayout={padLayout}
         glyphPref={glyphPref}
         onGlyphPrefChange={setGlyphMode}
@@ -2878,13 +2947,19 @@ export function BigPicture() {
       <BpFooter
         layout={padLayout}
         searchOpen={searchOpen}
+        qamOpen={qamOpen}
         overlay={qamOpen || searchOpen || !!lightboxUrl || !!actionSheetGameId || helpOpen || pickerOpen}
-        inner={!!detailGameId || tab !== "home"}
-        defaultA={searchOpen ? t("bpKey") : detailGameId ? t("bpSelect") : tab === "home" ? t("bpGameHub") : tab === "settings" ? t("bpSelect") : t("open")}
-        game={!searchOpen && activeGame && (tab === "home" || !!detailGameId) ? { playLabel: activeSession === "running" ? t("stop") : t("play"), onPlay: () => launchGame(activeGame.id), onOptions: () => setActionSheetGameId(activeGame.id) } : null}
+        inner={!!detailGameId || !!detailOwnedId || tab !== "home"}
+        defaultA={searchOpen ? t("bpKey") : qamOpen ? t("bpSelect") : (detailGameId || detailOwnedId) ? t("bpSelect") : tab === "home" ? t("bpGameHub") : tab === "settings" ? t("bpSelect") : t("open")}
+        game={!searchOpen && !qamOpen && activeGame && (tab === "home" || !!detailGameId) ? { playLabel: activeSession === "running" ? t("stop") : t("play"), onPlay: () => launchGame(activeGame.id), onOptions: () => setActionSheetGameId(activeGame.id) } : null}
         onSpace={() => setSearchText((s) => s + " ")}
         onBackspace={() => setSearchText((s) => s.slice(0, -1))}
         onTabs={(d) => cycleMainTab(d)}
+        onQamTab={(d) => {
+          playBpSound("tab");
+          const i = QAM_TABS.findIndex((q) => q.id === qamTab);
+          setQamTab(QAM_TABS[(i + d + QAM_TABS.length) % QAM_TABS.length].id);
+        }}
         onSearch={() => setSearchOpen(true)}
         onQam={() => toggleQam()}
       />
@@ -2938,6 +3013,7 @@ export { PadGlyph };
 function BpFooter(p: {
   layout: PadLayout;
   searchOpen: boolean;
+  qamOpen: boolean;
   overlay: boolean;
   inner: boolean;
   defaultA: string;
@@ -2945,6 +3021,7 @@ function BpFooter(p: {
   onSpace: () => void;
   onBackspace: () => void;
   onTabs: (dir: -1 | 1) => void;
+  onQamTab: (dir: -1 | 1) => void;
   onSearch: () => void;
   onQam: () => void;
 }) {
@@ -2958,28 +3035,40 @@ function BpFooter(p: {
   // A game under the focus (a tile anywhere, an owned game to install), else the game the home screen shows.
   const pad = (k: "X" | "Y") => () => onNativeBpPadKey(k);
   // A game tile: A starts it (installs one that is not installed), Y opens its details.
-  const tileA = f.gameTile ? (f.owned ? t("install") : p.game?.playLabel ?? t("play")) : null;
-  const focusGame = f.gameTile ? { y: tx("Details"), x: t("options") } : f.owned ? { y: t("install"), x: t("options") } : f.tile ? { y: p.game?.playLabel ?? t("play"), x: t("options") } : null;
+  const tileA = !p.qamOpen && f.gameTile ? (f.owned ? t("install") : p.game?.playLabel ?? t("play")) : null;
+  const focusGame = p.qamOpen ? null : f.gameTile ? { y: tx("Details"), x: t("options") } : f.owned ? { y: t("install"), x: t("options") } : f.tile ? { y: p.game?.playLabel ?? t("play"), x: t("options") } : null;
   const x = p.searchOpen ? { label: t("bpBackspace"), run: p.onBackspace } : acts.x ?? (focusGame ? { label: focusGame.x, run: pad("X") } : p.game ? { label: t("options"), run: p.game.onOptions } : null);
   const y = p.searchOpen ? { label: t("bpSpace"), run: p.onSpace } : acts.y ?? (focusGame ? { label: focusGame.y, run: pad("Y") } : p.game ? { label: p.game.playLabel, run: p.game.onPlay } : null);
   return (
-    <footer className="bp-footer">
+    <footer className={"bp-footer" + (p.qamOpen ? " hub-open" : "")}>
       <div className="bp-footer-left bp-footer-dock">
         <PadPrompt size={26} button="A" label={tileA ?? acts.a ?? p.defaultA} layout={p.layout} />
-        {y && <PadPrompt size={26} button="Y" label={y.label} layout={p.layout} onClick={y.run} />}
-        {x && <PadPrompt size={26} button="X" label={x.label} layout={p.layout} onClick={x.run} />}
-      </div>
-      <div className="bp-footer-right bp-footer-dock">
-        {!p.overlay && (
-          <span className="bp-prompt bp-prompt-pair">
-            <button type="button" className="bp-prompt-glyph" onClick={() => p.onTabs(-1)}><PadGlyph button="LB" layout={p.layout} size={26} /></button>
-            <button type="button" className="bp-prompt-glyph" onClick={() => p.onTabs(1)}><PadGlyph button="RB" layout={p.layout} size={26} /></button>
-            <span>{t("bpSwitchTab")}</span>
-          </span>
+        {p.qamOpen && (
+          <>
+            <PadPrompt size={26} button="B" label={t("close")} layout={p.layout} onClick={() => onNativeBpPadKey("B")} />
+            <span className="bp-prompt bp-prompt-pair">
+              <button type="button" className="bp-prompt-glyph" onClick={() => p.onQamTab(-1)}><PadGlyph button="LB" layout={p.layout} size={26} /></button>
+              <button type="button" className="bp-prompt-glyph" onClick={() => p.onQamTab(1)}><PadGlyph button="RB" layout={p.layout} size={26} /></button>
+              <span>{tx("Section")}</span>
+            </span>
+          </>
         )}
-        <PadPrompt size={26} button="Menu" label={t("bpQuick")} layout={p.layout} onClick={p.onQam} />
-        <PadPrompt size={26} button="B" label={p.overlay ? t("close") : p.inner ? t("back") : t("bpPower")} layout={p.layout} onClick={() => onNativeBpPadKey("B")} />
+        {!p.qamOpen && y && <PadPrompt size={26} button="Y" label={y.label} layout={p.layout} onClick={y.run} />}
+        {!p.qamOpen && x && <PadPrompt size={26} button="X" label={x.label} layout={p.layout} onClick={x.run} />}
       </div>
+      {!p.qamOpen && (
+        <div className="bp-footer-right bp-footer-dock">
+          {!p.overlay && (
+            <span className="bp-prompt bp-prompt-pair">
+              <button type="button" className="bp-prompt-glyph" onClick={() => p.onTabs(-1)}><PadGlyph button="LB" layout={p.layout} size={26} /></button>
+              <button type="button" className="bp-prompt-glyph" onClick={() => p.onTabs(1)}><PadGlyph button="RB" layout={p.layout} size={26} /></button>
+              <span>{t("bpSwitchTab")}</span>
+            </span>
+          )}
+          <PadPrompt size={26} button="Menu" label={t("bpQuick")} layout={p.layout} onClick={p.onQam} />
+          <PadPrompt size={26} button="B" label={p.overlay ? t("close") : p.inner ? t("back") : t("bpPower")} layout={p.layout} onClick={() => onNativeBpPadKey("B")} />
+        </div>
+      )}
     </footer>
   );
 }

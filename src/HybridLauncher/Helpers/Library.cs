@@ -8,7 +8,7 @@ using HybridLauncher.Core.Steam;
 namespace HybridLauncher.Helpers;
 
 /// <summary>What the library sorts and filters on, per game, gathered in the background once per session.</summary>
-public sealed record GameStats(long Minutes, DateTime? LastPlayed, int AchUnlocked, int AchTotal, List<string>? Tags);
+public sealed record GameStats(long Minutes, DateTime? LastPlayed, int AchUnlocked, int AchTotal, List<string>? Tags, string? LatestAch = null);
 
 /// <summary>One unlocked achievement of a game in the library (the Library's "Latest achievements" panel).</summary>
 public sealed record RecentUnlock(Game Game, Achievement Item, DateTime At);
@@ -55,6 +55,13 @@ public static class Library
         .Select(a => new RecentUnlock(game, a, a.UnlockedAt!.Value.ToLocalTime()))
         .OrderByDescending(u => u.At);
 
+    /// <summary>Display name of the newest timestamped unlock in <paramref name="set"/>, or null when none carries a timestamp.</summary>
+    static string? LatestUnlockName(AchievementSet set) => set.Items
+        .Where(a => a.Unlocked && a.UnlockedAt is not null && !string.IsNullOrWhiteSpace(a.Name))
+        .OrderByDescending(a => a.UnlockedAt!.Value)
+        .Select(a => a.Name)
+        .FirstOrDefault();
+
     static int _unlockRun;
 
     /// <summary>Reads every game's unlocks again, off the UI thread (local files only).</summary>
@@ -68,14 +75,14 @@ public static class Library
             await Task.Delay(3000);
             if (run != Volatile.Read(ref _unlockRun) || App.ShuttingDown) return;
             var all = new List<RecentUnlock>();
-            var counts = new Dictionary<string, (int Unlocked, int Total)>(StringComparer.OrdinalIgnoreCase);
+            var counts = new Dictionary<string, (int Unlocked, int Total, string? Latest)>(StringComparer.OrdinalIgnoreCase);
             foreach (var g in games)
             {
                 try
                 {
                     if (SteamAchievements.ReadFor(g) is not { Total: > 0 } set) continue;
                     all.AddRange(UnlocksOf(g, set));
-                    counts[g.Id] = (set.UnlockedCount, set.Total);
+                    counts[g.Id] = (set.UnlockedCount, set.Total, LatestUnlockName(set));
                 }
                 catch (Exception ex) { Log.Warn($"Library unlocks for {g.Name}: {ex.Message}"); }
             }
@@ -88,7 +95,7 @@ public static class Library
                 _merged = null;
                 _unlocksWeek = week;
                 foreach (var (id, c) in counts)
-                    if (Stats.TryGetValue(id, out var old)) Stats[id] = old with { AchUnlocked = c.Unlocked, AchTotal = c.Total };
+                    if (Stats.TryGetValue(id, out var old)) Stats[id] = old with { AchUnlocked = c.Unlocked, AchTotal = c.Total, LatestAch = c.Latest };
                 UnlocksChanged?.Invoke();
             });
         });
@@ -160,13 +167,15 @@ public static class Library
                     {
                         var play = Playtime.Get(g, settings[g.Id]);
                         int unlocked = 0, total = 0;
+                        string? latest = null;
                         if (SteamAchievements.ReadFor(g) is { Total: > 0 } set)
                         {
                             unlocked = set.UnlockedCount;
                             total = set.Total;
+                            latest = LatestUnlockName(set);
                             quickUnlocks.AddRange(UnlocksOf(g, set));
                         }
-                        quick[g.Id] = new GameStats(play.Minutes, play.LastPlayed, unlocked, total, null);
+                        quick[g.Id] = new GameStats(play.Minutes, play.LastPlayed, unlocked, total, null, latest);
                     }
                     catch (Exception ex) { Log.Warn($"Library stats for {g.Name}: {ex.Message}"); }
                 }
@@ -192,10 +201,12 @@ public static class Library
                 {
                     var play = Playtime.Get(g, settings[g.Id]);
                     int unlocked = 0, total = 0;
+                    string? latest = null;
                     if (SteamAchievements.ReadFor(g) is { Total: > 0 } set)
                     {
                         unlocked = set.UnlockedCount;
                         total = set.Total;
+                        latest = LatestUnlockName(set);
                         unlocks.AddRange(UnlocksOf(g, set));
                     }
                     List<string>? tags = null;
@@ -205,7 +216,7 @@ public static class Library
                         tags = await Pcgw.GetUpscalerTagsAsync(g, appIdForWiki);
                     }
                     catch (Exception ex) { Log.Warn($"Library tags for {g.Name}: {ex.Message}"); }
-                    results[g.Id] = new GameStats(play.Minutes, play.LastPlayed, unlocked, total, tags);
+                    results[g.Id] = new GameStats(play.Minutes, play.LastPlayed, unlocked, total, tags, latest);
                 }
                 catch (Exception ex) { Log.Warn($"Library stats for {g.Name}: {ex.Message}"); }
             }
@@ -319,16 +330,18 @@ public static class Library
                 {
                     var play = Playtime.Get(g, settings[g.Id]);
                     int got = 0, total = 0;
+                    string? latest = null;
                     if (g is { Store: GameStore.Steam, SteamAppId: { } app } && steamAch && SteamAchievements.Read(app) is { Total: > 0 } set)
                     {
                         got = set.UnlockedCount;
                         total = set.Total;
+                        latest = LatestUnlockName(set);
                         unlocks.AddRange(UnlocksOf(g, set));
                     }
                     else if (play.Minutes > 0 && (g.Store == GameStore.Steam && steamAch || g.Store == GameStore.Gog && gogAch || g.Store == GameStore.Epic && epicAch))
                         online.Add(g);
                     if (play.Minutes > 0 || total > 0 || play.LastPlayed is not null)
-                        results[g.Id] = new GameStats(play.Minutes, play.LastPlayed, got, total, null);
+                        results[g.Id] = new GameStats(play.Minutes, play.LastPlayed, got, total, null, latest);
                 }
                 catch (Exception ex) { Log.Warn($"Owned stats for {g.Name}: {ex.Message}"); }
             }
@@ -359,10 +372,11 @@ public static class Library
                     else if (Core.Accounts.GogAchievements.ProductId(g) is { } gog) set = await Core.Accounts.GogAchievements.ReadAsync(gog, CancellationToken.None);
                     else if (g.Store == GameStore.Epic) set = await EpicStats.ReadAsync(g, CancellationToken.None, TimeSpan.FromHours(6));
                     if (set is not { Total: > 0 }) return;
+                    var latest = LatestUnlockName(set);
                     lock (results)
                     {
                         var old = results.GetValueOrDefault(g.Id);
-                        results[g.Id] = old is null ? new GameStats(0, null, set.UnlockedCount, set.Total, null) : old with { AchUnlocked = set.UnlockedCount, AchTotal = set.Total };
+                        results[g.Id] = old is null ? new GameStats(0, null, set.UnlockedCount, set.Total, null, latest) : old with { AchUnlocked = set.UnlockedCount, AchTotal = set.Total, LatestAch = latest };
                         unlocks.AddRange(UnlocksOf(g, set));
                     }
                 }
@@ -407,10 +421,11 @@ public static class Library
                     set = await Core.Achievements.XboxAchievements.LoadAsync(g, cts.Token);
                 if (set is not { Total: > 0 }) return;
                 Core.Achievements.AchievementCache.Save(g, set);
+                var latest = LatestUnlockName(set);
                 lock (results)
                 {
                     var old = results.GetValueOrDefault(g.Id);
-                    results[g.Id] = old is null ? new GameStats(0, null, set.UnlockedCount, set.Total, null) : old with { AchUnlocked = set.UnlockedCount, AchTotal = set.Total };
+                    results[g.Id] = old is null ? new GameStats(0, null, set.UnlockedCount, set.Total, null, latest) : old with { AchUnlocked = set.UnlockedCount, AchTotal = set.Total, LatestAch = latest };
                     // The copy kept may already have given this game's unlocks (ReadFor): the fresh ones replace them.
                     unlocks.RemoveAll(u => u.Game.Id == g.Id);
                     unlocks.AddRange(UnlocksOf(g, set));

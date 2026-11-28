@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using HybridLauncher.Core;
 using HybridLauncher.Core.Accounts;
+using HybridLauncher.Core.Achievements;
 using HybridLauncher.Core.Media;
 using HybridLauncher.Helpers;
 
@@ -23,8 +24,15 @@ internal static class ProfileFeed
     {
         Library.StatsReady += Changed;
         Library.OwnedStatsReady += Changed;
+        Library.UnlocksChanged += Changed;
         Profiles.Changed += Changed;
         AppState.GamesChanged += Changed;
+
+        WebBridge.On("bp.achFromHub", a =>
+        {
+            var id = WebBridge.Str(a, "gameId");
+            if (!string.IsNullOrEmpty(id)) Log.Info($"BigPicture Hub -> Achievements: gameId={id}");
+        });
 
         WebBridge.On("profile.switch", a =>
         {
@@ -279,17 +287,33 @@ internal static class ProfileFeed
         var achAll = rows.Where(r => r.Stats.AchTotal > 0 && !IsHidden(r.Game))
             .OrderByDescending(r => (double)r.Stats.AchUnlocked / r.Stats.AchTotal)
             .ThenByDescending(r => r.Stats.AchUnlocked).ToList();
+        var topAch = achAll.Take(10).ToList();
+        Dictionary<string, string>? historyLatest = null;
+        if (topAch.Any(r => r.Stats.AchUnlocked > 0 && string.IsNullOrWhiteSpace(r.Stats.LatestAch)))
+        {
+            historyLatest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var h in AchievementHistory.All())
+                if (!string.IsNullOrWhiteSpace(h.GameId) && !string.IsNullOrWhiteSpace(h.Name))
+                    historyLatest.TryAdd(h.GameId, h.Name);
+        }
         var achProgress = new JsonArray();
-        foreach (var r in achAll.Take(10))
+        foreach (var r in topAch)
         {
             double share = (double)r.Stats.AchUnlocked / r.Stats.AchTotal;
+            string? latest = !string.IsNullOrWhiteSpace(r.Stats.LatestAch)
+                ? r.Stats.LatestAch
+                : r.Stats.AchUnlocked > 0 && historyLatest is not null && historyLatest.TryGetValue(r.Game.Id, out var hn) ? hn : null;
             achProgress.Add((JsonNode)new JsonObject
             {
                 ["id"] = r.Game.Id,
                 ["title"] = r.Game.Title,
+                ["cover"] = CoverUrl(r.Game),
+                ["unlocked"] = r.Stats.AchUnlocked,
+                ["total"] = r.Stats.AchTotal,
                 ["share"] = share,
                 ["platinum"] = share >= 1,
                 ["text"] = $"{r.Stats.AchUnlocked} / {r.Stats.AchTotal}  ·  {share * 100:0}%",
+                ["latest"] = latest,
             });
         }
 
@@ -297,6 +321,7 @@ internal static class ProfileFeed
         var unlocks = new JsonArray();
         foreach (var u in Library.Unlocks.Take(8))
         {
+            string tier = u.Item.GlobalPercent switch { null or >= 30 => "Bronze", >= 10 => "Silver", _ => "Gold" };
             unlocks.Add((JsonNode)new JsonObject
             {
                 ["name"] = u.Item.Name,
@@ -304,7 +329,9 @@ internal static class ProfileFeed
                 ["game"] = u.Game.Title,
                 ["gameId"] = u.Game.Id,
                 ["when"] = u.At.ToString("d MMM"),
-                ["icon"] = u.Item.IconUrl,
+                ["at"] = new DateTimeOffset(u.At).ToUnixTimeMilliseconds(),
+                ["tier"] = tier,
+                ["icon"] = WebFiles.Img(u.Item.IconUrl, "ach"),
             });
         }
         int weekUnlocks = Library.UnlocksThisWeek + Library.OwnedUnlocksThisWeek;
@@ -411,6 +438,15 @@ internal static class ProfileFeed
             ["mostPlayedHasMore"] = playedVisible.Count > 8 || rows.Any(r => IsHidden(r.Game)),
             ["achProgress"] = achProgress,
             ["achProgressHasMore"] = achAll.Count > 10,
+            ["achSummary"] = new JsonObject
+            {
+                ["unlocked"] = got,
+                ["total"] = all,
+                ["avg"] = Math.Round(avg),
+                ["perfect"] = perfect,
+                ["tracked"] = achAll.Count,
+                ["gamesCount"] = games.Count,
+            },
             ["perfectNote"] = perfect > 0 ? L.N(perfect, "{0} perfect game", "{0} perfect games") : "",
             ["unlocks"] = unlocks,
             ["unlocksWeek"] = weekUnlocks > 0 ? L.N(weekUnlocks, "{0} this week", "{0} this week") : "",

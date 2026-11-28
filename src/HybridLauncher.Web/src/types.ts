@@ -235,10 +235,37 @@ export interface ProfileState {
   };
   mostPlayed: { id: string; title: string; cover: string; share: number; time: string }[];
   mostPlayedHasMore: boolean;
-  achProgress: { id: string; title: string; share: number; platinum: boolean; text: string }[];
+  achProgress: {
+    id: string;
+    title: string;
+    cover: string;
+    unlocked: number;
+    total: number;
+    share: number;
+    platinum: boolean;
+    text: string;
+    latest: string | null;
+  }[];
   achProgressHasMore: boolean;
+  achSummary?: {
+    unlocked: number;
+    total: number;
+    avg: number;
+    perfect: number;
+    tracked: number;
+    gamesCount: number;
+  };
   perfectNote: string;
-  unlocks: { name: string; description: string; game: string; gameId: string; when: string; icon: string | null }[];
+  unlocks: {
+    name: string;
+    description: string;
+    game: string;
+    gameId: string;
+    when: string;
+    at?: number;
+    tier?: "Bronze" | "Silver" | "Gold";
+    icon: string | null;
+  }[];
   unlocksWeek: string;
   launchers: { store: string; label: string; folder: boolean; count: string; note: string; signedIn: boolean; canSignIn: boolean }[];
 }

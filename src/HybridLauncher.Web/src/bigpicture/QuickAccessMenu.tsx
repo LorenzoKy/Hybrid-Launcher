@@ -12,20 +12,79 @@ import type { FriendsData, InboxItem, SysNote } from "../types";
 import { requestBpPower } from "./BpSettings";
 import { isBpSoundEnabled, playBpSound, setBpSoundEnabled } from "./bpAudio";
 import { BpThemePicker } from "./BpThemePicker";
-import { bpFocusElement } from "./bpPad";
+import { bpFocusElement, padActions } from "./bpPad";
 import { ControllerIcon, detectControllerKind, PadLogo, type PadLayout } from "./GamepadGlyphs";
 import "./bp-hub.css";
 
-export type QamTab = "notifications" | "friends" | "quick" | "theme" | "system" | "power";
+export type QamTab = "notifications" | "friends" | "achievements" | "quick" | "theme" | "system" | "power";
 
 export const QAM_TABS: { id: QamTab; label: string; glyph: string }[] = [
   { id: "notifications", get label() { return tx("Alerts"); }, glyph: "EA8F" },
   { id: "friends", get label() { return tx("Friends"); }, glyph: "E716" },
+  { id: "achievements", get label() { return tx("Trophies"); }, glyph: "trophy" },
   { id: "quick", get label() { return tx("Display"); }, glyph: "E7F4" },
   { id: "theme", get label() { return tx("Theme"); }, glyph: "E790" },
   { id: "system", get label() { return tx("PC"); }, glyph: "E950" },
   { id: "power", get label() { return tx("Power"); }, glyph: "E7E8" },
 ];
+
+function coverInitials(title: string): string {
+  const words = title.trim().split(/[\s:–—-]+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return title.trim().slice(0, 2).toUpperCase() || "?";
+}
+
+function HubAchCover({ src, title }: { src?: string | null; title: string }) {
+  const [bad, setBad] = useState(!src);
+  useEffect(() => { setBad(!src); }, [src]);
+  return (
+    <span className="bp-ach-cover">
+      {!bad && src ? (
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />
+      ) : (
+        <span className="bp-ach-cover-mark">{coverInitials(title)}</span>
+      )}
+    </span>
+  );
+}
+
+function HubAchIcon({ src, tier }: { src?: string | null; tier?: "Bronze" | "Silver" | "Gold" }) {
+  const [bad, setBad] = useState(!src);
+  useEffect(() => { setBad(!src); }, [src]);
+  const tierCls = tier === "Gold" ? " gold" : tier === "Silver" ? " silver" : tier === "Bronze" ? " bronze" : "";
+  return (
+    <span className={"bp-ach-ic-block" + (bad || !src ? tierCls : "")}>
+      {!bad && src ? (
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />
+      ) : (
+        <Glyph code="trophy" size={15} />
+      )}
+    </span>
+  );
+}
+
+function formatRelativeTime(atMs: number | undefined, fallbackWhen: string, nowMs: number): string {
+  if (!atMs || !Number.isFinite(atMs)) return fallbackWhen;
+  const diffMin = Math.floor((nowMs - atMs) / 60000);
+  if (diffMin < 0) return fallbackWhen;
+  if (diffMin < 2) return tx("Just now");
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) {
+    const dAt = new Date(atMs);
+    const dNow = new Date(nowMs);
+    if (dAt.toDateString() === dNow.toDateString()) return `${diffHr}h ago`;
+    return tx("Yesterday");
+  }
+  const startToday = new Date(nowMs);
+  startToday.setHours(0, 0, 0, 0);
+  const startAt = new Date(atMs);
+  startAt.setHours(0, 0, 0, 0);
+  const days = Math.round((startToday.getTime() - startAt.getTime()) / 86400000);
+  if (days === 1) return tx("Yesterday");
+  if (days < 7) return `${days}d ago`;
+  return fallbackWhen;
+}
 
 /** A switch tile of the top row: icon, name, state; lit with the accent when on. */
 function HubSwitch(p: { icon: ReactNode; label: string; state: string; on?: boolean; pressed?: boolean; onClick: () => void }) {
@@ -93,6 +152,8 @@ export function QuickAccessMenu({
   onTabChange,
   onClose,
   onOpenSettings,
+  onOpenGameAchievements,
+  onOpenProfile,
   padLayout,
   glyphPref,
   onGlyphPrefChange,
@@ -103,6 +164,8 @@ export function QuickAccessMenu({
   onTabChange: (t: QamTab) => void;
   onClose: () => void;
   onOpenSettings: (section?: string) => void;
+  onOpenGameAchievements: (gameId: string) => void;
+  onOpenProfile?: () => void;
   padLayout: PadLayout;
   glyphPref: "auto" | PadLayout;
   onGlyphPrefChange: (v: "auto" | PadLayout) => void;
@@ -348,7 +411,7 @@ export function QuickAccessMenu({
                 }}
                 title={qt.label}
               >
-                <Glyph code={qt.glyph} size={20} />
+                <Glyph code={qt.glyph} size={qt.glyph === "trophy" ? 17 : 20} />
                 <span>{qt.label}</span>
                 {badge > 0 && <span className={"bp-hub-badge" + (qt.id === "friends" ? " good" : "")}>{badge > 9 ? "9+" : badge}</span>}
               </button>
@@ -486,6 +549,137 @@ export function QuickAccessMenu({
               )}
             </>
           )}
+
+          {tab === "achievements" && (() => {
+            const summary = profile?.achSummary;
+            const totalGames = summary?.gamesCount ?? ((profile?.mostPlayed.length ?? 0) + (profile?.achProgress.length ?? 0));
+            const achTotal = summary?.total ?? 0;
+            const achUnlocked = summary?.unlocked ?? 0;
+            const achAvg = summary?.avg ?? 0;
+            const achPerfect = summary?.perfect ?? 0;
+            const trackedCount = summary?.tracked ?? (profile?.achProgress.length ?? 0);
+            const topGames = (profile?.achProgress ?? []).slice(0, 3);
+            const recentUnlocks = (profile?.unlocks ?? []).slice(0, 3);
+            const hasAnything = achTotal > 0 || topGames.length > 0 || recentUnlocks.length > 0;
+            const profileBtn = onOpenProfile ? (
+              <button
+                type="button"
+                className="bp-hub-link"
+                ref={padActions({ a: tx("Open profile") })}
+                onClick={onOpenProfile}
+              >
+                {tx("Profile")}
+                <Glyph code="E76C" size={11} />
+              </button>
+            ) : undefined;
+
+            return (
+              <>
+                <HubHead action={profileBtn}>{tx("Achievements")}</HubHead>
+                {!profile ? (
+                  <div className="bp-hub-empty"><div className="spinner" /></div>
+                ) : !hasAnything ? (
+                  totalGames === 0 ? (
+                    <HubEmpty
+                      glyph="trophy"
+                      title={tx("No games in your library yet")}
+                      sub={tx("Add a game or sign in to a launcher to track achievements.")}
+                    />
+                  ) : (
+                    <HubEmpty
+                      glyph="trophy"
+                      title={tx("No achievements tracked")}
+                      sub={tx("Play a game with achievements or sign in to a launcher in Profile.")}
+                    />
+                  )
+                ) : (
+                  <>
+                    {achTotal > 0 && (
+                      <div className="bp-hub-stat bp-ach-summary">
+                        <span className="bp-hub-row-ic"><Glyph code="trophy" size={17} /></span>
+                        <span className="bp-hub-row-copy">
+                          <span className="bp-hub-field-top">
+                            <span className="bp-hub-row-lbl">
+                              {ftx("{0} / {1} unlocked", achUnlocked.toLocaleString(), achTotal.toLocaleString())}
+                              <span className="bp-ach-summary-sub">· {ftx("{0} perfect", achPerfect)}</span>
+                            </span>
+                            <span className="bp-hub-row-val">{Math.round(achAvg)}%</span>
+                          </span>
+                          <span className="bp-hub-meter ach">
+                            <span style={{ width: `${Math.max(0, Math.min(100, Math.round(achAvg)))}%` }} />
+                          </span>
+                        </span>
+                      </div>
+                    )}
+
+                    {topGames.length > 0 && (
+                      <>
+                        <div className="bp-hub-sub">{tx("Games")} · {ftx("{0} tracked", trackedCount)}</div>
+                        {topGames.map((g, idx) => {
+                          const isZero = g.unlocked === 0;
+                          const pct = g.total > 0 ? Math.max(0, Math.min(100, Math.round((g.unlocked / g.total) * 100))) : 0;
+                          const isLast = idx === topGames.length - 1 && recentUnlocks.length === 0;
+                          return (
+                            <button
+                              key={g.id}
+                              type="button"
+                              ref={padActions({ a: tx("Open achievements") })}
+                              className={"bp-hub-row bp-ach-game" + (isZero ? " empty" : "") + (isLast ? " no-div" : "")}
+                              onClick={() => onOpenGameAchievements(g.id)}
+                            >
+                              <HubAchCover src={g.cover} title={g.title} />
+                              <span className="bp-hub-row-copy">
+                                <span className="bp-hub-field-top">
+                                  <span className="bp-hub-row-lbl">{g.title}</span>
+                                  <span className="bp-hub-row-val">
+                                    {g.unlocked} / {g.total}
+                                    <Glyph code="E76C" size={11} className="bp-ach-game-chev" />
+                                  </span>
+                                </span>
+                                <span className="bp-hub-meter ach thin">
+                                  <span style={{ width: `${pct}%` }} />
+                                </span>
+                                {g.latest ? (
+                                  <span className="bp-hub-row-sub">{ftx("Latest: {0}", g.latest)}</span>
+                                ) : isZero ? (
+                                  <span className="bp-hub-row-sub">{tx("No unlocks yet")}</span>
+                                ) : null}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </>
+                    )}
+
+                    {recentUnlocks.length > 0 && (
+                      <>
+                        <div className="bp-hub-sub">
+                          {tx("Recent unlocks")}
+                          {profile.unlocksWeek ? ` · ${profile.unlocksWeek}` : ""}
+                        </div>
+                        {recentUnlocks.map((u, idx) => (
+                          <button
+                            key={`${u.gameId}-${u.name}-${idx}`}
+                            type="button"
+                            ref={padActions({ a: tx("Open achievements") })}
+                            className={"bp-hub-row bp-ach-unlock" + (idx === recentUnlocks.length - 1 ? " no-div" : "")}
+                            onClick={() => onOpenGameAchievements(u.gameId)}
+                          >
+                            <HubAchIcon src={u.icon} tier={u.tier} />
+                            <span className="bp-hub-row-copy">
+                              <span className="bp-hub-row-lbl">{u.name}</span>
+                              <span className="bp-hub-row-sub">{u.game}</span>
+                            </span>
+                            <span className="bp-ach-time">{formatRelativeTime(u.at, u.when, now.getTime())}</span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </>
+                )}
+              </>
+            );
+          })()}
 
           {tab === "quick" && (
             <>
