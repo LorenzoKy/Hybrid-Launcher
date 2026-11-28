@@ -57,6 +57,7 @@ internal static class WebFeeds
         BpSounds.Register();
         SysNotesFeed.Register();
         LibraryFeed.Register();
+        AddGameFeed.Register();
         DownloadsFeed.Register();
         HardwareFeed.Register();
         ProfileFeed.Register();

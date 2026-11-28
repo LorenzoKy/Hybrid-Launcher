@@ -686,7 +686,7 @@ function moveDirection(dir: "Up" | "Down" | "Left" | "Right") {
 
   // Scroll page stage smoothly if already at bottom/top edge of scrollable content
   if (dir === "Up" || dir === "Down") {
-    const scroller = scope.querySelector<HTMLElement>(".bp-main, .bp-qam-body") ?? scope;
+    const scroller = scope.querySelector<HTMLElement>(".bp-picker-list, .bp-main, .bp-qam-body") ?? scope;
     bpAnimateScroll(scroller, { top: getPendingTop(scroller) + (dir === "Down" ? 220 : -220) });
   }
 }
@@ -822,7 +822,7 @@ export function onNativeBpPadKey(key: BpButtonKey) {
       }
       case "LT":
       case "RT": {
-        const scroller = scope.querySelector<HTMLElement>(".bp-main, .bp-qam-body");
+        const scroller = scope.querySelector<HTMLElement>(".bp-picker-list, .bp-main, .bp-qam-body");
         if (scroller) bpAnimateScroll(scroller, { top: getPendingTop(scroller) + (key === "RT" ? 1 : -1) * Math.round(scroller.clientHeight * 0.72) });
         break;
       }

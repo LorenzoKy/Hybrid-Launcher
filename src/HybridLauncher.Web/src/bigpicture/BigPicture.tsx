@@ -19,13 +19,16 @@ import { BpProfile } from "./BpProfile";
 import { BpDownloads } from "./BpDownloads";
 import { CrispImg } from "./CrispImg";
 import { BpPopups } from "./BpPopups";
+import { BpAddGamePicker } from "./BpAddGamePicker";
 import { BpSettings, type ConfirmModeState, type SettingsCat } from "./BpSettings";
 import {
   bpEnsureFocus,
+  bpFocusElement,
   focusedPadActions,
   onBpFocusChange,
   bpScrollElementIntoView,
   onNativeBpPadKey,
+  padActions,
   registerBpHandlers,
   subscribeBpPadState,
   setBpPadCapture,
@@ -42,6 +45,7 @@ import "./bp-auto.css";
 import "./bp-trophies.css";
 import "./bp-read.css";
 import "./bp-props.css";
+import "./bp-add-game.css";
 
 type BpTab = "home" | "library" | "downloads" | "profile" | "settings";
 type LibFilter = "all" | "installed" | "notInstalled" | "favs" | "modded";
@@ -230,6 +234,12 @@ export function BigPicture() {
   const [achFilter, setAchFilter] = useState<AchFilter>("all");
   const [selectedId, setSelectedId] = useState<string>("");
   const [libraryTileFocused, setLibraryTileFocused] = useState(false);
+  const [addTileFocused, setAddTileFocused] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pendingFocusGameId, setPendingFocusGameId] = useState<string | null>(null);
+  const [justAddedGameId, setJustAddedGameId] = useState<string | null>(null);
+  const pickerBackRef = useRef<(() => void) | null>(null);
+  const pickerPageRef = useRef<((dir: -1 | 1) => void) | null>(null);
   const [cards, setCards] = useState<Record<string, BpCardData>>({});
   const [detailsMap, setDetailsMap] = useState<Record<string, BpDetailsData>>({});
   const [feedMap, setFeedMap] = useState<Record<string, BpFeedData>>({});
@@ -375,7 +385,14 @@ export function BigPicture() {
     return out;
   }, [lib, shell?.sidebar.flatGames]);
 
-  const homeCarouselGames = useMemo(() => allGames.slice(0, 14), [allGames]);
+  const homeCarouselGames = useMemo(() => {
+    const base = allGames.slice(0, 14);
+    if (justAddedGameId && !base.some((g) => g.id === justAddedGameId)) {
+      const added = allGames.find((g) => g.id === justAddedGameId);
+      if (added) return [...base.slice(0, 13), added];
+    }
+    return base;
+  }, [allGames, justAddedGameId]);
 
   useEffect(() => {
     if (!selectedId || !allGames.some((g) => g.id === selectedId)) {
@@ -391,19 +408,42 @@ export function BigPicture() {
 
   // Initial console focus when entering Big Picture or switching top-level views / overlays
   useEffect(() => {
+    if (pickerOpen) return;
     const id = window.setTimeout(() => {
       if (actionSheetGameId) bpEnsureFocus(".bp-action-sheet button");
       else if (helpOpen) bpEnsureFocus(".bp-help-modal button");
       else if (searchOpen) bpEnsureFocus(".bp-kb-key");
       else if (detailGameId || detailOwnedId) bpEnsureFocus(".bp-play-btn");
-      else if (tab === "home") bpEnsureFocus(".bp-strip-card.active");
+      else if (tab === "home") bpEnsureFocus(".bp-strip-card.active, .bp-add-card");
       else if (tab === "library") bpEnsureFocus(".bp-lib-tile, .bp-pill-filter.on");
       else if (tab === "downloads") bpEnsureFocus(".bp-dl2 .bp-ps-cat.on");
       else if (tab === "settings") bpEnsureFocus(".bp-settings-cat.on");
       else bpEnsureFocus();
     }, 16);
     return () => window.clearTimeout(id);
-  }, [tab, detailGameId, detailOwnedId, searchOpen, actionSheetGameId, helpOpen]);
+  }, [tab, detailGameId, detailOwnedId, searchOpen, actionSheetGameId, helpOpen, pickerOpen]);
+
+  // Move focus directly onto a newly added local game once the library refresh renders it
+  useEffect(() => {
+    if (pickerOpen || !pendingFocusGameId) return;
+    if (!allGames.some((g) => g.id === pendingFocusGameId)) return;
+    const targetId = pendingFocusGameId;
+    let cancelled = false;
+    const raf = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const el = rootRef.current?.querySelector<HTMLElement>(
+        `[data-bp-game="${CSS.escape(targetId)}"]`,
+      );
+      if (el) {
+        bpFocusElement(el, "smooth", document.body.classList.contains("pad-focus"));
+        setPendingFocusGameId(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [pickerOpen, pendingFocusGameId, allGames, tab]);
 
   // Ensure controller focus is always restored cleanly whenever WebView2 regains focus (e.g., after Game Bar closes)
   useEffect(() => {
@@ -644,6 +684,7 @@ export function BigPicture() {
     }
     playBpSound("select");
     setLibraryTileFocused(false);
+    setAddTileFocused(false);
     setAchFilter("all");
     setSelectedId(id);
     setDetailOwnedId(null);
@@ -651,6 +692,25 @@ export function BigPicture() {
     setDetailTab(initialTab);
     rootRef.current?.querySelector(".bp-main")?.scrollTo({ top: 0, behavior: "smooth" });
   }, [allGames, openOwnedView]);
+
+  const openAddGamePicker = useCallback(() => {
+    playBpSound("select");
+    setPickerOpen(true);
+  }, []);
+
+  const handleGameAdded = useCallback((id: string) => {
+    setPickerOpen(false);
+    setJustAddedGameId(id);
+    setPendingFocusGameId(id);
+    setLibraryTileFocused(false);
+    setAddTileFocused(false);
+    setSelectedId(id);
+  }, []);
+
+  const handlePickerClose = useCallback(() => {
+    setPickerOpen(false);
+    window.setTimeout(() => bpEnsureFocus("[data-bp-add-game]"), 30);
+  }, []);
 
   const pickSurpriseGame = useCallback(() => {
     if (allGames.length === 0) return;
@@ -681,6 +741,7 @@ export function BigPicture() {
     registerBpHandlers({
       onBack: () => {
         if (lightboxUrl) setLightboxUrl(null);
+        else if (pickerOpen) pickerBackRef.current?.();
         else if (actionSheetGameId) {
           setActionSheetGameId(null);
           window.setTimeout(() => bpEnsureFocus(), 40);
@@ -696,7 +757,9 @@ export function BigPicture() {
         else toggleQam("power");
       },
       onPlay: () => {
+        if (pickerOpen) return;
         const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl?.closest("[data-bp-add-game]")) return;
         const ownedTile = activeEl?.closest<HTMLElement>("[data-bp-owned]");
         if (ownedTile?.dataset.bpOwned) {
           playBpSound("launch");
@@ -708,6 +771,8 @@ export function BigPicture() {
         if (id) launchGame(id);
       },
       onOptions: (anchor) => {
+        if (pickerOpen) return;
+        if (anchor?.closest("[data-bp-add-game]")) return;
         if (tab !== "home" && tab !== "library" && tab !== "downloads" && !detailGameId && !detailOwnedId) return;
         const ownedEl = anchor?.closest<HTMLElement>("[data-bp-owned]");
         if (ownedEl?.dataset.bpOwned) {
@@ -721,18 +786,25 @@ export function BigPicture() {
         setActionSheetGameId(id);
       },
       onDetails: (anchor) => {
+        if (pickerOpen) return;
         const owned = anchor.dataset.bpOwned;
         if (owned) openOwnedView(owned);
         else if (anchor.dataset.bpGame) openGameHub(anchor.dataset.bpGame, "overview");
       },
       onSearch: () => {
+        if (pickerOpen) return;
         playBpSound("select");
         setSearchOpen((v) => !v);
       },
       onQam: () => {
+        if (pickerOpen) return;
         toggleQam();
       },
       onShoulder: (dir) => {
+        if (pickerOpen) {
+          pickerPageRef.current?.(dir);
+          return;
+        }
         if (qamOpen) {
           playBpSound("tab");
           const i = QAM_TABS.findIndex((q) => q.id === qamTab);
@@ -754,8 +826,11 @@ export function BigPicture() {
         }
         cycleMainTab(dir);
       },
-      onSurprise: pickSurpriseGame,
+      onSurprise: () => {
+        if (!pickerOpen) pickSurpriseGame();
+      },
       onHelp: () => {
+        if (pickerOpen) return;
         playBpSound("select");
         setHelpOpen((v) => !v);
       },
@@ -763,6 +838,7 @@ export function BigPicture() {
     return () => registerBpHandlers(null);
   }, [
     lightboxUrl,
+    pickerOpen,
     actionSheetGameId,
     helpOpen,
     searchOpen,
@@ -851,6 +927,7 @@ export function BigPicture() {
 
   const selectCarouselGame = (id: string, scrollFromClickEl?: HTMLElement | null) => {
     setLibraryTileFocused(false);
+    setAddTileFocused(false);
     if (selectedId !== id) {
       playBpSound("nav");
       setSelectedId(id);
@@ -859,9 +936,18 @@ export function BigPicture() {
   };
 
   const focusLibraryStripTile = () => {
+    setAddTileFocused(false);
     if (!libraryTileFocused) {
       playBpSound("nav");
       setLibraryTileFocused(true);
+    }
+  };
+
+  const focusAddStripTile = () => {
+    setLibraryTileFocused(false);
+    if (!addTileFocused) {
+      playBpSound("nav");
+      setAddTileFocused(true);
     }
   };
 
@@ -1879,7 +1965,7 @@ export function BigPicture() {
               <div className="bp-carousel">
                 {homeCarouselGames.map((g) => {
                   const isSelectedGame = activeGame?.id === g.id;
-                  const active = isSelectedGame && !libraryTileFocused;
+                  const active = isSelectedGame && !libraryTileFocused && !addTileFocused;
                   const state = live.sessions[g.id];
                   return (
                     <div key={g.id} className={"bp-strip-slot" + (active ? " active" : "")}>
@@ -1958,6 +2044,38 @@ export function BigPicture() {
                     </span>
                   )}
                   {libraryTileFocused && <div className="bp-strip-lib-label">{tx("Game library")}</div>}
+                </div>
+
+                <div className={"bp-strip-slot bp-add-slot" + (addTileFocused ? " active" : "")}>
+                  <button
+                    type="button"
+                    data-bp-add-game=""
+                    data-bp-active={addTileFocused ? "true" : undefined}
+                    className={"bp-strip-card bp-add-card" + (addTileFocused ? " active" : "")}
+                    ref={padActions({ a: tx("Add Game") })}
+                    onFocus={() => focusAddStripTile()}
+                    onClick={() => openAddGamePicker()}
+                    title={tx("Add Game")}
+                    aria-label={tx("Add Game")}
+                  >
+                    <svg
+                      className="bp-add-plus"
+                      viewBox="0 0 48 48"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M24 12v24M12 24h24" />
+                    </svg>
+                  </button>
+                  {addTileFocused && (
+                    <span className="bp-ps5-ring" aria-hidden>
+                      <span className="bp-ps5-ring-spin" />
+                    </span>
+                  )}
+                  <div className="bp-add-label ellipsis">{tx("Add Game")}</div>
                 </div>
               </div>
             </section>
@@ -2351,7 +2469,8 @@ export function BigPicture() {
               }
 
               const showOwnedInAll = libFilter === "all" && uninstalledLibrary.length > 0;
-              if (filteredGames.length === 0 && !showOwnedInAll) {
+              const showAddTile = (libFilter === "all" || libFilter === "installed") && searchText.trim() === "";
+              if (filteredGames.length === 0 && !showOwnedInAll && !showAddTile) {
                 return <div className="bp-empty">{tx("No games match this filter.")}</div>;
               }
               return (
@@ -2391,6 +2510,31 @@ export function BigPicture() {
                     );
                   })}
                   {showOwnedInAll && uninstalledLibrary.map(renderOwnedTile)}
+                  {showAddTile && (
+                    <button
+                      type="button"
+                      data-bp-add-game=""
+                      className="bp-lib-tile bp-add-tile"
+                      ref={padActions({ a: tx("Add Game") })}
+                      onClick={() => openAddGamePicker()}
+                      aria-label={tx("Add Game")}
+                    >
+                      <div className="bp-lib-art">
+                        <svg
+                          className="bp-add-plus"
+                          viewBox="0 0 48 48"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M24 12v24M12 24h24" />
+                        </svg>
+                      </div>
+                      <div className="bp-lib-title ellipsis">{tx("Add Game")}</div>
+                    </button>
+                  )}
                 </div>
               );
             })()}
@@ -2719,12 +2863,22 @@ export function BigPicture() {
         padName={shell?.system?.gamepad.names[0]}
       />
 
+      {/* Full-screen Big Picture "Add Game" Executable Picker */}
+      <BpAddGamePicker
+        open={pickerOpen}
+        padLayout={padLayout}
+        backRef={pickerBackRef}
+        pageRef={pickerPageRef}
+        onClose={handlePickerClose}
+        onAdded={handleGameAdded}
+      />
+
       {/* The bar at the bottom: what the buttons do where the focus is, nothing else (PS5's and Steam's way). */}
       <BpPopups />
       <BpFooter
         layout={padLayout}
         searchOpen={searchOpen}
-        overlay={qamOpen || searchOpen || !!lightboxUrl || !!actionSheetGameId || helpOpen}
+        overlay={qamOpen || searchOpen || !!lightboxUrl || !!actionSheetGameId || helpOpen || pickerOpen}
         inner={!!detailGameId || tab !== "home"}
         defaultA={searchOpen ? t("bpKey") : detailGameId ? t("bpSelect") : tab === "home" ? t("bpGameHub") : tab === "settings" ? t("bpSelect") : t("open")}
         game={!searchOpen && activeGame && (tab === "home" || !!detailGameId) ? { playLabel: activeSession === "running" ? t("stop") : t("play"), onPlay: () => launchGame(activeGame.id), onOptions: () => setActionSheetGameId(activeGame.id) } : null}

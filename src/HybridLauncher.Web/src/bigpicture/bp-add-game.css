@@ -1,0 +1,393 @@
+/* Big Picture "Add Game" tile & full-screen executable picker overlay.
+   Matches the approved mockup (docs/mockups/add-game-tile.html) and CRT-safe dark surfaces. */
+
+/* ---------- Add Game Tile (Games Carousel & Library Grid) ---------- */
+
+.bp-root .bp-add-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 24px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background:
+    radial-gradient(90% 80% at 22% 14%, color-mix(in srgb, var(--accent, #783ce6) 11%, transparent), transparent 66%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.045) 0%, rgba(20, 22, 32, 0.88) 54%, rgba(12, 13, 20, 0.96) 100%);
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.bp-root .bp-add-card::after {
+  display: none;
+}
+
+.bp-root .bp-add-slot {
+  height: auto;
+  min-height: var(--bp-tile-on);
+  gap: 0;
+}
+
+.bp-root .bp-add-label {
+  margin-top: 15px;
+  padding: 0 2px;
+  width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #ffffff;
+  pointer-events: none;
+  transition: font-size 240ms var(--bp-ease), margin-top 240ms var(--bp-ease);
+}
+
+.bp-root .bp-add-slot.active .bp-add-label {
+  margin-top: 10px;
+  font-size: 18px;
+}
+
+.bp-root .bp-add-plus {
+  width: 44px;
+  height: 44px;
+  color: rgba(255, 255, 255, 0.48);
+  transition: color 180ms var(--bp-ease), transform 180ms var(--bp-ease), width 240ms var(--bp-ease), height 240ms var(--bp-ease);
+  pointer-events: none;
+}
+
+.bp-root .bp-add-slot.active .bp-add-plus {
+  width: 68px;
+  height: 68px;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.bp-root .bp-add-card:hover .bp-add-plus,
+.bp-root .bp-add-tile:hover .bp-add-plus {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+body.pad-focus .bp-root .bp-add-card:focus-visible,
+body.pad-focus .bp-root .bp-add-card:focus,
+body.pad-focus .bp-root .bp-add-card[data-bp-ring] {
+  outline: none !important;
+  border-color: rgba(255, 255, 255, 0.52);
+  background:
+    radial-gradient(88% 78% at 24% 16%, color-mix(in srgb, var(--accentText, #be96ff) 18%, transparent), transparent 66%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, var(--bp-surface-hi) 56%, rgba(16, 18, 28, 0.96) 100%);
+  box-shadow:
+    0 0 0 3px rgba(8, 10, 16, 0.94),
+    0 0 0 5.5px rgba(255, 255, 255, 0.96),
+    0 16px 34px rgba(0, 0, 0, 0.62) !important;
+}
+
+body.pad-focus .bp-root .bp-add-card:focus-visible .bp-add-plus,
+body.pad-focus .bp-root .bp-add-card:focus .bp-add-plus,
+body.pad-focus .bp-root .bp-add-card[data-bp-ring] .bp-add-plus {
+  color: rgba(255, 255, 255, 0.94);
+  transform: scale(1.06);
+}
+
+/* Library Grid Add Game tile */
+.bp-root .bp-add-tile .bp-lib-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 24px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background:
+    radial-gradient(90% 80% at 22% 14%, color-mix(in srgb, var(--accent, #783ce6) 11%, transparent), transparent 66%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.045) 0%, rgba(20, 22, 32, 0.88) 54%, rgba(12, 13, 20, 0.96) 100%);
+}
+
+body.pad-focus .bp-root .bp-add-tile:focus-visible .bp-lib-art,
+body.pad-focus .bp-root .bp-add-tile:focus .bp-lib-art,
+body.pad-focus .bp-root .bp-add-tile[data-bp-ring] .bp-lib-art {
+  background:
+    radial-gradient(88% 78% at 24% 16%, color-mix(in srgb, var(--accentText, #be96ff) 18%, transparent), transparent 66%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, var(--bp-surface-hi) 56%, rgba(16, 18, 28, 0.96) 100%);
+}
+
+body.pad-focus .bp-root .bp-add-tile:focus-visible .bp-add-plus,
+body.pad-focus .bp-root .bp-add-tile:focus .bp-add-plus,
+body.pad-focus .bp-root .bp-add-tile[data-bp-ring] .bp-add-plus {
+  color: rgba(255, 255, 255, 0.94);
+  transform: scale(1.06);
+}
+
+/* ---------- Full-screen Add Game Picker Overlay ---------- */
+
+.bp-picker-backdrop {
+  z-index: 760;
+  padding: clamp(18px, 3vh, 40px) clamp(20px, 3vw, 48px);
+  background: rgba(6, 7, 10, 0.88);
+}
+
+.bp-picker-modal {
+  width: min(1160px, 100%);
+  height: min(86vh, 780px);
+  max-height: 100%;
+  padding: clamp(20px, 2.4vh, 28px) clamp(22px, 2.2vw, 32px);
+  border-radius: 20px;
+  background: var(--bp-surface);
+  border: 1px solid var(--bp-border);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.82);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.bp-picker-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  flex: none;
+}
+
+.bp-picker-head-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bp-picker-title {
+  margin: 0;
+  font-size: clamp(22px, 2.5vh, 30px);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+}
+
+.bp-picker-path {
+  font-size: clamp(14px, 1.5vh, 18px);
+  color: rgba(255, 255, 255, 0.68);
+  font-variant-numeric: tabular-nums;
+}
+
+.bp-picker-head-meta {
+  flex: none;
+}
+
+.bp-picker-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
+
+.bp-picker-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(220, 68, 82, 0.16);
+  border: 1px solid rgba(255, 110, 122, 0.36);
+  color: #ffd0d5;
+  font-size: 14.5px;
+  flex: none;
+}
+
+.bp-picker-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 2px;
+}
+
+.bp-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bp-picker-sec {
+  padding: 4px 12px 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.54);
+}
+
+.bp-picker-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  text-align: left;
+  transition: background 140ms var(--bp-ease), border-color 140ms var(--bp-ease);
+}
+
+.bp-picker-row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.bp-picker-row:disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.bp-picker-ic {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.bp-picker-ic.is-exe {
+  background: color-mix(in srgb, var(--accent, #783ce6) 24%, rgba(255, 255, 255, 0.06));
+  color: var(--accentText, #be96ff);
+}
+
+.bp-picker-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bp-picker-name {
+  font-size: clamp(15.5px, 1.7vh, 20px);
+  font-weight: 500;
+  line-height: 1.25;
+  color: #ffffff;
+}
+
+.bp-picker-row.is-exe .bp-picker-name {
+  font-weight: 600;
+}
+
+.bp-picker-sub {
+  font-size: clamp(12.5px, 1.3vh, 15px);
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.bp-picker-chevron {
+  flex: none;
+  color: rgba(255, 255, 255, 0.44);
+  display: inline-flex;
+  align-items: center;
+}
+
+.bp-picker-tag {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent, #783ce6) 24%, rgba(255, 255, 255, 0.06));
+  border: 1px solid color-mix(in srgb, var(--accentText, #be96ff) 38%, transparent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.bp-picker-state,
+.bp-picker-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 36px 20px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: clamp(15px, 1.6vh, 18px);
+  text-align: center;
+}
+
+.bp-picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  flex: none;
+}
+
+.bp-picker-hints {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.bp-picker-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.bp-picker-browse-btn,
+.bp-picker-close-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 15px;
+  font-weight: 600;
+  transition: background 140ms var(--bp-ease), border-color 140ms var(--bp-ease);
+}
+
+.bp-picker-browse-btn:hover:not(:disabled),
+.bp-picker-close-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+/* Crisp controller focus ring (including [data-bp-ring] mirror path) */
+body.pad-focus .bp-root .bp-picker-row:focus-visible,
+body.pad-focus .bp-root .bp-picker-row:focus,
+body.pad-focus .bp-root .bp-picker-row[data-bp-ring] {
+  outline: none !important;
+  background: var(--bp-surface-hi);
+  border-color: rgba(255, 255, 255, 0.6);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.94),
+    0 0 24px color-mix(in srgb, var(--accentText, #be96ff) 24%, transparent) !important;
+}
+
+body.pad-focus .bp-root .bp-picker-browse-btn:focus-visible,
+body.pad-focus .bp-root .bp-picker-browse-btn:focus,
+body.pad-focus .bp-root .bp-picker-browse-btn[data-bp-ring],
+body.pad-focus .bp-root .bp-picker-close-btn:focus-visible,
+body.pad-focus .bp-root .bp-picker-close-btn:focus,
+body.pad-focus .bp-root .bp-picker-close-btn[data-bp-ring] {
+  outline: none !important;
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 0 0 2.5px rgba(8, 10, 16, 0.94),
+    0 0 0 5px rgba(255, 255, 255, 0.96) !important;
+}
