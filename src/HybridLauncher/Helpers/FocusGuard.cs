@@ -81,7 +81,7 @@ public static class FocusGuard
             if (!IsEffectivelyVisible(from)) return;
             // A hand on the keyboard, mouse, or controller in the last half second: alt-tab, click, or Xbox FSE frontend launch.
             // Also check live controller state directly so a first press returning from an overlay isn't mistaken for an unprompted focus steal.
-            if (XInputPad.HasAnyInput() || (DualSensePad.TryRead(out var ds) && ds.HasActivity))
+            if (XInputPad.HasAnyInput() || (DualSensePad.TryRead(out var ds) && ds.HasActivity) || (XboxHidPad.TryRead(out var xh) && xh.HasActivity))
             {
                 NoteControllerInput();
                 return;

@@ -341,6 +341,7 @@ public sealed partial class MainWindow
         App.WatchShutdown();
         _closed = true;
         Helpers.DualSensePad.Shutdown();
+        Helpers.XboxHidPad.Shutdown();
         SaveWindowState();
         AchievementWatcher.Stop();
         AchievementPopup.CloseAll();

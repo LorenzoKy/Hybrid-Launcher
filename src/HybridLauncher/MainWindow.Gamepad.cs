@@ -56,7 +56,8 @@ public sealed partial class MainWindow
         void Apply()
         {
             Helpers.DualSensePad.Refresh();
-            bool connected = Helpers.XInputPad.AnyConnected() || Helpers.DualSensePad.AnyConnected() || Gamepad.Gamepads.Count > 0;
+            Helpers.XboxHidPad.Refresh();
+            bool connected = Helpers.XInputPad.AnyConnected() || Helpers.DualSensePad.AnyConnected() || Helpers.XboxHidPad.AnyConnected() || Gamepad.Gamepads.Count > 0;
             PadConnected = connected;
             if (lastConnected != connected)
             {
@@ -139,6 +140,15 @@ public sealed partial class MainWindow
         // alongside XInput (preferring whichever has active input so both Xbox and PlayStation pads can coexist seamlessly).
         bool hasDs = Helpers.DualSensePad.TryRead(out var ds);
         bool hasXs = Helpers.XInputPad.TryReadMerged(out var xs);
+        bool hasHid = Helpers.XboxHidPad.TryRead(out var xh, out long xhActiveTick);
+
+        bool xsAllZero = hasXs
+            && xs.Buttons == 0
+            && xs.LeftTrigger == 0 && xs.RightTrigger == 0
+            && xs.LX == 0 && xs.LY == 0 && xs.RX == 0 && xs.RY == 0;
+        bool useHid = xsAllZero
+            && hasHid
+            && (xh.HasActivity || (xhActiveTick > 0 && Environment.TickCount64 - xhActiveTick <= 500));
 
         if (hasDs && (!hasXs || ds.HasActivity))
         {
@@ -162,6 +172,32 @@ public sealed partial class MainWindow
             btnView = ds.Create;
             btnL3 = ds.L3;
             btnR3 = ds.R3;
+        }
+        else if (useHid)
+        {
+            // Fallback when XInput reports a connected pad with all-zero buttons/sticks/triggers (e.g. Windows 11 FSE)
+            // while direct Raw HID has seen activity in the last 500 ms. XInput remains authoritative whenever it reports input.
+            ushort hb = xh.Buttons;
+            dUp = (hb & Helpers.XInputPad.DPadUp) != 0;
+            dDown = (hb & Helpers.XInputPad.DPadDown) != 0;
+            dLeft = (hb & Helpers.XInputPad.DPadLeft) != 0;
+            dRight = (hb & Helpers.XInputPad.DPadRight) != 0;
+            lx = xh.LX;
+            ly = xh.LY;
+            rx = xh.RX;
+            ry = xh.RY;
+            lt = xh.LT;
+            rt = xh.RT;
+            btnA = (hb & Helpers.XInputPad.A) != 0;
+            btnB = (hb & Helpers.XInputPad.B) != 0;
+            btnX = (hb & Helpers.XInputPad.X) != 0;
+            btnY = (hb & Helpers.XInputPad.Y) != 0;
+            btnLB = (hb & Helpers.XInputPad.LeftShoulder) != 0;
+            btnRB = (hb & Helpers.XInputPad.RightShoulder) != 0;
+            btnMenu = (hb & Helpers.XInputPad.Start) != 0;
+            btnView = (hb & Helpers.XInputPad.Back) != 0;
+            btnL3 = (hb & Helpers.XInputPad.LeftThumb) != 0;
+            btnR3 = (hb & Helpers.XInputPad.RightThumb) != 0;
         }
         else if (hasXs)
         {
