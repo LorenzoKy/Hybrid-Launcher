@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hybrid Launcher V3 — Big Picture "Add Game" Tile Mockup</title>
+  <style>
+    /* =========================================================================
+       Hybrid Launcher V3 — Big Picture "Add Game" Tile Design Review Mockup
+       Copied directly from:
+         - src/HybridLauncher.Web/src/styles.css
+         - src/HybridLauncher.Web/src/bigpicture/bp.css
+         - src/HybridLauncher.Web/src/bigpicture/bp-refresh.css
+         - src/HybridLauncher.Web/src/bigpicture/bp-guide.css
+         - src/HybridLauncher.Web/src/bigpicture/bp-read.css
+       Self-contained: inline CSS only, no external fonts, images, or requests.
+       ========================================================================= */
+
+    :root {
+      /* From src/HybridLauncher.Web/src/styles.css:4-51 */
+      --text: rgba(255, 255, 255, 0.94);
+      --text2: rgba(255, 255, 255, 0.72);
+      --text3: rgba(255, 255, 255, 0.52);
+      --accent: rgba(154, 92, 255, 1);
+      --accentText: rgba(190, 150, 255, 1);
+      --onAccent: #ffffff;
+      --solidBase: #141620;
+      --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+      /* From src/HybridLauncher.Web/src/bigpicture/bp.css:11-26 */
+      --bp-base: #0c0d14;
+      --bp-surface: color-mix(in srgb, var(--solidBase, #141620) 88%, var(--accent, #783ce6) 5%);
+      --bp-surface-hi: color-mix(in srgb, #1c1f2c 82%, var(--accentText, #be96ff) 8%);
+      --bp-glass: color-mix(in srgb, #0d0f18 76%, transparent);
+      --bp-border: color-mix(in srgb, #ffffff 12%, transparent);
+      --bp-border-accent: color-mix(in srgb, var(--accentText, #be96ff) 48%, transparent);
+      --bp-glow-a: color-mix(in srgb, var(--accent, #783ce6) 24%, transparent);
+      --bp-glow-b: color-mix(in srgb, var(--accentText, #be96ff) 15%, transparent);
+      --bp-ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --bp-dur-ui: 260ms;
+      --bp-dur-card: 340ms;
+
+      /* Resolved at 1280x800 from bp-refresh.css:5-9, 179-182, 193-197
+         and bp.css:4399-4410 (@media (max-height: 820px)) */
+      --bp-top-h: 96px;       /* clamp(96px, 10.6vh, 150px) @ 800px */
+      --bp-nav-size: 24px;    /* clamp(24px, 3vh, 40px) @ max-width: 1280px */
+      --bp-icon-btn: 46px;    /* clamp(46px, 4.8vh, 66px) @ 800px */
+      --bp-deck-head: 20px;   /* clamp(20px, 2.2vh, 30px) @ 800px */
+      --bp-deck-small: 15px;  /* clamp(15px, 1.6vh, 22px) @ 800px */
+      --bp-deck-tiny: 14px;   /* clamp(14px, 1.45vh, 20px) @ 800px */
+      --bp-tile: 166px;       /* bp.css:4404 */
+      --bp-tile-on: 254px;    /* bp.css:4405 */
+      --bp-tile-gap: 14px;    /* bp.css:4406 */
+      --bp-grid-gap: 22px;    /* bp.css:2062 */
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 1280px;
+      height: 800px;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: var(--bp-base);
+      color: var(--text);
+      font-family: var(--font);
+      color-scheme: dark;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* From styles.css:137-144 */
+    button {
+      font: inherit;
+      color: inherit;
+      border: none;
+      background: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    /* From styles.css:357 */
+    .ellipsis {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    /* =========================================================================
+       1280x800 Big Picture Canvas (.bp-root)
+       ========================================================================= */
+
+    .bp-canvas {
+      position: relative;
+      width: 1280px;
+      height: 800px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: var(--bp-base);
+      color: var(--text);
+      user-select: none;
+    }
+
+    /* From bp.css:164-178 */
+    .bp-backdrop-solid {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(95% 80% at 14% 0%, var(--bp-glow-a), transparent 62%),
+        radial-gradient(80% 70% at 92% 94%, var(--bp-glow-b), transparent 58%),
+        var(--bp-base);
+    }
+
+    /* ---------- Top Bar (bp.css:234-510 + bp-refresh.css:13-186) ---------- */
+
+    .bp-topbar {
+      position: relative;
+      z-index: 20;
+      height: var(--bp-top-h);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex: none;
+      background: linear-gradient(180deg, rgba(8, 10, 16, 0.9) 0%, rgba(8, 10, 16, 0.6) 64%, transparent 100%);
+    }
+
+    .bp-top-left,
+    .bp-top-right {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+
+    .bp-top-left {
+      flex: 1 1 auto;
+      gap: 26px; /* clamp(18px, 2vw, 40px) @ 1280px */
+    }
+
+    .bp-top-right {
+      flex: 0 0 auto;
+      gap: 10px; /* clamp(8px, 0.8vw, 16px) @ 1280px */
+    }
+
+    /* From styles.css:1438-1466 */
+    .bp-brand {
+      display: inline-flex;
+      align-items: center;
+      padding-right: 4px;
+      flex: none;
+    }
+
+    .neon-logo {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      padding: 8px 0;
+    }
+
+    .neon-word {
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      line-height: 1;
+      color: #f4efe4;
+      text-shadow: 0 0 12px rgba(215, 20, 58, 0.35);
+    }
+
+    .neon-bar {
+      position: absolute;
+      left: 0;
+      bottom: 1px;
+      width: 16px;
+      height: 2px;
+      border-radius: 1px;
+      background: #d7143a;
+      box-shadow: 0 0 8px rgba(215, 20, 58, 0.6);
+    }
+
+    /* From bp-refresh.css:25-55 */
+    .bp-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px; /* clamp(6px, 0.8vw, 16px) @ 1280px */
+    }
+
+    .bp-nav-tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3em;
+      padding: 0.18em 0.42em 0.26em;
+      border-radius: 0.3em;
+      font-size: var(--bp-nav-size);
+      font-weight: 300;
+      letter-spacing: -0.01em;
+      line-height: 1.15;
+      white-space: nowrap;
+      color: rgba(255, 255, 255, 0.5);
+    }
+
+    .bp-nav-tab.on {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .bp-nav-tab.on::after {
+      content: "";
+      position: absolute;
+      left: 0.42em;
+      right: 0.42em;
+      bottom: -0.08em;
+      height: 3px;
+      border-radius: 99px;
+      background: var(--accentText, #ffffff);
+      opacity: 0.95;
+    }
+
+    /* From bp-refresh.css:72-160 */
+    .bp-top-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .bp-top-icon {
+      position: relative;
+      width: var(--bp-icon-btn);
+      height: var(--bp-icon-btn);
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      color: rgba(255, 255, 255, 0.88);
+    }
+
+    .bp-top-icon svg {
+      width: 46%;
+      height: 46%;
+    }
+
+    .bp-profile-chip {
+      width: var(--bp-icon-btn);
+      height: var(--bp-icon-btn);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+    }
+
+    .bp-profile-av {
+      position: relative;
+      width: 74%;
+      height: 74%;
+      border-radius: 50%;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--accent, #783ce6) 80%, #2a2f45), rgba(24, 26, 38, 0.96));
+      border: 1.5px solid rgba(255, 255, 255, 0.34);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 13.5px;
+      color: #ffffff;
+    }
+
+    .bp-profile-online {
+      position: absolute;
+      right: -1px;
+      bottom: -1px;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #4ce898;
+      box-shadow: 0 0 0 2px #0d0f17;
+    }
+
+    .bp-sys-pills {
+      display: inline-flex;
+      align-items: center;
+      height: var(--bp-icon-btn);
+      gap: 14px;
+      padding: 0 8px;
+      white-space: nowrap;
+    }
+
+    .bp-sys-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 15px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .bp-sys-pill svg {
+      width: 1.3em;
+      height: 1.3em;
+    }
+
+    .bp-clock {
+      font-size: 22px; /* clamp(22px, 2.5vh, 36px) @ 800px */
+      font-weight: 300;
+      letter-spacing: 0.015em;
+      color: rgba(255, 255, 255, 0.96);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ---------- Main Stage (bp.css:537-546, 3841-3843) ---------- */
+
+    .bp-main {
+      position: relative;
+      z-index: 5;
+      flex: 1;
+      min-height: 0;
+      padding: 8px 32px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .bp-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 4px;
+    }
+
+    .bp-title-left {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+    }
+
+    .bp-title-row h2 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 400;
+      letter-spacing: -0.01em;
+      color: #ffffff;
+    }
+
+    .bp-title-meta {
+      font-size: var(--bp-deck-small);
+      color: rgba(255, 255, 255, 0.56);
+    }
+
+    .bp-title-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* From bp-guide.css:118-133 */
+    .bp-pill-filter {
+      height: 36px;
+      padding: 0 15px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.82);
+      background: rgba(255, 255, 255, 0.07);
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .bp-pill-filter.on {
+      color: #101218;
+      background: rgba(255, 255, 255, 0.92);
+    }
+
+    /* =========================================================================
+       6-Square-Tile Grid
+       Combines:
+         - Square 1:1 166x166 geometry & 24px radius from Games tab (.bp-strip-card,
+           bp.css:594-605, 4404)
+         - Grid spacing (gap: 22px) and underneath label stack (.bp-lib-grid,
+           .bp-lib-tile, .bp-lib-title, .bp-lib-sub) from bp.css:2058-2128 &
+           bp-read.css:8-15
+       ========================================================================= */
+
+    .bp-games-grid {
+      display: grid;
+      grid-template-columns: repeat(6, var(--bp-tile));
+      justify-content: center;
+      column-gap: var(--bp-grid-gap);
+      margin-top: 18px;
+    }
+
+    /* From bp.css:2065-2071 */
+    .bp-lib-tile {
+      width: var(--bp-tile);
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      color: #ffffff;
+      position: relative;
+    }
+
+    /* Square cover box: merges .bp-strip-card (bp.css:594-605, 4404) + .bp-lib-art (bp.css:2073-2082) */
+    .bp-lib-art {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 24px;
+      overflow: hidden;
+      background: var(--bp-surface, #141620);
+      border: 1.5px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+      transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+    }
+
+    /* Idle subtle veil matching .bp-strip-card:not(.active):not(:hover)::after (bp.css:733-740) */
+    .bp-lib-tile.is-game .bp-lib-art::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background: rgba(6, 7, 12, 0.16);
+      pointer-events: none;
+    }
+
+    .bp-lib-tile:hover .bp-lib-art {
+      transform: translateY(-4px);
+      border-color: var(--accentText, #be96ff);
+    }
+
+    /* From bp.css:2096-2105 */
+    .bp-lib-time {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 2;
+      padding: 3px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      background: rgba(10, 11, 16, 0.85);
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    /* From bp.css:2107-2123 */
+    .bp-lib-mods {
+      position: absolute;
+      left: 10px;
+      right: 36px;
+      bottom: 10px;
+      z-index: 2;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .bp-lib-mods span {
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #0b0c10;
+    }
+
+    /* Store mark badge in bottom-right (bp.css:759-776) */
+    .bp-strip-store {
+      position: absolute;
+      z-index: 2;
+      bottom: 10px;
+      right: 10px;
+      width: 18px;
+      height: 18px;
+      opacity: 0.78;
+      color: #ffffff;
+      filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.92));
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* From bp.css:2125-2128 + bp-read.css:8-15 */
+    .bp-lib-title {
+      font-size: 15px; /* clamp(15px, 1.45vh, 23px) @ 800px */
+      font-weight: 600;
+      line-height: 1.3;
+      color: #ffffff;
+      padding: 0 2px;
+    }
+
+    .bp-lib-sub {
+      font-size: 13px; /* clamp(13px, 1.2vh, 19px) @ 800px */
+      line-height: 1.25;
+      color: rgba(255, 255, 255, 0.62);
+      padding: 0 2px;
+      margin-top: -3px;
+    }
+
+    /* ---------- Pure CSS Gradient Game Covers (No Images) ---------- */
+
+    .cover {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    .cover-art-label {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 36px;
+      z-index: 1;
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      line-height: 1.15;
+      color: rgba(255, 255, 255, 0.9);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+    }
+
+    .cover-1 {
+      background:
+        radial-gradient(75% 65% at 78% 22%, rgba(255, 208, 64, 0.52), transparent 60%),
+        radial-gradient(85% 75% at 20% 85%, rgba(232, 34, 118, 0.56), transparent 64%),
+        linear-gradient(150deg, #1b1536 0%, #2a1847 48%, #101222 100%);
+    }
+
+    .cover-2 {
+      background:
+        radial-gradient(62% 58% at 50% 34%, rgba(242, 184, 46, 0.42), transparent 60%),
+        radial-gradient(90% 60% at 50% 100%, rgba(124, 88, 34, 0.45), transparent 70%),
+        linear-gradient(165deg, #16181c 0%, #221d14 55%, #0c0d10 100%);
+    }
+
+    .cover-3 {
+      background:
+        radial-gradient(72% 65% at 28% 25%, rgba(63, 214, 178, 0.48), transparent 62%),
+        radial-gradient(80% 70% at 85% 88%, rgba(154, 92, 255, 0.52), transparent 66%),
+        linear-gradient(155deg, #0d2228 0%, #1a1836 56%, #0d0f18 100%);
+    }
+
+    .cover-4 {
+      background:
+        radial-gradient(68% 72% at 72% 24%, rgba(215, 42, 68, 0.46), transparent 60%),
+        radial-gradient(85% 70% at 18% 82%, rgba(42, 92, 118, 0.52), transparent 68%),
+        linear-gradient(160deg, #101920 0%, #181c24 52%, #0a0c10 100%);
+    }
+
+    .cover-5 {
+      background:
+        radial-gradient(80% 64% at 82% 24%, rgba(255, 116, 78, 0.54), transparent 62%),
+        radial-gradient(80% 70% at 18% 84%, rgba(64, 134, 245, 0.5), transparent 66%),
+        linear-gradient(152deg, #1b2242 0%, #341d3c 50%, #141322 100%);
+    }
+
+    /* =========================================================================
+       "Add Game" Tile — Minimal Affordance in Launcher Palette
+       ========================================================================= */
+
+    .bp-add-tile .bp-lib-art {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      /* Quiet matte dark surface in the launcher's exact --bp-surface / --bp-base palette */
+      background:
+        radial-gradient(90% 80% at 22% 14%, color-mix(in srgb, var(--accent, #783ce6) 11%, transparent), transparent 66%),
+        linear-gradient(155deg, rgba(255, 255, 255, 0.045) 0%, rgba(20, 22, 32, 0.88) 54%, rgba(12, 13, 20, 0.96) 100%);
+    }
+
+    .bp-add-plus {
+      width: 44px;
+      height: 44px;
+      color: rgba(255, 255, 255, 0.48);
+      transition: color 180ms var(--bp-ease), transform 180ms var(--bp-ease);
+      pointer-events: none;
+    }
+
+    .bp-add-tile:hover .bp-add-plus {
+      color: rgba(255, 255, 255, 0.88);
+    }
+
+    /* =========================================================================
+       Controller Focus Ring Rules — Copied Directly from bp.css:3350-3385
+       ========================================================================= */
+
+    body.pad-focus .bp-lib-tile:focus-visible,
+    body.pad-focus .bp-lib-tile:focus,
+    body.pad-focus .bp-lib-tile[data-bp-ring] {
+      outline: none !important;
+      box-shadow: none !important;
+    }
+
+    /* bp.css:3356-3364 */
+    body.pad-focus .bp-lib-tile:focus-visible .bp-lib-art,
+    body.pad-focus .bp-lib-tile:focus .bp-lib-art,
+    body.pad-focus .bp-lib-tile[data-bp-ring] .bp-lib-art {
+      border-color: rgba(255, 255, 255, 0.52);
+      box-shadow:
+        0 0 0 3px rgba(8, 10, 16, 0.94),
+        0 0 0 5.5px rgba(255, 255, 255, 0.96),
+        0 16px 34px rgba(0, 0, 0, 0.62);
+    }
+
+    /* Gentle launcher-palette surface & plus lift on controller focus */
+    body.pad-focus .bp-add-tile:focus-visible .bp-lib-art,
+    body.pad-focus .bp-add-tile:focus .bp-lib-art,
+    body.pad-focus .bp-add-tile[data-bp-ring] .bp-lib-art {
+      background:
+        radial-gradient(88% 78% at 24% 16%, color-mix(in srgb, var(--accentText, #be96ff) 18%, transparent), transparent 66%),
+        linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, var(--bp-surface-hi) 56%, rgba(16, 18, 28, 0.96) 100%);
+    }
+
+    body.pad-focus .bp-add-tile:focus-visible .bp-add-plus,
+    body.pad-focus .bp-add-tile:focus .bp-add-plus,
+    body.pad-focus .bp-add-tile[data-bp-ring] .bp-add-plus {
+      color: rgba(255, 255, 255, 0.94);
+      transform: scale(1.06);
+    }
+
+    /* =========================================================================
+       Bottom Comparison Band — Idle (166px) vs Controller Focus (254px)
+       Fits entirely inside the 1280x800 frame below a subtle divider.
+       ========================================================================= */
+
+    .bp-compare-band {
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .bp-compare-strip {
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 64px;
+      padding: 0 16px;
+    }
+
+    .compare-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .compare-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.56);
+      white-space: nowrap;
+    }
+
+    .compare-label.is-focus {
+      color: var(--accentText);
+    }
+
+    .compare-label i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.34);
+      display: inline-block;
+    }
+
+    .compare-label.is-focus i {
+      background: #ffffff;
+      box-shadow: 0 0 8px rgba(190, 150, 255, 0.9);
+    }
+
+    .compare-divider {
+      width: 1px;
+      height: 230px;
+      align-self: center;
+      background: rgba(255, 255, 255, 0.08);
+      flex: none;
+    }
+
+    /* 254x254 Focus-Scale Add Game Tile (--bp-tile-on @ 1280x800, bp.css:4405) */
+    .bp-lib-tile.is-focus-scale {
+      width: var(--bp-tile-on);
+      gap: 10px;
+    }
+
+    .bp-lib-tile.is-focus-scale .bp-add-plus {
+      width: 68px;
+      height: 68px;
+    }
+
+    .bp-lib-tile.is-focus-scale .bp-lib-title {
+      font-size: 18px;
+    }
+
+    .bp-geometry-caption {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.52);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .bp-geometry-caption b {
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.84);
+    }
+
+    .bp-geometry-caption .sep {
+      color: rgba(255, 255, 255, 0.24);
+    }
+  </style>
+</head>
+<body class="pad-focus">
+  <div class="bp-canvas" role="region" aria-label="Big Picture Games tab mockup">
+        <div class="bp-backdrop-solid" aria-hidden="true"></div>
+
+        <!-- Console Top Bar (BigPicture.tsx:1159-1273 + bp-refresh.css:13-186) -->
+        <header class="bp-topbar">
+          <div class="bp-top-left">
+            <div class="bp-brand">
+              <span class="neon-logo">
+                <span class="neon-word">HYBRID</span>
+                <span class="neon-bar"></span>
+              </span>
+            </div>
+
+            <nav class="bp-nav" aria-label="Sections">
+              <button type="button" class="bp-nav-tab on" aria-current="page">Games</button>
+              <button type="button" class="bp-nav-tab">Library</button>
+              <button type="button" class="bp-nav-tab">Downloads</button>
+              <button type="button" class="bp-nav-tab">Profile</button>
+              <button type="button" class="bp-nav-tab">Settings</button>
+            </nav>
+          </div>
+
+          <div class="bp-top-right">
+            <div class="bp-top-actions">
+              <!-- Search (BigPicture.tsx:2837-2843) -->
+              <span class="bp-top-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="10.5" cy="10.5" r="6.5" />
+                  <path d="m20 20-4.6-4.6" />
+                </svg>
+              </span>
+              <!-- Notifications (BigPicture.tsx:2844-2850) -->
+              <span class="bp-top-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 16V10.5a6 6 0 0 1 12 0V16l1.5 2h-15z" />
+                  <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+                </svg>
+              </span>
+              <!-- Hub (BigPicture.tsx:2851-2859) -->
+              <span class="bp-top-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="4" width="6.5" height="6.5" rx="1.8" />
+                  <rect x="13.5" y="4" width="6.5" height="6.5" rx="3.25" />
+                  <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8" />
+                  <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8" />
+                </svg>
+              </span>
+            </div>
+
+            <span class="bp-profile-chip" aria-hidden="true">
+              <span class="bp-profile-av">
+                TR
+                <span class="bp-profile-online"></span>
+              </span>
+            </span>
+
+            <div class="bp-sys-pills">
+              <span class="bp-sys-pill">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2.5" y="7" width="17" height="10" rx="2.2" />
+                  <path d="M21.5 10.5v3" />
+                  <rect x="4.5" y="9" width="11.2" height="6" rx="1" fill="currentColor" stroke="none" />
+                </svg>
+                <span>86%</span>
+              </span>
+              <span class="bp-clock">12:08</span>
+            </div>
+
+            <!-- Back to Desktop (BigPicture.tsx:2860-2866) -->
+            <span class="bp-top-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4.5" width="18" height="12" rx="2" />
+                <path d="M9 20h6M12 16.5V20" />
+              </svg>
+            </span>
+          </div>
+        </header>
+
+        <!-- Main Games Stage -->
+        <main class="bp-main">
+          <div class="bp-title-row">
+            <div class="bp-title-left">
+              <h2>Games</h2>
+              <span class="bp-title-meta">5 installed</span>
+            </div>
+            <div class="bp-title-pills" aria-hidden="true">
+              <span class="bp-pill-filter on">Recent</span>
+              <span class="bp-pill-filter">A–Z</span>
+              <span class="bp-pill-filter">Play time</span>
+            </div>
+          </div>
+
+          <!-- 6-Square-Tile Grid: 5 Placeholder Games + 6th Add Game Tile (State A Idle, State B Focused below) -->
+          <div class="bp-games-grid">
+            <!-- Game 1 -->
+            <button type="button" class="bp-lib-tile is-game">
+              <div class="bp-lib-art">
+                <div class="cover cover-1">
+                  <span class="cover-art-label">Cyberpunk<br />2077</span>
+                </div>
+                <span class="bp-lib-time">84h</span>
+                <div class="bp-lib-mods">
+                  <span style="background: #3fc26a;">DLSS</span>
+                  <span style="background: #b9a3ff;">OPT</span>
+                </div>
+                <span class="bp-strip-store" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="9.6" cy="6.6" r="2.1" /></svg>
+                </span>
+              </div>
+              <div class="bp-lib-title ellipsis">Cyberpunk 2077</div>
+              <div class="bp-lib-sub ellipsis">Steam</div>
+            </button>
+
+            <!-- Game 2 -->
+            <button type="button" class="bp-lib-tile is-game">
+              <div class="bp-lib-art">
+                <div class="cover cover-2">
+                  <span class="cover-art-label">Elden<br />Ring</span>
+                </div>
+                <span class="bp-lib-time">142h</span>
+                <span class="bp-strip-store" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="9.6" cy="6.6" r="2.1" /></svg>
+                </span>
+              </div>
+              <div class="bp-lib-title ellipsis">Elden Ring</div>
+              <div class="bp-lib-sub ellipsis">Steam</div>
+            </button>
+
+            <!-- Game 3 -->
+            <button type="button" class="bp-lib-tile is-game">
+              <div class="bp-lib-art">
+                <div class="cover cover-3">
+                  <span class="cover-art-label">Hades II</span>
+                </div>
+                <span class="bp-lib-time">31h</span>
+                <span class="bp-strip-store" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="9.6" cy="6.6" r="2.1" /></svg>
+                </span>
+              </div>
+              <div class="bp-lib-title ellipsis">Hades II</div>
+              <div class="bp-lib-sub ellipsis">Steam</div>
+            </button>
+
+            <!-- Game 4 -->
+            <button type="button" class="bp-lib-tile is-game">
+              <div class="bp-lib-art">
+                <div class="cover cover-4">
+                  <span class="cover-art-label">Alan<br />Wake 2</span>
+                </div>
+                <span class="bp-lib-time">19h</span>
+                <div class="bp-lib-mods">
+                  <span style="background: #5fa8ff;">FG</span>
+                </div>
+                <span class="bp-strip-store" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 2.5h10v8.2L8 13.8l-5-3.1z" /></svg>
+                </span>
+              </div>
+              <div class="bp-lib-title ellipsis">Alan Wake 2</div>
+              <div class="bp-lib-sub ellipsis">Epic Games</div>
+            </button>
+
+            <!-- Game 5 -->
+            <button type="button" class="bp-lib-tile is-game">
+              <div class="bp-lib-art">
+                <div class="cover cover-5">
+                  <span class="cover-art-label">Forza<br />Horizon 5</span>
+                </div>
+                <span class="bp-lib-time">56h</span>
+                <span class="bp-strip-store" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.2" /><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" /></svg>
+                </span>
+              </div>
+              <div class="bp-lib-title ellipsis">Forza Horizon 5</div>
+              <div class="bp-lib-sub ellipsis">Xbox</div>
+            </button>
+
+            <!-- Tile 6: Add Game (Idle state in the 6-tile grid) -->
+            <button type="button" class="bp-lib-tile bp-add-tile" aria-label="Add Game (idle)">
+              <div class="bp-lib-art">
+                <svg class="bp-add-plus" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M24 12v24M12 24h24" />
+                </svg>
+              </div>
+              <div class="bp-lib-title ellipsis">Add Game</div>
+            </button>
+          </div>
+
+          <!-- Bottom Comparison Band: Idle (166px) vs Controller Focus (254px) -->
+          <section class="bp-compare-band" aria-label="Add Game tile idle vs controller focus comparison">
+            <div class="bp-compare-strip">
+              <div class="compare-col">
+                <span class="compare-label"><i></i>Idle · 166×166</span>
+                <button type="button" class="bp-lib-tile bp-add-tile" aria-label="Add Game idle state">
+                  <div class="bp-lib-art">
+                    <svg class="bp-add-plus" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                      <path d="M24 12v24M12 24h24" />
+                    </svg>
+                  </div>
+                  <div class="bp-lib-title ellipsis">Add Game</div>
+                </button>
+              </div>
+
+              <div class="compare-divider" aria-hidden="true"></div>
+
+              <div class="compare-col">
+                <span class="compare-label is-focus"><i></i>Controller focus · 254×254</span>
+                <button type="button" class="bp-lib-tile bp-add-tile is-focus-scale" data-bp-ring="" aria-label="Add Game controller focus state">
+                  <div class="bp-lib-art">
+                    <svg class="bp-add-plus" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                      <path d="M24 12v24M12 24h24" />
+                    </svg>
+                  </div>
+                  <div class="bp-lib-title ellipsis">Add Game</div>
+                </button>
+              </div>
+            </div>
+
+            <div class="bp-geometry-caption" aria-label="Copied geometry tokens">
+              <span>Idle <b>166×166 px</b></span>
+              <span class="sep">·</span>
+              <span>Focus <b>254×254 px (1.53×)</b></span>
+              <span class="sep">·</span>
+              <span>Radius <b>24px</b></span>
+              <span class="sep">·</span>
+              <span>Border <b>1.5px 12% white</b></span>
+              <span class="sep">·</span>
+              <span>Grid gap <b>22px</b></span>
+              <span class="sep">·</span>
+              <span>Ring <b>3px dark + 5.5px white</b></span>
+            </div>
+          </section>
+        </main>
+  </div>
+</body>
+</html>
