@@ -1,5 +1,5 @@
 import { closeTopLayer, fire } from "../bridge";
-import { playBpSound } from "./bpAudio";
+import { noteBpPadInput, playBpSound } from "./bpAudio";
 
 export type BpButtonKey =
   | "Up" | "Down" | "Left" | "Right"
@@ -703,6 +703,7 @@ function closeSubMenu(): boolean {
 
 export function onNativeBpPadKey(key: BpButtonKey) {
   document.body.classList.add("pad-focus");
+  noteBpPadInput();
   window.dispatchEvent(new Event("hl-pad-input"));
   try {
     if (padCapture) {

@@ -3,7 +3,7 @@
 // console does), presses, closes, steps through tabs and scrolls with the same glide as the mouse wheel. While the
 // controller is in use the focused control wears a ring (body.pad-focus); the mouse takes it away again.
 import { closeTopLayer, fire } from "./bridge";
-import { playBpSound } from "./bigpicture/bpAudio";
+import { noteBpPadInput, playBpSound } from "./bigpicture/bpAudio";
 import { bpCancelScroll } from "./bigpicture/bpPad";
 
 type PadEvent = {
@@ -315,6 +315,7 @@ function page(share: number) {
 
 export function onPad(e: PadEvent) {
   document.body.classList.add("pad-focus");
+  noteBpPadInput();
   const inBp = !!document.querySelector(".bp-root");
   if (e.qam && inBp) {
     window.dispatchEvent(new CustomEvent("bp-pad", { detail: { qam: true } }));

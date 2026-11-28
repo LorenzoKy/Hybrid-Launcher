@@ -76,6 +76,7 @@ internal static class WebFeeds
         Helpers.GitHubSignIn.Register();
         FeatureFeed.Register();
         WebBridge.On("web.focus", a => Win32Host.NoteWebFocus(WebBridge.Bool(a, "hasFocus")));
+        WebBridge.On("web.audio", a => Log.Info($"AudioContext: state={WebBridge.Str(a, "state")} sampleRate={WebBridge.Num(a, "sampleRate"):0}"));
         Helpers.ThemeRes.Applied += () => Later("theme", () => WebHost.Post("theme", WebTheme.Tokens()));
     }
 

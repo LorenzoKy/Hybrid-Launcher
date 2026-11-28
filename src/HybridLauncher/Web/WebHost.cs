@@ -134,7 +134,7 @@ internal static class WebHost
                 // on a wide-gamut or HDR-calibrated screen washes covers and banners out next to the old pages.
                 // Arguments set here replace WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the variable's own (the test scripts'
                 // DevTools port) are added on the end.
-                AdditionalBrowserArguments = ("--disable-features=msSmartScreenProtection,OverscrollHistoryNavigation --disable-pinch --force-gpu-mem-available-mb=192 --force-color-profile=srgb "
+                AdditionalBrowserArguments = ("--autoplay-policy=no-user-gesture-required --disable-features=msSmartScreenProtection,OverscrollHistoryNavigation --disable-pinch --force-gpu-mem-available-mb=192 --force-color-profile=srgb "
                     + Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")).Trim(),
             };
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppInfo.DataRoot, "WebView2"), options);
