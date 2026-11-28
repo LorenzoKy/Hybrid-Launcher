@@ -75,6 +75,7 @@ internal static class WebFeeds
         WebTiming.Register();
         Helpers.GitHubSignIn.Register();
         FeatureFeed.Register();
+        WebBridge.On("web.focus", a => Win32Host.NoteWebFocus(WebBridge.Bool(a, "hasFocus")));
         Helpers.ThemeRes.Applied += () => Later("theme", () => WebHost.Post("theme", WebTheme.Tokens()));
     }
 

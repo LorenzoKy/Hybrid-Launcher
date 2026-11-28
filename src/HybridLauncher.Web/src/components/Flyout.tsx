@@ -24,6 +24,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { syncBpFocusRing } from "../bigpicture/bpPad";
 import { Glyph } from "../icons";
 import { toPage } from "../scale";
 import { flyStack as stack } from "../flyStack";
@@ -209,7 +210,10 @@ export function Flyout(p: FlyoutProps) {
     edges();
     if (p.autoFocus || (p.autoFocus !== false && document.body.classList.contains("pad-focus"))) {
       const first = chosen ?? el.querySelector<HTMLElement>("[data-fly-item]:not(:disabled)");
-      first?.focus({ preventScroll: true });
+      if (first) {
+        first.focus({ preventScroll: true });
+        syncBpFocusRing(first);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pos === null]);

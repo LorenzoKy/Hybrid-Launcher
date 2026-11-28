@@ -154,8 +154,10 @@
 
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-power:focus,
 .bp-ps-settings .bp-ps-power:focus-visible,
+.bp-ps-settings .bp-ps-power[data-bp-ring],
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-cat:focus,
-.bp-ps-settings .bp-ps-cat:focus-visible {
+.bp-ps-settings .bp-ps-cat:focus-visible,
+.bp-ps-settings .bp-ps-cat[data-bp-ring] {
   outline: none !important;
   color: #ffffff;
   background: rgba(255, 255, 255, 0.12) !important;
@@ -323,13 +325,19 @@ body.pad-focus .bp-root .bp-ps-settings .bp-ps-cat:focus,
 
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-row:focus,
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-row:focus-visible,
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-row[data-bp-ring],
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-combo:focus,
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-combo:focus-visible,
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-combo[data-bp-ring],
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec:focus,
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec:focus-visible,
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec[data-bp-ring],
 .bp-ps-settings .bp-ps-row:focus-visible,
+.bp-ps-settings .bp-ps-row[data-bp-ring],
 .bp-ps-settings .bp-ps-combo:focus-visible,
-.bp-ps-settings .bp-ps-sec:focus-visible {
+.bp-ps-settings .bp-ps-combo[data-bp-ring],
+.bp-ps-settings .bp-ps-sec:focus-visible,
+.bp-ps-settings .bp-ps-sec[data-bp-ring] {
   outline: none !important;
   background: rgba(255, 255, 255, 0.12) !important;
   box-shadow:
@@ -338,14 +346,20 @@ body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec:focus-visible,
 }
 
 body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec:focus,
-.bp-ps-settings .bp-ps-sec:focus-visible {
+body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec[data-bp-ring],
+.bp-ps-settings .bp-ps-sec:focus-visible,
+.bp-ps-settings .bp-ps-sec[data-bp-ring] {
   color: #ffffff;
 }
 
 .bp-ps-row:focus::after,
+.bp-ps-row[data-bp-ring]::after,
 .bp-ps-row:has(.bp-ps-combo:focus)::after,
+.bp-ps-row:has(.bp-ps-combo[data-bp-ring])::after,
 .bp-ps-row:has(+ .bp-ps-row:focus)::after,
-.bp-ps-row:has(+ .bp-ps-row .bp-ps-combo:focus)::after {
+.bp-ps-row:has(+ .bp-ps-row[data-bp-ring])::after,
+.bp-ps-row:has(+ .bp-ps-row .bp-ps-combo:focus)::after,
+.bp-ps-row:has(+ .bp-ps-row .bp-ps-combo[data-bp-ring])::after {
   opacity: 0;
 }
 
@@ -615,7 +629,9 @@ body.pad-focus .bp-root .bp-ps-settings .bp-ps-sec:focus,
 }
 
 body.pad-focus .bp-ps-dialog .bp-ps-dialog-btn:focus,
+body.pad-focus .bp-ps-dialog .bp-ps-dialog-btn[data-bp-ring],
 .bp-ps-dialog .bp-ps-dialog-btn:focus-visible,
+.bp-ps-dialog .bp-ps-dialog-btn[data-bp-ring],
 .bp-ps-dialog .bp-ps-dialog-btn:hover {
   outline: none !important;
   background: #ffffff !important;

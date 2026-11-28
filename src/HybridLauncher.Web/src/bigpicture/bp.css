@@ -396,7 +396,8 @@ body.in-bp * {
 }
 
 .bp-profile-chip:hover,
-.bp-profile-chip:focus-visible {
+.bp-profile-chip:focus-visible,
+.bp-profile-chip[data-bp-ring] {
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.2);
 }
@@ -525,7 +526,8 @@ body.in-bp * {
 }
 
 .bp-exit-btn:hover,
-.bp-exit-btn:focus-visible {
+.bp-exit-btn:focus-visible,
+.bp-exit-btn[data-bp-ring] {
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.22);
 }
@@ -1053,7 +1055,8 @@ body.in-bp * {
 }
 
 .bp-play-btn:focus-visible,
-.bp-play-btn:focus {
+.bp-play-btn:focus,
+.bp-play-btn[data-bp-ring] {
   border-radius: 999px;
 }
 
@@ -3335,7 +3338,8 @@ body.in-bp * {
 
 /* Razor-sharp rounded console focus ring (crisp & readable from 10-foot distance) */
 body.pad-focus .bp-root :focus-visible,
-body.pad-focus .bp-root :focus {
+body.pad-focus .bp-root :focus,
+body.pad-focus .bp-root [data-bp-ring] {
   outline: none !important;
   box-shadow:
     0 0 0 3px #ffffff,
@@ -3344,12 +3348,14 @@ body.pad-focus .bp-root :focus {
 }
 
 body.pad-focus .bp-root .bp-lib-tile:focus-visible,
-body.pad-focus .bp-root .bp-lib-tile:focus {
+body.pad-focus .bp-root .bp-lib-tile:focus,
+body.pad-focus .bp-root .bp-lib-tile[data-bp-ring] {
   box-shadow: none !important;
 }
 
 body.pad-focus .bp-root .bp-lib-tile:focus-visible .bp-lib-art,
-body.pad-focus .bp-root .bp-lib-tile:focus .bp-lib-art {
+body.pad-focus .bp-root .bp-lib-tile:focus .bp-lib-art,
+body.pad-focus .bp-root .bp-lib-tile[data-bp-ring] .bp-lib-art {
   border-color: rgba(255, 255, 255, 0.52);
   box-shadow:
     0 0 0 3px rgba(8, 10, 16, 0.94),
@@ -3358,7 +3364,8 @@ body.pad-focus .bp-root .bp-lib-tile:focus .bp-lib-art {
 }
 
 body.pad-focus .bp-root .bp-nav-tab:focus-visible,
-body.pad-focus .bp-root .bp-nav-tab:focus {
+body.pad-focus .bp-root .bp-nav-tab:focus,
+body.pad-focus .bp-root .bp-nav-tab[data-bp-ring] {
   background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
   box-shadow:
@@ -3367,7 +3374,8 @@ body.pad-focus .bp-root .bp-nav-tab:focus {
 }
 
 body.pad-focus .bp-root .bp-strip-card.active:focus-visible,
-body.pad-focus .bp-root .bp-strip-card.active:focus {
+body.pad-focus .bp-root .bp-strip-card.active:focus,
+body.pad-focus .bp-root .bp-strip-card.active[data-bp-ring] {
   outline: none !important;
   border-color: rgba(255, 255, 255, 0.42);
   box-shadow:
@@ -3377,14 +3385,16 @@ body.pad-focus .bp-root .bp-strip-card.active:focus {
 }
 
 body.pad-focus .bp-root .bp-strip-card:not(.active):focus-visible,
-body.pad-focus .bp-root .bp-strip-card:not(.active):focus {
+body.pad-focus .bp-root .bp-strip-card:not(.active):focus,
+body.pad-focus .bp-root .bp-strip-card:not(.active)[data-bp-ring] {
   outline: none !important;
   border-color: rgba(255, 255, 255, 0.85);
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65), 0 0 18px rgba(255, 255, 255, 0.16) !important;
 }
 
 body.pad-focus .bp-root .bp-play-btn:focus-visible,
-body.pad-focus .bp-root .bp-play-btn:focus {
+body.pad-focus .bp-root .bp-play-btn:focus,
+body.pad-focus .bp-root .bp-play-btn[data-bp-ring] {
   outline: none !important;
   border-radius: 999px !important;
   box-shadow:
@@ -4213,7 +4223,8 @@ body.pad-focus .bp-root .bp-play-btn:focus {
 }
 
 body.pad-focus .bp-props-modal :focus-visible,
-body.pad-focus .bp-props-modal :focus {
+body.pad-focus .bp-props-modal :focus,
+body.pad-focus .bp-props-modal [data-bp-ring] {
   outline: none !important;
   box-shadow:
     0 0 0 3px #ffffff,
@@ -4330,7 +4341,7 @@ body.pad-focus .bp-props-modal :focus {
 .bp-tp.compact .bp-tp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .bp-tp.compact .bp-tp-card { padding: 6px 6px 9px; border-radius: 12px; gap: 6px; }
 .bp-tp-card { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 12px; border-radius: 16px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); color: #fff; text-align: left; transition: transform var(--bp-dur-ui) var(--bp-ease), background-color var(--bp-dur-ui) var(--bp-ease), border-color var(--bp-dur-ui) var(--bp-ease), box-shadow var(--bp-dur-ui) var(--bp-ease); }
-.bp-tp-card:hover, .bp-tp-card:focus-visible, .bp-tp-card.bp-focus { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.22); transform: translateY(-3px); box-shadow: 0 16px 32px -14px rgba(0, 0, 0, 0.7); outline: none; }
+.bp-tp-card:hover, .bp-tp-card:focus-visible, .bp-tp-card.bp-focus, .bp-tp-card[data-bp-ring] { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.22); transform: translateY(-3px); box-shadow: 0 16px 32px -14px rgba(0, 0, 0, 0.7); outline: none; }
 .bp-tp-card.on { border-color: var(--accentText, #be96ff); box-shadow: 0 0 0 1px var(--accentText, #be96ff), 0 16px 32px -16px color-mix(in srgb, var(--accent, #9a5cff) 60%, transparent); }
 .bp-tp-preview { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
 .bp-tp-tiles { position: absolute; left: 10%; top: 16%; display: flex; gap: 6%; width: 60%; }
@@ -4351,7 +4362,7 @@ body.pad-focus .bp-props-modal :focus {
 .bp-tp-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .bp-tp-swatch { width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #111; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); transition: transform 160ms var(--bp-ease), box-shadow 160ms var(--bp-ease); }
 .bp-tp-swatch.dark { color: #fff; }
-.bp-tp-swatch:hover, .bp-tp-swatch:focus-visible, .bp-tp-swatch.bp-focus { transform: scale(1.12); outline: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85); }
+.bp-tp-swatch:hover, .bp-tp-swatch:focus-visible, .bp-tp-swatch.bp-focus, .bp-tp-swatch[data-bp-ring] { transform: scale(1.12); outline: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85); }
 .bp-tp-swatch.on { box-shadow: 0 0 0 3px var(--bp-bg, #0b0c10), 0 0 0 5px #fff; }
 .bp-tp-switch { padding: 12px 16px; font-size: 15px; }
 

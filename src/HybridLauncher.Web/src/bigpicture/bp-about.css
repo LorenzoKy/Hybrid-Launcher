@@ -64,6 +64,7 @@
 /* News in the left column: rows on the background. */
 .bp-ov-sec .bp-news-item { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; border-radius: 12px; }
 .bp-ov-sec .bp-news-item:focus-visible,
+.bp-ov-sec .bp-news-item[data-bp-ring],
 .bp-ov-sec .bp-news-item:hover { background: rgba(255, 255, 255, 0.045); padding-left: 12px; padding-right: 12px; }
 .bp-ov-sec .bp-news-item img { image-rendering: auto; object-fit: cover; }
 
@@ -75,7 +76,7 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   backdrop-filter: blur(16px);
 }
-.bp-ov-card:focus-visible { outline: 2px solid var(--accent, #9a7cff); outline-offset: 2px; }
+.bp-ov-card:focus-visible, .bp-ov-card[data-bp-ring] { outline: 2px solid var(--accent, #9a7cff); outline-offset: 2px; }
 .bp-ov-card .bp-panel-title { margin-bottom: 12px; }
 .bp-ov-card .rc-head b { font-size: var(--bp-deck-text); }
 .bp-ov-card .rc-have { font-size: var(--bp-deck-small); }

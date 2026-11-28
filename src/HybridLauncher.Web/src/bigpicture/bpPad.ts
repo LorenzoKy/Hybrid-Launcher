@@ -1,4 +1,4 @@
-import { closeTopLayer } from "../bridge";
+import { closeTopLayer, fire } from "../bridge";
 import { playBpSound } from "./bpAudio";
 
 export type BpButtonKey =
@@ -66,13 +66,62 @@ export function focusedPadActions(): PadActions {
   return out;
 }
 
+const RING_ATTR = "data-bp-ring";
+let lastReportedHasFocus: boolean | null = null;
+
+function reportWebFocus(hasFocus: boolean) {
+  if (lastReportedHasFocus === hasFocus) return;
+  lastReportedHasFocus = hasFocus;
+  fire("web.focus", { hasFocus });
+}
+
+function clearBpFocusRing(except?: Element | null) {
+  const prev = document.querySelectorAll(`[${RING_ATTR}]`);
+  for (let i = 0; i < prev.length; i++) {
+    if (prev[i] !== except) prev[i].removeAttribute(RING_ATTR);
+  }
+}
+
+/**
+ * Mirrors the focused element onto [data-bp-ring] whenever the document lacks OS keyboard focus
+ * (e.g., WebView2 after an Xbox Game Bar overlay round trip while still foreground), so Big Picture's
+ * focus highlight stays visible even when Chromium withholds :focus / :focus-visible.
+ */
+export function syncBpFocusRing(preferred?: HTMLElement | null): boolean {
+  const hasFocus = document.hasFocus();
+  reportWebFocus(hasFocus);
+  if (hasFocus) {
+    clearBpFocusRing();
+    return false;
+  }
+  const raw = preferred && preferred.isConnected ? preferred : (document.activeElement as HTMLElement | null);
+  const target = raw && raw !== document.body && raw !== document.documentElement && raw.isConnected ? raw : null;
+  if (!target) {
+    clearBpFocusRing();
+    return false;
+  }
+  clearBpFocusRing(target);
+  if (!target.hasAttribute(RING_ATTR)) target.setAttribute(RING_ATTR, "");
+  return true;
+}
+
 /** Runs when the focus moves (the bottom bar follows it). */
 export function onBpFocusChange(fn: () => void) {
   focusListeners.add(fn);
   return () => { focusListeners.delete(fn); };
 }
 if (typeof window !== "undefined") {
-  window.addEventListener("focusin", () => focusListeners.forEach((fn) => fn()));
+  window.addEventListener("focusin", () => {
+    syncBpFocusRing();
+    focusListeners.forEach((fn) => fn());
+  });
+  const onFocusOrBlur = () => {
+    syncBpFocusRing();
+    window.setTimeout(() => syncBpFocusRing(), 0);
+  };
+  window.addEventListener("blur", onFocusOrBlur);
+  window.addEventListener("focus", onFocusOrBlur);
+  window.addEventListener("hl-pointer-wake", () => clearBpFocusRing());
 }
 const stateListeners = new Set<(s: BpPadStateSnapshot) => void>();
 
@@ -300,6 +349,7 @@ export function bpScrollElementIntoView(el: HTMLElement, instant = false) {
 export function bpFocusElement(el: HTMLElement, scrollBehavior: ScrollBehavior = "smooth", fromPad = true) {
   if (fromPad) document.body.classList.add("pad-focus");
   el.focus({ preventScroll: true });
+  syncBpFocusRing(el);
   bpScrollElementIntoView(el, scrollBehavior === "auto");
 }
 
@@ -325,7 +375,11 @@ export function bpEnsureFocus(preferSelector?: string) {
       return;
     }
   }
-  if (currentFocus(scope)) return;
+  const existing = currentFocus(scope);
+  if (existing) {
+    syncBpFocusRing(existing);
+    return;
+  }
   const active =
     findByPriority(
       all,
@@ -650,138 +704,142 @@ function closeSubMenu(): boolean {
 export function onNativeBpPadKey(key: BpButtonKey) {
   document.body.classList.add("pad-focus");
   window.dispatchEvent(new Event("hl-pad-input"));
-  if (padCapture) {
-    padCapture(key);
-    return;
-  }
-  const scope = activeScope();
-  if (!scope) return;
+  try {
+    if (padCapture) {
+      padCapture(key);
+      return;
+    }
+    const scope = activeScope();
+    if (!scope) return;
 
-  if (key === "Up" || key === "Down" || key === "Left" || key === "Right") {
-    moveDirection(key);
-    return;
-  }
+    if (key === "Up" || key === "Down" || key === "Left" || key === "Right") {
+      moveDirection(key);
+      return;
+    }
 
-  const cur = currentFocus(scope);
-  switch (key) {
-    case "A": {
-      if (!cur) {
-        bpEnsureFocus();
-        return;
-      }
-      // A on a game tile starts the game straight away (the console's way); Y opens its details.
-      if (cur.hasAttribute("data-bp-tile") && activeHandlers) {
-        activeHandlers.onPlay();
-        return;
-      }
-      if (!cur.hasAttribute("data-bp-quiet")) {
-        playBpSound(cur.hasAttribute("aria-pressed") || cur.getAttribute("role") === "switch" ? "toggle" : "select");
-      }
-      if (cur instanceof HTMLSelectElement) {
-        const nextIdx = (cur.selectedIndex + 1) % Math.max(1, cur.options.length);
-        const nextVal = cur.options[nextIdx]?.value ?? "";
-        const nativeSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
-        if (nativeSetter) nativeSetter.call(cur, nextVal);
-        else cur.selectedIndex = nextIdx;
-        cur.dispatchEvent(new Event("change", { bubbles: true }));
-        return;
-      }
-      cur.click();
-      break;
-    }
-    case "B": {
-      playBpSound("back");
-      if (cur?.closest("[data-bp-zone='props-body']")) {
-        const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='props-nav']");
-        const navTarget = navZone?.querySelector<HTMLElement>(".bp-props-cat.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
-        if (navTarget) {
-          bpFocusElement(navTarget);
+    const cur = currentFocus(scope);
+    switch (key) {
+      case "A": {
+        if (!cur) {
+          bpEnsureFocus();
           return;
         }
-      }
-      if (scope.classList.contains("hl-fly") && closeSubMenu()) return;
-      if (closeTopLayer()) {
-        window.setTimeout(() => bpEnsureFocus(), 40);
-        return;
-      }
-      if (cur?.closest("[data-bp-zone='settings-body']")) {
-        const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='settings-nav']");
-        const navTarget = navZone?.querySelector<HTMLElement>(".bp-settings-cat.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
-        if (navTarget) {
-          bpFocusElement(navTarget);
+        // A on a game tile starts the game straight away (the console's way); Y opens its details.
+        if (cur.hasAttribute("data-bp-tile") && activeHandlers) {
+          activeHandlers.onPlay();
           return;
         }
-      }
-      if (cur?.closest("[data-bp-zone='dl-body']")) {
-        const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='dl-nav']");
-        const navTarget = navZone?.querySelector<HTMLElement>(".bp-ps-cat.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
-        if (navTarget) {
-          bpFocusElement(navTarget);
+        if (!cur.hasAttribute("data-bp-quiet")) {
+          playBpSound(cur.hasAttribute("aria-pressed") || cur.getAttribute("role") === "switch" ? "toggle" : "select");
+        }
+        if (cur instanceof HTMLSelectElement) {
+          const nextIdx = (cur.selectedIndex + 1) % Math.max(1, cur.options.length);
+          const nextVal = cur.options[nextIdx]?.value ?? "";
+          const nativeSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+          if (nativeSetter) nativeSetter.call(cur, nextVal);
+          else cur.selectedIndex = nextIdx;
+          cur.dispatchEvent(new Event("change", { bubbles: true }));
           return;
         }
+        cur.click();
+        break;
       }
-      if (cur?.closest("[data-bp-zone='auto-body']")) {
-        const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='auto-nav']");
-        const navTarget = navZone?.querySelector<HTMLElement>(".bp-auto-mod-row.focused, .bp-auto-mod-row.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
-        if (navTarget) {
-          bpFocusElement(navTarget);
+      case "B": {
+        playBpSound("back");
+        if (cur?.closest("[data-bp-zone='props-body']")) {
+          const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='props-nav']");
+          const navTarget = navZone?.querySelector<HTMLElement>(".bp-props-cat.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
+          if (navTarget) {
+            bpFocusElement(navTarget);
+            return;
+          }
+        }
+        if (scope.classList.contains("hl-fly") && closeSubMenu()) return;
+        if (closeTopLayer()) {
+          window.setTimeout(() => bpEnsureFocus(), 40);
           return;
         }
+        if (cur?.closest("[data-bp-zone='settings-body']")) {
+          const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='settings-nav']");
+          const navTarget = navZone?.querySelector<HTMLElement>(".bp-settings-cat.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
+          if (navTarget) {
+            bpFocusElement(navTarget);
+            return;
+          }
+        }
+        if (cur?.closest("[data-bp-zone='dl-body']")) {
+          const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='dl-nav']");
+          const navTarget = navZone?.querySelector<HTMLElement>(".bp-ps-cat.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
+          if (navTarget) {
+            bpFocusElement(navTarget);
+            return;
+          }
+        }
+        if (cur?.closest("[data-bp-zone='auto-body']")) {
+          const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='auto-nav']");
+          const navTarget = navZone?.querySelector<HTMLElement>(".bp-auto-mod-row.focused, .bp-auto-mod-row.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
+          if (navTarget) {
+            bpFocusElement(navTarget);
+            return;
+          }
+        }
+        activeHandlers?.onBack();
+        break;
       }
-      activeHandlers?.onBack();
-      break;
-    }
-    case "Y": {
-      if (scope.classList.contains("bp-search-modal")) {
-        scope.querySelector<HTMLButtonElement>("[data-bp-kb-space]")?.click();
-        return;
+      case "Y": {
+        if (scope.classList.contains("bp-search-modal")) {
+          scope.querySelector<HTMLButtonElement>("[data-bp-kb-space]")?.click();
+          return;
+        }
+        const own = focusedPadActions().y;
+        if (own) { playBpSound("select"); own.run(); return; }
+        if (cur?.hasAttribute("data-bp-tile") && activeHandlers?.onDetails) {
+          activeHandlers.onDetails(cur);
+          return;
+        }
+        activeHandlers?.onPlay();
+        break;
       }
-      const own = focusedPadActions().y;
-      if (own) { playBpSound("select"); own.run(); return; }
-      if (cur?.hasAttribute("data-bp-tile") && activeHandlers?.onDetails) {
-        activeHandlers.onDetails(cur);
-        return;
+      case "X": {
+        if (scope.classList.contains("bp-search-modal")) {
+          scope.querySelector<HTMLButtonElement>("[data-bp-kb-backspace]")?.click();
+          return;
+        }
+        const own = focusedPadActions().x;
+        if (own) { playBpSound("select"); own.run(); return; }
+        activeHandlers?.onOptions(cur);
+        break;
       }
-      activeHandlers?.onPlay();
-      break;
-    }
-    case "X": {
-      if (scope.classList.contains("bp-search-modal")) {
-        scope.querySelector<HTMLButtonElement>("[data-bp-kb-backspace]")?.click();
-        return;
+      case "LB":
+      case "RB": {
+        if (cur instanceof HTMLInputElement && cur.type === "range") {
+          if (stepRangeInput(cur, key === "RB" ? 1 : -1, true)) playBpSound("nav");
+          return;
+        }
+        activeHandlers?.onShoulder(key === "RB" ? 1 : -1);
+        break;
       }
-      const own = focusedPadActions().x;
-      if (own) { playBpSound("select"); own.run(); return; }
-      activeHandlers?.onOptions(cur);
-      break;
-    }
-    case "LB":
-    case "RB": {
-      if (cur instanceof HTMLInputElement && cur.type === "range") {
-        if (stepRangeInput(cur, key === "RB" ? 1 : -1, true)) playBpSound("nav");
-        return;
+      case "LT":
+      case "RT": {
+        const scroller = scope.querySelector<HTMLElement>(".bp-main, .bp-qam-body");
+        if (scroller) bpAnimateScroll(scroller, { top: getPendingTop(scroller) + (key === "RT" ? 1 : -1) * Math.round(scroller.clientHeight * 0.72) });
+        break;
       }
-      activeHandlers?.onShoulder(key === "RB" ? 1 : -1);
-      break;
+      case "View":
+        activeHandlers?.onSearch();
+        break;
+      case "Menu":
+      case "Home":
+        activeHandlers?.onQam();
+        break;
+      case "L3":
+        activeHandlers?.onSurprise?.();
+        break;
+      case "R3":
+        activeHandlers?.onHelp?.();
+        break;
     }
-    case "LT":
-    case "RT": {
-      const scroller = scope.querySelector<HTMLElement>(".bp-main, .bp-qam-body");
-      if (scroller) bpAnimateScroll(scroller, { top: getPendingTop(scroller) + (key === "RT" ? 1 : -1) * Math.round(scroller.clientHeight * 0.72) });
-      break;
-    }
-    case "View":
-      activeHandlers?.onSearch();
-      break;
-    case "Menu":
-    case "Home":
-      activeHandlers?.onQam();
-      break;
-    case "L3":
-      activeHandlers?.onSurprise?.();
-      break;
-    case "R3":
-      activeHandlers?.onHelp?.();
-      break;
+  } finally {
+    syncBpFocusRing();
   }
 }

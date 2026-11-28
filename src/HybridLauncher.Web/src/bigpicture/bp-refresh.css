@@ -663,24 +663,39 @@
 
 /* Controller focus: the same white outline as Settings and the Hub. */
 body.pad-focus .bp-root .bp-glance-cell:focus,
+body.pad-focus .bp-root .bp-glance-cell[data-bp-ring],
 body.pad-focus .bp-root .bp-news2-spot:focus,
+body.pad-focus .bp-root .bp-news2-spot[data-bp-ring],
 body.pad-focus .bp-root .bp-news2-row:focus,
+body.pad-focus .bp-root .bp-news2-row[data-bp-ring],
 body.pad-focus .bp-root .bp-about2:focus,
+body.pad-focus .bp-root .bp-about2[data-bp-ring],
 body.pad-focus .bp-root .bp-shots2-item:focus,
+body.pad-focus .bp-root .bp-shots2-item[data-bp-ring],
 body.pad-focus .bp-root .bp-deck-more:focus,
+body.pad-focus .bp-root .bp-deck-more[data-bp-ring],
 body.pad-focus .bp-root .bp-top-icon:focus,
+body.pad-focus .bp-root .bp-top-icon[data-bp-ring],
 .bp-root .bp-glance-cell:focus-visible,
+.bp-root .bp-glance-cell[data-bp-ring],
 .bp-root .bp-news2-spot:focus-visible,
+.bp-root .bp-news2-spot[data-bp-ring],
 .bp-root .bp-news2-row:focus-visible,
+.bp-root .bp-news2-row[data-bp-ring],
 .bp-root .bp-about2:focus-visible,
+.bp-root .bp-about2[data-bp-ring],
 .bp-root .bp-shots2-item:focus-visible,
+.bp-root .bp-shots2-item[data-bp-ring],
 .bp-root .bp-deck-more:focus-visible,
-.bp-root .bp-top-icon:focus-visible {
+.bp-root .bp-deck-more[data-bp-ring],
+.bp-root .bp-top-icon:focus-visible,
+.bp-root .bp-top-icon[data-bp-ring] {
   outline: none !important;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.92), 0 0 26px rgba(255, 255, 255, 0.12) !important;
 }
 
-body.pad-focus .bp-root .bp-glance-cell:focus {
+body.pad-focus .bp-root .bp-glance-cell:focus,
+body.pad-focus .bp-root .bp-glance-cell[data-bp-ring] {
   background: rgba(255, 255, 255, 0.08);
 }
 
@@ -799,7 +814,9 @@ body.pad-focus .bp-root .bp-glance-cell:focus {
 }
 
 body.pad-focus .bp-root .bp-detail-tab:focus,
-.bp-root .bp-detail-tab:focus-visible {
+body.pad-focus .bp-root .bp-detail-tab[data-bp-ring],
+.bp-root .bp-detail-tab:focus-visible,
+.bp-root .bp-detail-tab[data-bp-ring] {
   outline: none !important;
   color: #ffffff;
   background: rgba(255, 255, 255, 0.1) !important;

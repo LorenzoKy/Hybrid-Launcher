@@ -83,6 +83,10 @@ public sealed partial class MainWindow
                 }
             }
 
+            // Re-assert WebView2 keyboard focus when our window is foreground but the page lost focus (e.g., after Game Bar).
+            if (!_hidden && Win32Host.Visible && !Win32Host.Minimized && IsForeground() && !Win32Host.HasWebFocus)
+                Win32Host.EnsureWebFocus(750, idle: true);
+
             // Xbox Full Screen Experience: the window is shown full screen but Windows leaves the foreground on its shell.
             _padShellFront = ShellHoldsFront();
             bool active = front || IsForeground() || _padShellFront;
@@ -98,7 +102,7 @@ public sealed partial class MainWindow
         Win32Host.ActiveChanged += isFront =>
         {
             front = isFront || IsForeground();
-            if (isFront) Win32Host.Focus();
+            if (isFront) Win32Host.EnsureWebFocus(250, idle: false);
             Apply();
         };
         Win32Host.StateChanged += Apply;
@@ -322,6 +326,7 @@ public sealed partial class MainWindow
         {
             Helpers.FocusGuard.NoteControllerInput();
             if (!fg) ReclaimFromShell();
+            else if (!Win32Host.HasWebFocus) Win32Host.EnsureWebFocus(750, idle: false);
         }
         _padHeld.Clear();
         _padHeld.UnionWith(now);

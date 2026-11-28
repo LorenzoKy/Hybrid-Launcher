@@ -21,8 +21,12 @@ internal static partial class Win32Host
     public static bool Minimized => Exists && IsIconic(Hwnd);
     public static bool Visible => Exists && IsWindowVisible(Hwnd);
     public static bool Fullscreen => _fullscreen;
+    public static bool HasWebFocus => _webHasFocus;
 
     static bool _fullscreen;
+    static bool _webHasFocus;
+    static long _lastFocusAssertTick;
+    static int _idleFocusRetries;
     static long _beforeStyle;
     static bool _beforeMax;
     static int _fsW, _fsH;
@@ -150,6 +154,8 @@ internal static partial class Win32Host
         Controller = controller;
         Resize();
         controller.IsVisible = IsWindowVisible(Hwnd);
+        controller.GotFocus += (_, _) => { _webHasFocus = true; _idleFocusRetries = 0; };
+        controller.LostFocus += (_, _) => _webHasFocus = false;
         controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
         // Keys the page does not take (Alt+F4, Alt+Space) still reach the window.
         controller.AcceleratorKeyPressed += (_, e) =>
@@ -263,24 +269,55 @@ internal static partial class Win32Host
         DestroyWindow(Hwnd);
     }
 
+    public static void NoteWebFocus(bool hasFocus)
+    {
+        _webHasFocus = hasFocus;
+        if (hasFocus) _idleFocusRetries = 0;
+    }
+
     public static void Focus()
     {
         if (!Exists || !Visible || Minimized || Controller is not { IsVisible: true } ctrl || GetForegroundWindow() != Hwnd) return;
+        _lastFocusAssertTick = Environment.TickCount64;
         try { ctrl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); }
         catch (Exception ex) { Log.Warn($"Window focus: {ex.Message}"); }
+    }
+
+    /// <summary>Re-asserts WebView2 keyboard focus when our window is foreground but the web view lacks focus (throttled).</summary>
+    public static bool EnsureWebFocus(int minIntervalMs = 750, bool idle = false)
+    {
+        if (_webHasFocus) return false;
+        if (!Exists || !Visible || Minimized || Controller is not { IsVisible: true } ctrl || GetForegroundWindow() != Hwnd) return false;
+        if (idle && _idleFocusRetries >= 6) return false;
+        long now = Environment.TickCount64;
+        if (now - _lastFocusAssertTick < minIntervalMs) return false;
+        _lastFocusAssertTick = now;
+        if (idle) _idleFocusRetries++;
+        else _idleFocusRetries = 0;
+        try
+        {
+            ctrl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Window focus: {ex.Message}");
+            return false;
+        }
     }
 
     static bool _queuedState, _queuedMove, _queuedFocus, _queuedActive;
     static bool _lastActive;
 
-    static void QueueFocus()
+    static void QueueFocus(bool throttled = false)
     {
         if (_queuedFocus) return;
         _queuedFocus = true;
         DispatcherQueue.Main.TryEnqueue(() =>
         {
             _queuedFocus = false;
-            Focus();
+            if (throttled) EnsureWebFocus(250, idle: false);
+            else Focus();
         });
     }
 
@@ -431,10 +468,15 @@ internal static partial class Win32Host
                     bool active = (wp & 0xFFFF) != 0;
                     bool iconic = ((wp >> 16) & 0xFFFF) != 0 || IsIconic(hwnd);
                     bool visible = IsWindowVisible(hwnd);
+                    if (!active) _webHasFocus = false;
+                    else _idleFocusRetries = 0;
                     NotifyActive(active && !iconic && visible);
                     if (active && !iconic && visible) QueueFocus();
                     break;
                 }
+                case 0x0007: // WM_SETFOCUS: host HWND received keyboard focus; hand it to WebView2 (throttled)
+                    if (IsWindowVisible(hwnd) && !IsIconic(hwnd) && !_webHasFocus) QueueFocus(throttled: true);
+                    break;
                 case 0x0024: // WM_GETMINMAXINFO: allow native Windows Snap / quarter-snap / FancyZones at 125-150% DPI too
                 {
                     var mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
@@ -466,6 +508,7 @@ internal static partial class Win32Host
                 case 0x0002: // WM_DESTROY
                     try { Controller?.Close(); } catch { }
                     Controller = null;
+                    _webHasFocus = false;
                     Hwnd = IntPtr.Zero;
                     return IntPtr.Zero;
             }

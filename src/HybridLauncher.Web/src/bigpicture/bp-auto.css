@@ -89,7 +89,9 @@
 }
 
 body.pad-focus .bp-root .bp-auto-ps .bp-auto-go-btn:focus,
-.bp-auto-ps .bp-auto-go-btn:focus-visible {
+body.pad-focus .bp-root .bp-auto-ps .bp-auto-go-btn[data-bp-ring],
+.bp-auto-ps .bp-auto-go-btn:focus-visible,
+.bp-auto-ps .bp-auto-go-btn[data-bp-ring] {
   outline: none !important;
   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.6), 0 0 0 5px #ffffff, 0 0 24px rgba(255, 255, 255, 0.18) !important;
 }

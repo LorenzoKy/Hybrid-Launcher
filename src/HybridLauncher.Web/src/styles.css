@@ -3344,7 +3344,8 @@ textarea.modal-input { resize: vertical; font: inherit; }
 /* ---------- 3.0: windows that used to be the app's own ---------- */
 
 /* The controller's focus ring: sleek rounded halo following border-radius, only while controller is in use (pad.ts). */
-body.pad-focus :focus { outline: none !important; box-shadow: 0 0 0 2px var(--accentText, var(--accent)), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent) !important; }
+body.pad-focus :focus,
+body.pad-focus [data-bp-ring] { outline: none !important; box-shadow: 0 0 0 2px var(--accentText, var(--accent)), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent) !important; }
 
 /* A launcher's sign-in (AccountSignIn, CloudSignIn): the mark and the title, the form, Steam's QR code beside it. */
 .modal-card.kind-signin { width: 540px; }

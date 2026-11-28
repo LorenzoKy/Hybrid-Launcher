@@ -22,7 +22,7 @@
   cursor: pointer;
 }
 .bp-hub-seg-btn.on { color: #101218; background: rgba(255, 255, 255, 0.92); }
-.bp-hub-seg-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.bp-hub-seg-btn:focus-visible, .bp-hub-seg-btn[data-bp-ring] { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* Alert rows read in two clear lines: the title, then the source in its own weight and the rest. */
 .bp-hub-row { align-items: flex-start; }

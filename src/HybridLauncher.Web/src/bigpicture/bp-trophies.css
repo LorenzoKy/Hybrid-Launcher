@@ -188,9 +188,13 @@
 }
 
 body.pad-focus .bp-root .bp-tro .bp-tro-row:focus,
+body.pad-focus .bp-root .bp-tro .bp-tro-row[data-bp-ring],
 .bp-tro .bp-tro-row:focus-visible,
+.bp-tro .bp-tro-row[data-bp-ring],
 body.pad-focus .bp-root .bp-tro .bp-tro-tab:focus,
-.bp-tro .bp-tro-tab:focus-visible {
+body.pad-focus .bp-root .bp-tro .bp-tro-tab[data-bp-ring],
+.bp-tro .bp-tro-tab:focus-visible,
+.bp-tro .bp-tro-tab[data-bp-ring] {
   outline: none !important;
   background: rgba(255, 255, 255, 0.1) !important;
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 0 22px rgba(255, 255, 255, 0.1) !important;
