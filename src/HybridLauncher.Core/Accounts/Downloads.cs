@@ -1005,6 +1005,9 @@ public static class Downloads
                 int.TryParse(state["StateFlags"], out var flags);
                 long.TryParse(state["BytesToDownload"], out var total);
                 long.TryParse(state["BytesDownloaded"], out var done);
+                long.TryParse(state["BytesToStage"], out var toStage);
+                long.TryParse(state["BytesStaged"], out var staged);
+                if (toStage > 0 && toStage == total && staged > done) done = Math.Min(total, staged);
                 var id = $"steam:{appId}";
                 bool complete = (flags & 4) != 0 && (flags & 1024) == 0 && (total == 0 || done >= total);
                 var job = Find(id);
@@ -1048,15 +1051,18 @@ public static class Downloads
             }
         }
         // 2.1.4 (issue 10): the speed of a Steam download from what the Steam client writes to disk (its I/O counters, readable
-        // without admin), combined with live network interface receive rate so network speed matches Steam's Network readout.
+        // without admin), plus a 4-second smoothed live network receive rate on the primary internet adapter.
         var io = SteamWrites();
         var nowIo = DateTime.UtcNow;
         double netRate = SampleNetRx(nowIo);
         if (steamLive.Count == 1)
         {
             var (j, manifest) = steamLive[0];
-            j.NetSpeed = j.NetSpeed <= 0 ? netRate : j.NetSpeed * 0.55 + netRate * 0.45;
-            if (j.NetSpeed < 1024) j.NetSpeed = 0;
+            if (netRate >= 0)
+            {
+                j.NetSpeed = j.NetSpeed <= 0 ? netRate : j.NetSpeed * 0.5 + netRate * 0.5;
+                if (j.NetSpeed < 1024) j.NetSpeed = 0;
+            }
             if (io is { } bytes && _steamIo is { } last && bytes >= last.Bytes)
             {
                 double seconds = (nowIo - last.At).TotalSeconds;
@@ -1066,7 +1072,7 @@ public static class Downloads
                 {
                     j.IoBytes += delta;
                     double diskRate = delta / seconds;
-                    double rate = Math.Max(diskRate, j.NetSpeed);
+                    double rate = j.NetSpeed > 1024 ? j.NetSpeed : diskRate;
                     j.Speed = j.Speed <= 0 ? rate : j.Speed * 0.6 + rate * 0.4;
                     if (j.Speed < 1024) j.Speed = 0;
                     j.Peak = Math.Max(j.Peak, j.Speed);
@@ -1095,29 +1101,40 @@ public static class Downloads
         return changed;
     }
 
-    static (long Bytes, DateTime At)? _netRx;
+    static readonly Queue<(long Bytes, DateTime At)> NetWindow = new();
+    static string? _netNicId;
 
-    /// <summary>Live network receive bytes/sec across active non-loopback interfaces.</summary>
+    /// <summary>Live network receive bytes/sec on the primary internet adapter, smoothed over a 4-second window. Returns -1 when not enough time has elapsed yet.</summary>
     static double SampleNetRx(DateTime now)
     {
         try
         {
-            long total = 0;
+            System.Net.NetworkInformation.NetworkInterface? best = null;
+            long bestRx = -1;
             foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                if (nic.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback
-                    or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel) continue;
-                total += nic.GetIPStatistics().BytesReceived;
+                if (nic.NetworkInterfaceType is not (System.Net.NetworkInformation.NetworkInterfaceType.Ethernet
+                    or System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211
+                    or System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet)) continue;
+                var desc = nic.Description ?? "";
+                if (desc.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
+                    || desc.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase)
+                    || desc.Contains("VPN", StringComparison.OrdinalIgnoreCase)
+                    || desc.Contains("TAP-", StringComparison.OrdinalIgnoreCase)) continue;
+                if (nic.GetIPProperties().GatewayAddresses.Count == 0) continue;
+                long rx = nic.GetIPStatistics().BytesReceived;
+                if (rx > bestRx) { bestRx = rx; best = nic; }
             }
-            double rate = 0;
-            if (_netRx is { } prev && total >= prev.Bytes)
-            {
-                double dt = (now - prev.At).TotalSeconds;
-                if (dt > 0.25 && dt < 15) rate = (total - prev.Bytes) / dt;
-            }
-            _netRx = (total, now);
-            return rate;
+            if (best is null || bestRx < 0) return 0;
+            if (_netNicId != best.Id) { _netNicId = best.Id; NetWindow.Clear(); }
+            if (NetWindow.Count > 0 && (now - NetWindow.Last().At).TotalSeconds < 0.9) return -1;
+            NetWindow.Enqueue((bestRx, now));
+            while (NetWindow.Count > 2 && (now - NetWindow.Peek().At).TotalSeconds > 4.5) NetWindow.Dequeue();
+            var oldest = NetWindow.Peek();
+            double span = (now - oldest.At).TotalSeconds;
+            if (span < 1.0 || bestRx < oldest.Bytes) return -1;
+            return (bestRx - oldest.Bytes) / span;
         }
         catch { return 0; }
     }

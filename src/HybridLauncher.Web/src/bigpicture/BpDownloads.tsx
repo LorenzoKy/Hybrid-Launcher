@@ -41,7 +41,6 @@ export function BpDownloads({ onOpenOwned }: { onOpenOwned: (id: string) => void
   const [sec, setSec] = useState<DlSection>(() => (live.length > 0 ? "queue" : pending.length > 0 ? "updates" : "games"));
   const [store, setStore] = useState("all");
   const [size, setSize] = useState<SizeFilter>("any");
-  const [runs, setRuns] = useState(false);
   const [deck, setDeck] = useState(false);
   const [sort, setSort] = useState<SortBy>("name");
 
@@ -54,13 +53,12 @@ export function BpDownloads({ onOpenOwned }: { onOpenOwned: (id: string) => void
       (g) =>
         (store === "all" || g.store === store) &&
         (size === "any" || (g.sizeGb != null && SIZE_TEST[size](g.sizeGb))) &&
-        (!runs || g.run === "great" || g.run === "well") &&
         (!deck || g.deck === "verified"),
     );
     return sort === "size"
       ? [...list].sort((a, b) => (a.sizeGb ?? 1e9) - (b.sizeGb ?? 1e9))
       : [...list].sort((a, b) => a.name.localeCompare(b.name));
-  }, [notInstalled, store, size, runs, deck, sort]);
+  }, [notInstalled, store, size, deck, sort]);
 
   const sections: { id: DlSection; glyph: string; label: string; count: number }[] = [
     { id: "queue", glyph: "E896", label: tx("Queue"), count: live.length },
@@ -74,7 +72,7 @@ export function BpDownloads({ onOpenOwned }: { onOpenOwned: (id: string) => void
     setSec(id);
   };
   const checking = (owned?.factsTotal ?? 0) > 0 && (owned?.factsDone ?? 0) < (owned?.factsTotal ?? 0);
-  const anyFilter = store !== "all" || size !== "any" || runs || deck;
+  const anyFilter = store !== "all" || size !== "any" || deck;
 
   return (
     <div className="bp-ps-settings bp-dl2" ref={padActions({ y: { label: tx("Refresh"), run: () => { fire("dl.reload"); fire("dl.owned"); } } })}>
@@ -213,9 +211,6 @@ export function BpDownloads({ onOpenOwned }: { onOpenOwned: (id: string) => void
                   </FilterChip>
                 ))}
                 <span className="bp-dl2-filters-sep" />
-                <FilterChip on={runs} onClick={() => setRuns(!runs)}>
-                  <span className="bp-dl2-dot ok" /> {tx("Runs on this PC")}
-                </FilterChip>
                 <FilterChip on={deck} onClick={() => setDeck(!deck)}>
                   <DeckMark size={15} /> {tx("Steam Deck Verified")}
                 </FilterChip>
@@ -236,7 +231,7 @@ export function BpDownloads({ onOpenOwned }: { onOpenOwned: (id: string) => void
                 {ftx(games.length === 1 ? "{0} game" : "{0} games", games.length)}
                 {checking && <> · {ftx("checking sizes and requirements, {0} of {1}", owned?.factsDone ?? 0, owned?.factsTotal ?? 0)}</>}
                 {anyFilter && (
-                  <button type="button" className="bp-dl2-clear" onClick={() => { playBpSound("back"); setStore("all"); setSize("any"); setRuns(false); setDeck(false); }}>
+                  <button type="button" className="bp-dl2-clear" onClick={() => { playBpSound("back"); setStore("all"); setSize("any"); setDeck(false); }}>
                     {tx("Clear the filters")}
                   </button>
                 )}

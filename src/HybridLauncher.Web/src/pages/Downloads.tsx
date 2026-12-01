@@ -391,7 +391,6 @@ const SIZE_BANDS: [SizeBand, string, (gb: number) => boolean][] = [
   ["xl", "Over 70 GB", (gb) => gb >= 70],
 ];
 const inSize = (g: OwnedItem, b: SizeBand) => b === "any" || (g.sizeGb != null && SIZE_BANDS.find((x) => x[0] === b)![2](g.sizeGb));
-const runsHere = (g: OwnedItem) => g.run === "great" || g.run === "well";
 
 /** One line of the filter column: an icon or mark, the name, how many games it leaves; lit when chosen. */
 function RailItem({ on, icon, label, count, onClick }: { on: boolean; icon?: ReactNode; label: ReactNode; count?: number; onClick: () => void }) {
@@ -415,7 +414,6 @@ const YourGames = memo(function YourGames({ list, width }: { list: OwnedList | n
   const [sort, setSort] = useState<SortKey>("name");
   const [search, setSearch] = useState("");
   const [size, setSize] = useState<SizeBand>("any");
-  const [runs, setRuns] = useState(false);
   const [deck, setDeck] = useState(false);
   // Typing waits for the covers: the list follows a moment later, never freezing the box.
   const q = useDeferredValue(search.trim().toLowerCase());
@@ -432,19 +430,18 @@ const YourGames = memo(function YourGames({ list, width }: { list: OwnedList | n
     const byColl = new Map<string, number>();
     let storeAll = 0, collAll = 0;
     const bySize = new Map<SizeBand, number>();
-    let runsN = 0, deckN = 0;
+    let deckN = 0;
     for (const g of items) {
       if (q.length > 0 && !g.name.toLowerCase().includes(q)) continue;
       const base = inStore(g, pickedStore) && inColl(g, pickedColl) && inShow(g, show);
       if (base) {
-        if (inSize(g, size) && (!deck || g.deck === "verified") && runsHere(g)) runsN++;
-        if (inSize(g, size) && (!runs || runsHere(g)) && g.deck === "verified") deckN++;
-        if ((!runs || runsHere(g)) && (!deck || g.deck === "verified")) {
+        if (inSize(g, size) && g.deck === "verified") deckN++;
+        if (!deck || g.deck === "verified") {
           bySize.set("any", (bySize.get("any") ?? 0) + 1);
           for (const [k, , test] of SIZE_BANDS) if (g.sizeGb != null && test(g.sizeGb)) bySize.set(k, (bySize.get(k) ?? 0) + 1);
         }
       }
-      if (!inSize(g, size) || (runs && !runsHere(g)) || (deck && g.deck !== "verified")) continue;
+      if (!inSize(g, size) || (deck && g.deck !== "verified")) continue;
       const okS = inStore(g, pickedStore), okC = inColl(g, pickedColl), okShow = inShow(g, show);
       if (okS && okC) for (let i = 0; i < 3; i++) if (inShow(g, i)) show3[i]++;
       if (okC && okShow) {
@@ -457,13 +454,13 @@ const YourGames = memo(function YourGames({ list, width }: { list: OwnedList | n
         for (const c of g.cols ?? []) byColl.set(c, (byColl.get(c) ?? 0) + 1);
       }
     }
-    return { show3, byStore, byColl, storeAll, collAll, bySize, runsN, deckN };
-  }, [items, q, pickedStore, pickedColl, show, size, runs, deck]);
+    return { show3, byStore, byColl, storeAll, collAll, bySize, deckN };
+  }, [items, q, pickedStore, pickedColl, show, size, deck]);
 
   const shown = useMemo(() => {
     const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
     const r = items.filter((g) => inStore(g, pickedStore) && inColl(g, pickedColl) && (q.length === 0 || g.name.toLowerCase().includes(q)) && inShow(g, show)
-      && inSize(g, size) && (!runs || runsHere(g)) && (!deck || g.deck === "verified"));
+      && inSize(g, size) && (!deck || g.deck === "verified"));
     return r.sort((a, b) =>
       sort === "sizeDesc" ? (b.sizeGb ?? -1) - (a.sizeGb ?? -1) || collator.compare(a.name, b.name)
       : sort === "sizeAsc" ? (a.sizeGb ?? 1e9) - (b.sizeGb ?? 1e9) || collator.compare(a.name, b.name)
@@ -472,9 +469,9 @@ const YourGames = memo(function YourGames({ list, width }: { list: OwnedList | n
       : sort === "installedFirst" ? Number(b.installed) - Number(a.installed) || collator.compare(a.name, b.name)
       : sort === "nameDesc" ? collator.compare(b.name, a.name)
       : collator.compare(a.name, b.name));
-  }, [items, pickedStore, pickedColl, q, show, sort, size, runs, deck]);
+  }, [items, pickedStore, pickedColl, q, show, sort, size, deck]);
 
-  const filtered = show !== 0 || pickedStore !== "all" || pickedColl !== "all" || q.length > 0 || sort !== "name" || size !== "any" || runs || deck;
+  const filtered = show !== 0 || pickedStore !== "all" || pickedColl !== "all" || q.length > 0 || sort !== "name" || size !== "any" || deck;
   const reset = () => {
     setShow(0);
     setStore("all");
@@ -482,7 +479,6 @@ const YourGames = memo(function YourGames({ list, width }: { list: OwnedList | n
     setSort("name");
     setSearch("");
     setSize("any");
-    setRuns(false);
     setDeck(false);
   };
 
@@ -542,7 +538,6 @@ const YourGames = memo(function YourGames({ list, width }: { list: OwnedList | n
 
         <div className="dl-rail-group">
           <div className="dl-rail-head">{tx("Requirements")}</div>
-          <RailItem on={runs} icon={<span className="dl-rail-dot" style={{ background: "#5fd38d" }} />} label={tx("Runs on this PC")} count={counts.runsN} onClick={() => setRuns(!runs)} />
           <RailItem on={deck} icon={<DeckMark size={14} />} label={tx("Steam Deck Verified")} count={counts.deckN} onClick={() => setDeck(!deck)} />
         </div>
 
