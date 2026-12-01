@@ -956,43 +956,87 @@ public static class Downloads
 
     // ---------- Steam ----------
 
-    static (long Bytes, DateTime At)? _steamIo;
+    static readonly System.Text.RegularExpressions.Regex RxLogStart = new(
+        @"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] AppID (\d+) update started : download (\d+)/(\d+)",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+    static readonly System.Text.RegularExpressions.Regex RxLogRate = new(
+        @"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] Current download rate: ([\d.]+) Mbps",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool GetProcessIoCounters(nint process, out IoCounters counters);
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    static extern nint OpenProcess(uint access, bool inherit, int pid);
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-    static extern bool CloseHandle(nint handle);
-
-    /// <summary>The bytes the Steam client has written to disk since it started (null when it is not running).</summary>
-    static long? SteamWrites()
+    /// <summary>
+    /// Reads Steam's own logs\content_log.txt (last 512 KB, non-locking) to recover the exact live download rate,
+    /// peak, and integrated downloaded bytes — because Steam does not flush appmanifest_*.acf during an active download.
+    /// </summary>
+    static (long Done, long Total, double RateBps, double PeakBps)? ReadSteamContentLog(string steamRoot, string appId, bool isDownloading)
     {
-        var procs = System.Diagnostics.Process.GetProcessesByName("steam");
+        var logPath = Path.Combine(steamRoot, "logs", "content_log.txt");
+        if (!File.Exists(logPath)) return null;
         try
         {
-            if (procs.Length == 0) return null;
-            var h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, procs[0].Id);
-            if (h == 0) return null;
-            try { return GetProcessIoCounters(h, out var c) ? (long)c.WriteBytes : null; }
-            finally { CloseHandle(h); }
+            string text;
+            using (var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                const int TailBytes = 512 * 1024;
+                if (fs.Length > TailBytes) fs.Seek(-TailBytes, SeekOrigin.End);
+                using var sr = new StreamReader(fs, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: false);
+                text = sr.ReadToEnd();
+            }
+            var lines = text.Split('\n');
+            int startIdx = -1;
+            DateTime startTime = default;
+            long startBytes = 0, totalBytes = 0;
+            for (int i = lines.Length - 1; i >= 0; i--)
+            {
+                var m = RxLogStart.Match(lines[i].TrimEnd('\r'));
+                if (!m.Success) continue;
+                if (m.Groups[2].Value != appId) continue;
+                if (DateTime.TryParseExact(m.Groups[1].Value, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out startTime)
+                    && long.TryParse(m.Groups[3].Value, out startBytes)
+                    && long.TryParse(m.Groups[4].Value, out totalBytes))
+                {
+                    startIdx = i;
+                    break;
+                }
+            }
+            if (startIdx < 0) return null;
+
+            double done = startBytes;
+            DateTime prevT = startTime;
+            double lastRateBps = 0, peakBps = 0;
+            for (int i = startIdx + 1; i < lines.Length; i++)
+            {
+                var line = lines[i].TrimEnd('\r');
+                var ms = RxLogStart.Match(line);
+                if (ms.Success && ms.Groups[2].Value != appId) break;
+                var mr = RxLogRate.Match(line);
+                if (!mr.Success) continue;
+                if (!DateTime.TryParseExact(mr.Groups[1].Value, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t)) continue;
+                if (!double.TryParse(mr.Groups[2].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mbps)) continue;
+                double bps = mbps * 1_000_000.0 / 8.0;
+                double dt = (t - prevT).TotalSeconds;
+                if (dt > 0 && dt < 300) done += bps * dt;
+                prevT = t;
+                lastRateBps = bps;
+                if (bps > peakBps) peakBps = bps;
+            }
+            if (isDownloading && lastRateBps > 0)
+            {
+                double nowDt = (DateTime.Now - prevT).TotalSeconds;
+                if (nowDt > 0 && nowDt < 120) done += lastRateBps * nowDt;
+            }
+            return ((long)done, totalBytes, isDownloading ? lastRateBps : 0, peakBps);
         }
         catch { return null; }
-        finally { foreach (var p in procs) p.Dispose(); }
     }
 
     /// <summary>Every appmanifest that is not fully installed is a download (started in Hybrid Launcher or in Steam).</summary>
     static bool SteamTick()
     {
         bool changed = false;
-        var steamLive = new List<(DownloadJob Job, long Manifest)>();
+        var libs = SteamScanner.Libraries();
+        string? steamRoot = libs.FirstOrDefault();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var lib in SteamScanner.Libraries())
+        foreach (var lib in libs)
         {
             var apps = Path.Combine(lib, "steamapps");
             string[] files;
@@ -1018,6 +1062,7 @@ public static class Downloads
                     {
                         job.State = DownloadState.Done;
                         job.Speed = 0;
+                        job.NetSpeed = 0;
                         job.Done = job.Total = Math.Max(job.Total, total);
                         changed = true;
                         Log.Info($"Download done: {job.Name}");
@@ -1037,57 +1082,30 @@ public static class Downloads
                 }
                 seen.Add(id);
                 if (state["installdir"] is { } dir) job.Folder = Path.Combine(apps, "common", dir);
-                Measure(job, done, wasDownloading: job.State == DownloadState.Downloading);
                 var before = (job.State, job.Done, job.Total);
+                bool isDownloading = (flags & 1024) != 0;
+                job.State = isDownloading ? DownloadState.Downloading : total > 0 ? DownloadState.Paused : DownloadState.Waiting;
                 job.Total = total;
-                // The app manifest's own count lags far behind (Steam writes it now and then); the bytes Steam wrote since the
-                // download started fill the gap (below), never past the end.
-                job.Done = Math.Max(done, job.IoBase >= 0 ? Math.Min(total > 0 ? total - 1 : long.MaxValue, job.IoBase + job.IoBytes) : done);
-                // UpdateRunning (1024) = downloading now; otherwise queued or paused in Steam.
-                job.State = (flags & 1024) != 0 ? DownloadState.Downloading : total > 0 ? DownloadState.Paused : DownloadState.Waiting;
-                if (job.State == DownloadState.Downloading) steamLive.Add((job, done));
-                else { job.Speed = 0; job.IoBase = -1; job.IoBytes = 0; }
+
+                // Authoritative live progress & rate from Steam's own logs\content_log.txt (appmanifest_*.acf is not flushed mid-download).
+                if (steamRoot is not null && ReadSteamContentLog(steamRoot, appId, isDownloading) is { } log)
+                {
+                    if (log.Total > job.Total) job.Total = log.Total;
+                    long estDone = Math.Max(done, log.Done);
+                    job.Done = job.Total > 0 ? Math.Min(job.Total - 1, estDone) : estDone;
+                    job.Speed = isDownloading ? log.RateBps : 0;
+                    job.NetSpeed = isDownloading ? log.RateBps : 0;
+                    if (log.PeakBps > job.Peak) job.Peak = log.PeakBps;
+                }
+                else
+                {
+                    Measure(job, done, wasDownloading: job.State == DownloadState.Downloading);
+                    job.Done = Math.Max(done, job.Done);
+                    if (!isDownloading) { job.Speed = 0; job.NetSpeed = 0; }
+                }
                 changed |= before != (job.State, job.Done, job.Total) || job.Speed > 0;
             }
         }
-        // 2.1.4 (issue 10): the speed of a Steam download from what the Steam client writes to disk (its I/O counters, readable
-        // without admin), plus a 4-second smoothed live network receive rate on the primary internet adapter.
-        var io = SteamWrites();
-        var nowIo = DateTime.UtcNow;
-        double netRate = SampleNetRx(nowIo);
-        if (steamLive.Count == 1)
-        {
-            var (j, manifest) = steamLive[0];
-            if (netRate >= 0)
-            {
-                j.NetSpeed = j.NetSpeed <= 0 ? netRate : j.NetSpeed * 0.5 + netRate * 0.5;
-                if (j.NetSpeed < 1024) j.NetSpeed = 0;
-            }
-            if (io is { } bytes && _steamIo is { } last && bytes >= last.Bytes)
-            {
-                double seconds = (nowIo - last.At).TotalSeconds;
-                long delta = bytes - last.Bytes;
-                if (j.IoBase < 0) { j.IoBase = manifest; j.IoBytes = 0; }
-                else if (seconds > 0.5)
-                {
-                    j.IoBytes += delta;
-                    double diskRate = delta / seconds;
-                    double rate = j.NetSpeed > 1024 ? j.NetSpeed : diskRate;
-                    j.Speed = j.Speed <= 0 ? rate : j.Speed * 0.6 + rate * 0.4;
-                    if (j.Speed < 1024) j.Speed = 0;
-                    j.Peak = Math.Max(j.Peak, j.Speed);
-                    if (j.Total > 0) j.Done = Math.Max(j.Done, Math.Min(j.Total - 1, j.IoBase + j.IoBytes));
-                    changed = true;
-                }
-            }
-            else if (j.NetSpeed > 1024)
-            {
-                j.Speed = j.Speed <= 0 ? j.NetSpeed : j.Speed * 0.6 + j.NetSpeed * 0.4;
-                j.Peak = Math.Max(j.Peak, j.Speed);
-                changed = true;
-            }
-        }
-        _steamIo = io is { } b ? (b, nowIo) : null;
         // A Steam download whose manifest went away was cancelled in Steam.
         List<DownloadJob> gone;
         lock (Jobs) gone = Jobs.Where(j => j.Store == GameStore.Steam && !j.Direct && j.State is DownloadState.Downloading or DownloadState.Paused or DownloadState.Waiting
@@ -1096,47 +1114,10 @@ public static class Downloads
         {
             j.State = DownloadState.Failed;
             j.Speed = 0;
+            j.NetSpeed = 0;
             changed = true;
         }
         return changed;
-    }
-
-    static readonly Queue<(long Bytes, DateTime At)> NetWindow = new();
-    static string? _netNicId;
-
-    /// <summary>Live network receive bytes/sec on the primary internet adapter, smoothed over a 4-second window. Returns -1 when not enough time has elapsed yet.</summary>
-    static double SampleNetRx(DateTime now)
-    {
-        try
-        {
-            System.Net.NetworkInformation.NetworkInterface? best = null;
-            long bestRx = -1;
-            foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                if (nic.NetworkInterfaceType is not (System.Net.NetworkInformation.NetworkInterfaceType.Ethernet
-                    or System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211
-                    or System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet)) continue;
-                var desc = nic.Description ?? "";
-                if (desc.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
-                    || desc.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase)
-                    || desc.Contains("VPN", StringComparison.OrdinalIgnoreCase)
-                    || desc.Contains("TAP-", StringComparison.OrdinalIgnoreCase)) continue;
-                if (nic.GetIPProperties().GatewayAddresses.Count == 0) continue;
-                long rx = nic.GetIPStatistics().BytesReceived;
-                if (rx > bestRx) { bestRx = rx; best = nic; }
-            }
-            if (best is null || bestRx < 0) return 0;
-            if (_netNicId != best.Id) { _netNicId = best.Id; NetWindow.Clear(); }
-            if (NetWindow.Count > 0 && (now - NetWindow.Last().At).TotalSeconds < 0.9) return -1;
-            NetWindow.Enqueue((bestRx, now));
-            while (NetWindow.Count > 2 && (now - NetWindow.Peek().At).TotalSeconds > 4.5) NetWindow.Dequeue();
-            var oldest = NetWindow.Peek();
-            double span = (now - oldest.At).TotalSeconds;
-            if (span < 1.0 || bestRx < oldest.Bytes) return -1;
-            return (bestRx - oldest.Bytes) / span;
-        }
-        catch { return 0; }
     }
 
     // ---------- Epic ----------
