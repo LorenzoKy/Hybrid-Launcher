@@ -19,6 +19,7 @@ internal static class WebHost
 {
     const string AppHost = "app.hl";
     public const string FilesHost = "hl.files";
+    public const string CoversHost = "hl.covers";
 
     static CoreWebView2Environment? _env;
     static readonly TaskCompletionSource<CoreWebView2Environment> EnvReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -134,7 +135,7 @@ internal static class WebHost
                 // on a wide-gamut or HDR-calibrated screen washes covers and banners out next to the old pages.
                 // Arguments set here replace WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the variable's own (the test scripts'
                 // DevTools port) are added on the end.
-                AdditionalBrowserArguments = ("--disable-features=msSmartScreenProtection,OverscrollHistoryNavigation --disable-pinch --force-gpu-mem-available-mb=192 --force-color-profile=srgb "
+                AdditionalBrowserArguments = ("--autoplay-policy=no-user-gesture-required --disable-features=msSmartScreenProtection,OverscrollHistoryNavigation --disable-pinch --disable-gamepad --force-gpu-mem-available-mb=192 --force-color-profile=srgb "
                     + Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")).Trim(),
             };
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppInfo.DataRoot, "WebView2"), options);
@@ -153,6 +154,7 @@ internal static class WebHost
             s.IsPasswordAutosaveEnabled = false;
             s.IsNonClientRegionSupportEnabled = true;
             core.SetVirtualHostNameToFolderMapping(AppHost, WebFolder, CoreWebView2HostResourceAccessKind.DenyCors);
+            core.SetVirtualHostNameToFolderMapping(CoversHost, AppInfo.Ensure(Path.Combine(AppInfo.DataRoot, "covers")), CoreWebView2HostResourceAccessKind.Allow);
             core.AddWebResourceRequestedFilter($"https://{FilesHost}/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) => WebFiles.Serve(env, e);
             core.WebMessageReceived += (_, e) => OnMessage(e);

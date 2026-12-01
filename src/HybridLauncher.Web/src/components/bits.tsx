@@ -9,13 +9,13 @@ export const toneVar = (tone: Tone) => (tone === "accent" ? "var(--accent)" : `v
 /** A thick rounded bar: a soft track and a fill in the state's colour with a light sheen on top; moving while unknown. */
 export function Meter({ value, tone, height, busy }: { value: number; tone: Tone; height: number; busy?: boolean }) {
   const c = toneVar(tone);
-  const w = value <= 0 ? 0 : Math.max(height, value * 100);
+  const pct = Math.max(0, Math.min(100, value * 100));
   return (
     <div className={"meter" + (busy ? " busy" : "")} style={{ height, borderRadius: height / 2 }}>
       <div
         className="fill"
         style={{
-          width: busy ? undefined : value <= 0 ? 0 : `max(${height}px, ${w}%)`,
+          width: busy ? undefined : value <= 0 ? 0 : `max(${Math.min(height, 6)}px, ${pct.toFixed(2)}%)`,
           background: `linear-gradient(color-mix(in srgb, ${c} 65%, white), ${c} 55%, color-mix(in srgb, ${c} 85%, black))`,
         }}
       />

@@ -14,6 +14,27 @@ const rdxDo = (action: string, arg = "") => fire("mods.renodx.do", { action, arg
 const lumDo = (action: string, arg = "", extra = "") => fire("mods.luma.do", { action, arg, extra });
 const dxDo = (vkd3d: boolean, action: string, extra: Record<string, unknown> = {}) => fire("mods.dxvk.do", { vkd3d, action, ...extra });
 
+/** Shared per-game update notification toggle pill — matches OptiScaler's .op-notify-pill. */
+function ModNotifyPill({ notify, onToggle }: { notify?: { on: boolean; text: string } | null; onToggle: (nextOn: boolean) => void }) {
+  if (!notify) return null;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={notify.on}
+      aria-label={notify.text}
+      title={notify.text}
+      className={"btn op-notify-pill" + (notify.on ? " on" : "")}
+      onClick={() => onToggle(!notify.on)}
+    >
+      <Glyph code="EA8F" size={14} />
+      <span>{t("tabNotifications")}</span>
+      <span className="op-notify-dot" aria-hidden />
+      <span className="op-notify-state">{notify.on ? t("xOn") : t("xOff")}</span>
+    </button>
+  );
+}
+
 const formatVk = (e: React.KeyboardEvent): string | null => {
   const vk = e.keyCode;
   if (!vk || [16, 17, 18, 91, 92].includes(vk)) return null;
@@ -47,10 +68,18 @@ export function ReShadeSection({ m }: { m: ModsState }) {
             <img src="https://hl.files/brand/ReShade.png" alt="" draggable={false} />
           </span>
           <div className="grow min-0">
-            <div className="gp-h">{rs.title}</div>
+            <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+              <div className="gp-h">{rs.title}</div>
+              {rs.updateAvailable && (
+                <button className="op-update" disabled={rs.busy} title={f("modUpdateTip", rs.updateAvailable)} onClick={() => { rsDo("setVersion", rs.updateAvailable!); rsDo("install"); }}>
+                  <Glyph code="E896" size={12} /> {f("modUpdateVersion", rs.updateAvailable)}
+                </button>
+              )}
+            </div>
             <div className="muted small">{rs.sub}</div>
             {rs.footprint && <div className="muted small" style={{ opacity: 0.75, marginTop: 2 }}>{rs.footprint}</div>}
           </div>
+          <ModNotifyPill notify={rs.notify} onToggle={(on) => rsDo("notify", on ? "on" : "off")} />
         </div>
         <div className="mod-rs-body">
           <div className="gp-folds flush">
@@ -297,7 +326,12 @@ export function RenoDxSection({ m, onOpenTab }: { m: ModsState; onOpenTab: (id: 
     <div id="sec-mods-renodx" className="mod-two-col">
       <div className="col" style={{ gap: 12 }}>
         <Card glyph="E706" tint="#F2B82E" title={t("rdxHead")} sub={t("rdxSub")}
-          right={<button className="btn" onClick={() => rdxDo("openWiki")}>{t("rdxListLink")} <Glyph code="E8A7" size={12} /></button>}>
+          right={
+            <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+              <ModNotifyPill notify={r.notify} onToggle={(on) => rdxDo("notify", on ? "on" : "off")} />
+              <button className="btn" onClick={() => rdxDo("openWiki")}>{t("rdxListLink")} <Glyph code="E8A7" size={12} /></button>
+            </div>
+          }>
           <div className="col" style={{ gap: 8 }}>
             {r.checks.map((c, i) => (
               <ModCheck key={i} ok={c.ok} title={c.title} detail={c.detail}
@@ -428,7 +462,13 @@ export function LumaSection({ m }: { m: ModsState }) {
   return (
     <div id="sec-mods-luma" className="mod-two-col">
       <div className="col" style={{ gap: 12 }}>
-        <Card glyph="E793" tint="#FF8A3D" title={t("lumHead")} sub={t("lumSub")}>
+        <Card glyph="E793" tint="#FF8A3D" title={t("lumHead")} sub={t("lumSub")}
+          right={
+            <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+              {l.updateAvailable && <span className="op-update"><Glyph code="E896" size={12} /> {f("modUpdateVersion", l.updateAvailable)}</span>}
+              <ModNotifyPill notify={l.notify} onToggle={(on) => lumDo("notify", on ? "on" : "off")} />
+            </div>
+          }>
           <div className="col" style={{ gap: 8 }}>
             {l.checks.map((c, i) => <ModCheck key={i} ok={c.ok} title={c.title} detail={c.detail} />)}
           </div>
@@ -542,7 +582,13 @@ export function DxvkSection({ m, vkd3d }: { m: ModsState; vkd3d: boolean }) {
           tint={vkd3d ? "#B84AE8" : "#E84A5F"}
           title={vkd3d ? "VKD3D-Proton" : "DXVK"}
           sub={vkd3d ? t("vkd3dSub") : t("dxvkSub")}
-          right={<button className="btn" onClick={() => open(dx.github)}>GitHub <Glyph code="E8A7" size={12} /></button>}
+          right={
+            <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+              {dx.updateAvailable && <span className="op-update"><Glyph code="E896" size={12} /> {f("modUpdateVersion", dx.updateAvailable)}</span>}
+              <ModNotifyPill notify={dx.notify} onToggle={(on) => dxDo(vkd3d, "notify", { value: on ? "on" : "off" })} />
+              <button className="btn" onClick={() => open(dx.github)}>GitHub <Glyph code="E8A7" size={12} /></button>
+            </div>
+          }
         >
           <div className="col" style={{ gap: 8 }}>
             {dx.checks.map((c, i) => <ModCheck key={i} ok={c.ok} title={c.title} detail={c.detail} />)}

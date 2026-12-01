@@ -131,12 +131,34 @@ export function Card({ glyph, tint, title, sub, right, children, className, fold
   );
 }
 
-/** The store's and the wiki's formatted text (a heading, a paragraph, a list item, a picture on its own line). */
+/** The store's and the wiki's formatted text (a heading, a paragraph, a list item, a picture or looping animation on its own line). */
+function RichMedia({ line }: { line: RichLineData }) {
+  const [fallback, setFallback] = useState(false);
+  if ((line.video || line.videoAlt) && !fallback) {
+    return (
+      <video
+        key={(line.video ?? "") + (line.videoAlt ?? "")}
+        poster={line.image ?? undefined}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+        onError={() => line.image && setFallback(true)}
+      >
+        {line.video && <source src={line.video} />}
+        {line.videoAlt && <source src={line.videoAlt} />}
+      </video>
+    );
+  }
+  return line.image ? <img decoding="async" src={line.image} alt="" loading="lazy" draggable={false} /> : null;
+}
+
 export function Rich({ lines, max }: { lines: RichLineData[]; max?: number }) {
   return (
     <div className="gp-rich selectable">
       {lines.slice(0, max).map((l, i) => {
-        if (l.image) return <img decoding="async" key={i} src={l.image} alt="" loading="lazy" draggable={false} />;
+        if (l.video || l.videoAlt || l.image) return <RichMedia key={i} line={l} />;
         const runs = l.runs.map((r, j) => {
           let el: ReactNode = r.t;
           if (r.c) el = <code>{el}</code>;
@@ -163,8 +185,15 @@ export interface About {
 }
 export interface Media { shots: { thumb: string; full: string }[]; movies: { name: string; thumb: string; url: string; hls?: string | null }[] }
 export interface Reqs { min: { name: string; value: string }[]; rec: { name: string; value: string }[] }
-export interface Reviews { label: string; recentLabel: string; up: number; down: number; share: number; url: string; top: Review[]; recent: Review[] }
-export interface Review { author: string; up: boolean; hours: string; posted: string; text: string; helpful: string; url: string }
+export interface Review {
+  author: string; up: boolean; hours: string; posted: string; text: string; helpful: string; url: string;
+  avatar?: string | null; votesUp?: number; earlyAccess?: boolean;
+}
+export interface ReviewMonth { label: string; up: number; down: number; share: number }
+export interface Reviews {
+  label: string; recentLabel: string; up: number; down: number; recentUp?: number; recentDown?: number;
+  share: number; url: string; top: Review[]; recent: Review[]; months?: ReviewMonth[];
+}
 export interface Hltb { main: number; extra: number; complete: number; all: number; submissions?: number; url?: string; foot?: string | null }
 
 export const hours = (h: number) => (h <= 0 ? "—" : h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h)} h`);

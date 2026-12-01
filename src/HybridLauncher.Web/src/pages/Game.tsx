@@ -3,9 +3,9 @@
 // with dialogs (install, mods, Ultra+) open the classic page for now (docs/web-pages.md).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, fire, openCustomize, openMenu, openProps, useStore } from "../bridge";
-import { Glyph, Heart, HomeGlyph, Path16, StoreMark, playPath, stopPath, downloadPath, Trophy, TrophyGlyph } from "../icons";
+import { Glyph, Heart, HomeGlyph, Path16, StoreMark, playPath, stopPath, downloadPath, TrophyGlyph } from "../icons";
 import { Meter, TechTag } from "../components/bits";
-import { f, t } from "../strings";
+import { f, t, tx } from "../strings";
 import type { CloudMenuItem, GameCloudState, GameState, GameTabInfo, SubTabInfo } from "../types";
 import { Dashboard } from "./game/Dashboard";
 import { Achievements, LinksTab, NotesTab, PcgwTab, QuickTab } from "./game/tabs";
@@ -14,7 +14,7 @@ import { ModsTab } from "./game/Mods";
 import { OptiTab } from "./game/Opti";
 import { UltraTab } from "./game/Ultra";
 import { sized } from "../components/Cover";
-import { LastSessionLine } from "../components/PostGameSummary";
+import { BannerAmbient, HeroMedia, isWebmUrl } from "../components/HeroMedia";
 import { FlyItem, FlyNote, FlySep, Flyout, useFlyout } from "../components/Flyout";
 
 export function Game({ active }: { active: boolean }) {
@@ -95,9 +95,9 @@ function GameBody({ game, scrollRef }: { game: GameState; scrollRef: React.RefOb
 
   return (
     <div className="gp-root">
+      <BannerAmbient hero={game.hero} hasHero={game.hasHero} />
       <Hero game={game} onOpenTab={open} />
-      {game.hasHero && <Floor game={game} />}
-      <div className={"gp-tabs-wrap" + (stuck ? " stuck" : "")} ref={tabsWrapRef}>
+      <div className={"gp-tabs-wrap gp-tabs-shade" + (stuck ? " stuck" : "")} ref={tabsWrapRef}>
         <TabRow
           tabs={game.tabs}
           tab={activeTabId}
@@ -164,9 +164,15 @@ function Hero({ game, onOpenTab }: { game: GameState; onOpenTab: (id: string) =>
   }, [linkCtx, eyeCtx, badgeCtx]);
   const showLinksArea = !game.notInstalled && game.linksPartShown !== false;
   return (
-    <div className="gp-hero">
+    <div className="gp-hero" data-hero-video={isWebmUrl(game.hero) ? "1" : undefined}>
       <div className="gp-art">
-        {game.hasHero && heroOk && <img decoding="async" className="gp-hero-img" src={sized(game.hero, window.innerWidth)} alt="" draggable={false} onError={() => setHeroOk(false)} />}
+        {game.hasHero && heroOk && (
+          <HeroMedia
+            className="gp-hero-img"
+            src={isWebmUrl(game.hero) ? game.hero : sized(game.hero, window.innerWidth)}
+            onError={() => setHeroOk(false)}
+          />
+        )}
         <div className="gp-art-shade" />
         <div className="gp-art-corner" />
       </div>
@@ -309,117 +315,175 @@ function PlayButton({ game }: { game: GameState }) {
   };
   return (
     <button data-tour="play" className={"gp-play" + (stop ? " stop" : "") + (blue ? " blue" : "") + (busy ? " busy" : "")} onClick={click} disabled={m === "stopping"}>
-      {busy ? <span className="spinner small" /> : <Path16 d={m === "install" || m === "downloading" ? downloadPath : stop ? stopPath : playPath} size={18} />}
+      {busy ? <span className="spinner small" /> : <Path16 d={m === "install" || m === "downloading" ? downloadPath : stop ? stopPath : playPath} size={blue ? 16 : 22} />}
       <span className="gp-play-word">{word}</span>
     </button>
   );
 }
 
-function LaunchBar({ game, onOpenTab }: { game: GameState; onOpenTab: (id: string) => void }) {
+export function LaunchBar({ game, onOpenTab, flow }: { game: GameState; onOpenTab: (id: string) => void; flow?: boolean }) {
   const dl = game.download;
   const p = game.parts ?? allParts;
   const ic = p.barIcons;
   const [args, setArgs] = useState(game.args);
   useEffect(() => setArgs(game.args), [game.args]);
   const sunClass = game.hdr.smart ? "smart" : game.hdr.windowsOn ? "on" : "";
+  const hdrActive = game.hdr.smart || game.hdr.windowsOn;
+  const achPct = game.ach && game.ach.total > 0 ? Math.min(100, Math.round((game.ach.unlocked / game.ach.total) * 100)) : 0;
+
+  const hasToggles = !game.notInstalled && (p.hdr || p.cloud);
+  const hasFolders = !!game.folder && (p.gameFolder || (!!game.folder.saves && p.saveFolder) || (!!game.folder.config && p.configFolder));
+
   return (
-    <div className="gp-bar">
+    <div className={"gp-bar" + (flow ? " flow" : "")}>
       <div className="gp-bar-row">
-        <div className="gp-bar-left">
-          <PlayButton game={game} />
-          {game.update && (
-            <button className="gp-update" title={game.updateTip} onClick={() => fire("game.update")}>
-              <span className="gp-update-disc"><Glyph code="E74A" size={13} /></span>
-              <span><b>{t("gpUpdate")}</b><small>{t("gpNewVersion")}</small></span>
-            </button>
+        {/* Left Island: Play P1 + Update + Telemetry (or active Download) + Achievements + Launch Args */}
+        <div className="gp-island gp-island-left">
+          <div className="gp-bar-left">
+            <PlayButton game={game} />
+            {game.update && (
+              <button className="gp-update" title={game.updateTip} onClick={() => fire("game.update")}>
+                <span className="gp-update-disc"><Glyph code="E74A" size={13} /></span>
+                <span><b>{t("gpUpdate")}</b><small>{t("gpNewVersion")}</small></span>
+              </button>
+            )}
+          </div>
+
+          {dl ? (
+            <>
+              <span className="gp-sep" aria-hidden />
+              <div className="gp-dl" title={dl.tip}>
+                <div className="row"><b className="grow ellipsis">{dl.state}</b><span className="gp-dim">{dl.left}</span></div>
+                <div className="row" style={{ gap: 8 }}>
+                  <div className="grow"><Meter value={dl.fraction} tone={dl.error ? "bad" : dl.paused ? "partial" : "accent"} height={5} busy={dl.indeterminate} /></div>
+                  {dl.canPause && <button className="gp-round" title={dl.pauseTip} onClick={() => fire("game.pause")}><Glyph code={dl.pauseGlyph} size={11} /></button>}
+                </div>
+                {dl.detail && <div className="gp-dim ellipsis" title={dl.detail}>{dl.detail}</div>}
+              </div>
+            </>
+          ) : p.playStats ? (
+            <div className="gp-stats" title={game.playTip}>
+              <div className="gp-stat-cell">
+                <small>{t("gpPlayTime")}</small>
+                <b>{game.playTime}</b>
+              </div>
+              <span className="gp-sep" aria-hidden />
+              <div className="gp-stat-cell">
+                <small>{t("gpLastPlayed")}</small>
+                <b>{game.lastPlayed}</b>
+              </div>
+            </div>
+          ) : null}
+
+          {!dl && game.ach && p.ach && (
+            <>
+              <span className="gp-sep" aria-hidden />
+              <button
+                className={"gp-stat-cell gp-ach-cell" + (game.ach.platinum ? " plat" : "")}
+                title={game.ach.platinum ? t("gpPlatinum") : t("gpAchievements")}
+                onClick={() => onOpenTab("ach")}
+              >
+                <small>{t("gpAchievements")}</small>
+                <span className="gp-ach-val">
+                  <b>{game.ach.unlocked} / {game.ach.total}</b>
+                  <span className="gp-ach-track" aria-hidden>
+                    <span className="gp-ach-fill" style={{ width: `${achPct}%` }} />
+                  </span>
+                </span>
+              </button>
+            </>
+          )}
+
+          {game.argsShown && (
+            <>
+              <span className="gp-sep" aria-hidden />
+              <input
+                className="gp-args"
+                value={args}
+                disabled={!game.argsOk}
+                placeholder={t("gpLaunchArgs")}
+                onChange={(e) => setArgs(e.target.value)}
+                onBlur={() => fire("game.args", { text: args })}
+                onKeyDown={(e) => { if (e.key === "Enter") { fire("game.args", { text: args }); fire("game.play", { id: game.id }); } }}
+              />
+            </>
           )}
         </div>
 
-        {dl ? (
-          <div className="gp-dl" title={dl.tip}>
-            <div className="row"><b className="grow ellipsis">{dl.state}</b><span className="gp-dim">{dl.left}</span></div>
-            <div className="row" style={{ gap: 8 }}>
-              <div className="grow"><Meter value={dl.fraction} tone={dl.error ? "bad" : dl.paused ? "partial" : "accent"} height={5} busy={dl.indeterminate} /></div>
-              {dl.canPause && <button className="gp-round" title={dl.pauseTip} onClick={() => fire("game.pause")}><Glyph code={dl.pauseGlyph} size={11} /></button>}
+        {/* Right Island: HDR & Cloud + Folders + Favorite & Settings */}
+        <div className="gp-island gp-island-right">
+          {hasToggles && (
+            <div className="gp-toggles">
+              {p.hdr && (
+                <button
+                  data-tour="hdr"
+                  className={"gp-flat" + (hdrActive ? " active" : "")}
+                  disabled={!game.hdr.enabled}
+                  title={game.hdr.tip}
+                  onClick={() => fire("game.hdr", { on: !game.hdr.smart })}
+                >
+                  {ic && <span className={"gp-sun " + sunClass}><Glyph code="E706" size={20} /></span>}
+                  <span className="gp-flat-text">
+                    <b>{t("gpHdr")}</b>
+                    <small className={sunClass}>{game.hdr.smart ? t("gpSmart") : game.hdr.windowsOn ? t("onLabel") : t("offLabel")}</small>
+                  </span>
+                </button>
+              )}
+              {p.cloud && <CloudButton cloud={game.cloud} icons={ic} />}
             </div>
-            {dl.detail && <div className="gp-dim ellipsis" title={dl.detail}>{dl.detail}</div>}
-          </div>
-        ) : p.playStats ? (
-          <div className="gp-stats" title={game.playTip}>
-            <div className="gp-stat">{ic && <Glyph code="E787" size={20} />}<div><small>{t("gpLastPlayed")}</small><b>{game.lastPlayed}</b></div></div>
-            <div className="gp-stat">{ic && <Glyph code="E823" size={20} />}<div><small>{t("gpPlayTime")}</small><b>{game.playTime}</b></div></div>
-          </div>
-        ) : null}
-        {!dl && <LastSessionLine gameId={game.id} data={game.postGame} onOpenAch={() => fire("game.tab", { tab: "ach" })} />}
+          )}
 
-        {!game.notInstalled && (
-          <div className="gp-toggles">
-            {p.hdr && <button data-tour="hdr" className="gp-flat" disabled={!game.hdr.enabled} title={game.hdr.tip} onClick={() => fire("game.hdr", { on: !game.hdr.smart })}>
-              {ic && <span className={"gp-sun " + sunClass}><Glyph code="E706" size={20} /></span>}
-              <span className="gp-flat-text"><b>{t("gpHdr")}</b><small className={sunClass}>{game.hdr.smart ? t("gpSmart") : game.hdr.windowsOn ? t("onLabel") : t("offLabel")}</small></span>
-            </button>}
-            {p.cloud && <CloudButton cloud={game.cloud} icons={ic} />}
-          </div>
-        )}
+          {hasToggles && hasFolders && <span className="gp-sep" aria-hidden />}
 
-        {game.argsShown && (
-          <input
-            className="gp-args"
-            value={args}
-            disabled={!game.argsOk}
-            placeholder={t("gpLaunchArgs")}
-            onChange={(e) => setArgs(e.target.value)}
-            onBlur={() => fire("game.args", { text: args })}
-            onKeyDown={(e) => { if (e.key === "Enter") { fire("game.args", { text: args }); fire("game.play", { id: game.id }); } }}
-          />
-        )}
+          {hasFolders && game.folder && (
+            <div className="gp-folders">
+              {p.gameFolder && (
+                <button className="gp-flat" title={game.folder.tip} onClick={() => fire("game.folder", { kind: "install" })}>
+                  {ic && <span className="gp-ic" style={{ color: "var(--tintAmber)" }}><Glyph code="E838" size={20} /></span>}
+                  <span className="gp-flat-text"><b>{tx("Game")}</b><small>{game.folder.size}</small></span>
+                </button>
+              )}
+              {game.folder.saves && p.saveFolder && (
+                <button className="gp-flat" title={game.folder.saves.tip} onClick={() => fire("game.folder", { kind: "saves" })}>
+                  {ic && <span className="gp-ic" style={{ color: "var(--tintBlue)" }}><Glyph code="E74E" size={20} /></span>}
+                  <span className="gp-flat-text"><b>{tx("Saves")}</b><small>{game.folder.saves.size}</small></span>
+                </button>
+              )}
+              {game.folder.config && p.configFolder && (
+                <button className="gp-flat" title={game.folder.config.tip} onClick={() => fire("game.folder", { kind: "config" })}>
+                  {ic && <span className="gp-ic" style={{ color: "var(--tintViolet)" }}><Glyph code="E90F" size={20} /></span>}
+                  <span className="gp-flat-text"><b>{tx("Config")}</b><small>{game.folder.config.size}</small></span>
+                </button>
+              )}
+            </div>
+          )}
 
-        <span className="grow" />
+          {(hasToggles || hasFolders) && <span className="gp-sep" aria-hidden />}
 
-        {game.folder && (
-          <div className="gp-folders">
-            {p.gameFolder && <button className="gp-flat" title={game.folder.tip} onClick={() => fire("game.folder", { kind: "install" })}>
-              {ic && <span className="gp-ic" style={{ color: "var(--tintAmber)" }}><Glyph code="E838" size={20} /></span>}
-              <span className="gp-flat-text"><b>{t("gpGameFolder")}</b><small>{game.folder.size}</small></span>
-            </button>}
-            {game.folder.saves && p.saveFolder && (
-              <button className="gp-flat" title={game.folder.saves.tip} onClick={() => fire("game.folder", { kind: "saves" })}>
-                {ic && <span className="gp-ic" style={{ color: "var(--tintBlue)" }}><Glyph code="E74E" size={20} /></span>}
-                <span className="gp-flat-text"><b>{t("gpSavesFolder")}</b><small>{game.folder.saves.size}</small></span>
+          <div className="gp-actions">
+            {!game.notInstalled && (
+              <button className="gp-icon-btn" title={game.fav ? t("gpUnfavorite") : t("gpFavorite")} onClick={() => fire("game.fav")}>
+                <Heart on={!!game.fav} size={22} />
               </button>
             )}
-            {game.folder.config && p.configFolder && (
-              <button className="gp-flat" title={game.folder.config.tip} onClick={() => fire("game.folder", { kind: "config" })}>
-                {ic && <span className="gp-ic" style={{ color: "var(--tintViolet)" }}><Glyph code="E90F" size={20} /></span>}
-                <span className="gp-flat-text"><b>{t("gpConfigFolder")}</b><small>{game.folder.config.size}</small></span>
-              </button>
-            )}
+            <button
+              className="gp-icon-btn"
+              data-tour="more"
+              title={t("gpGameSettings")}
+              onClick={() => openProps({ id: game.id, page: "general" })}
+              onContextMenu={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); openMenu({ id: game.id, owned: false, x: r.left, y: r.bottom }); }}
+            >
+              <Glyph code="E713" size={19} />
+            </button>
           </div>
-        )}
-
-        {game.ach && p.ach && (
-          <button className="gp-flat" title={game.ach.platinum ? t("gpPlatinum") : t("gpAchievements")} onClick={() => onOpenTab("ach")}>
-            {ic && <span className="gp-ic"><Trophy size={22} tier={game.ach.platinum ? "Platinum" : "Gold"} /></span>}
-            <span className="gp-flat-text"><b>{game.ach.unlocked} / {game.ach.total}</b></span>
-          </button>
-        )}
-
-        {!game.notInstalled && (
-          <button className="gp-glass" title={game.fav ? t("gpUnfavorite") : t("gpFavorite")} onClick={() => fire("game.fav")}>
-            <Heart on={!!game.fav} />
-          </button>
-        )}
-        <button
-          className="gp-glass"
-          data-tour="more"
-          title={t("gpGameSettings")}
-          onClick={() => openProps({ id: game.id, page: "general" })}
-          onContextMenu={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); openMenu({ id: game.id, owned: false, x: r.left, y: r.bottom }); }}
-        >
-          <Glyph code="E713" size={17} />
-        </button>
+        </div>
       </div>
-      {game.exeLine && p.modsPath && <div className={"gp-exe selectable ellipsis" + (game.exeAlert ? " alert" : "")} title={game.exeLine}>{game.exeLine}</div>}
+
+      {game.exeLine && p.modsPath && (
+        <div className={"gp-exe selectable ellipsis" + (game.exeAlert ? " alert" : "")} title={game.exeLine}>
+          {game.exeLine}
+        </div>
+      )}
     </div>
   );
 }
@@ -600,7 +664,7 @@ export function Floor({ game }: { game: GameState }) {
     ro.observe(hero);
     return () => ro.disconnect();
   }, []);
-  const src = shape ? game.hero.replace("/hero/", "/floor/") + (game.hero.includes("?") ? "&" : "?") + `a=${shape.a.toFixed(2)}&f=${shape.f.toFixed(3)}` : null;
+  const src = shape && !isWebmUrl(game.hero) ? game.hero.replace("/hero/", "/floor/") + (game.hero.includes("?") ? "&" : "?") + `a=${shape.a.toFixed(2)}&f=${shape.f.toFixed(3)}` : null;
   return (
     <div className="gp-floor" ref={ref} aria-hidden>
       {src && <img decoding="async" src={src} alt="" draggable={false} />}

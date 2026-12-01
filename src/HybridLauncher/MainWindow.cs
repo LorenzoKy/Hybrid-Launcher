@@ -25,6 +25,15 @@ public sealed partial class MainWindow
     DateTime _hiddenForGameAt;
     Tray? _tray;
     DispatcherQueueTimer? _configTimer;
+    long _lastConfigSyncTick;
+
+    void ScheduleConfigSync(TimeSpan delay)
+    {
+        if (_closed || _configTimer is null || !HybridLauncher.Core.Cloud.ConfigSync.On) return;
+        _configTimer.Stop();
+        _configTimer.Interval = delay;
+        _configTimer.Start();
+    }
 
     /// <summary>The UI thread's queue.</summary>
     public DispatcherQueue DispatcherQueue { get; } = DispatcherQueue.Main;
@@ -315,6 +324,8 @@ public sealed partial class MainWindow
     {
         EnsureTray();
         _hidden = true;
+        SetPadTrayPaused(true);
+        _configTimer?.Stop();
         MediaPolicy.SetWindowHidden(true);
     }
 
@@ -341,6 +352,7 @@ public sealed partial class MainWindow
         App.WatchShutdown();
         _closed = true;
         Helpers.DualSensePad.Shutdown();
+        Helpers.XboxHidPad.Shutdown();
         SaveWindowState();
         AchievementWatcher.Stop();
         AchievementPopup.CloseAll();
@@ -401,6 +413,8 @@ public sealed partial class MainWindow
         WebHost.StopMedia();
         Win32Host.Hide();
         _hidden = true;
+        SetPadTrayPaused(true);
+        _configTimer?.Stop();
         MediaPolicy.SetWindowHidden(true);
     }
 
@@ -422,7 +436,10 @@ public sealed partial class MainWindow
             _maximizeOnShow = false;
             // Started in the notification area after an update: the new version's welcome when the window first opens.
             if (wasHidden && activate) MaybeShowWhatsNew();
+            SetPadTrayPaused(false);
             MediaPolicy.SetWindowHidden(Win32Host.Minimized);
+            if (wasHidden && Environment.TickCount64 - _lastConfigSyncTick >= 120_000)
+                ScheduleConfigSync(TimeSpan.FromSeconds(5));
         }
         catch (Exception ex) { Log.Warn($"Show window: {ex.Message}"); }
     }
@@ -476,6 +493,7 @@ public sealed partial class MainWindow
                 if (!AppState.Settings.HideWhilePlaying || _hidden || _hiddenForGame) return;
                 Log.Info($"Window to the notification area while {id} runs");
                 HideToTray();
+                Helpers.MediaPolicy.EnterGameEfficiency();
                 _hiddenForGame = true;
                 _hiddenForGameAt = DateTime.UtcNow;
             }
@@ -539,6 +557,7 @@ public sealed partial class MainWindow
             var name = p.ProcessName.ToLowerInvariant();
             return name is "explorer" or "steam" or "steamwebhelper" or "epicgameslauncher" or "galaxyclient" or "galaxyclient helper"
                 or "ubisoftconnect" or "upc" or "eadesktop" or "launcher" or "xboxpcapp" or "gamebar" or "shellexperiencehost"
+                or "omniconsole" or "anyfse" or "shellhost" or "onexconsole"
                 or "searchhost" or "startmenuexperiencehost" or "lockapp" or "applicationframehost";
         }
         catch { return true; }
@@ -572,18 +591,30 @@ public sealed partial class MainWindow
         GameSessions.WatchAll(() => watched);
         // Cloud saves: a game that closes sends its changed saves (Play brings newer ones down first, in AppState.LaunchAsync).
         CloudSync.Start();
-        // "Hybrid Config and Stats": Hybrid Launcher's own settings and numbers go to the same cloud when they changed, every
-        // fifteen minutes (the first a couple of minutes after start), off the UI thread, and once more when the app closes.
+        // "Hybrid Config and Stats": event-driven sync (never a periodic 15-min tray timer). Runs on visible startup,
+        // return from tray (debounced), settings changes while visible (20 s debounce), game exit, and app exit.
         if (!App.SelfTesting)
         {
             _configTimer = DispatcherQueue.CreateTimer();
-            _configTimer.Interval = TimeSpan.FromMinutes(2);
-            _configTimer.Tick += (t, _) =>
+            _configTimer.IsRepeating = false;
+            _configTimer.Tick += (_, _) =>
             {
-                t.Interval = TimeSpan.FromMinutes(15);
-                if (HybridLauncher.Core.Cloud.ConfigSync.On) _ = Task.Run(() => HybridLauncher.Core.Cloud.ConfigSync.PushAsync(CancellationToken.None));
+                if (_closed) return;
+                if (!HybridLauncher.Core.Cloud.ConfigSync.On || !HybridLauncher.Core.Net.NetworkState.IsOnline) return;
+                _lastConfigSyncTick = Environment.TickCount64;
+                _ = Task.Run(() => HybridLauncher.Core.Cloud.ConfigSync.PushAsync(CancellationToken.None));
             };
-            _configTimer.Start();
+            SettingsStore.Saved += () =>
+            {
+                if (!_closed && !_hidden && HybridLauncher.Core.Cloud.ConfigSync.On)
+                    DispatcherQueue.TryEnqueue(() => ScheduleConfigSync(TimeSpan.FromSeconds(20)));
+            };
+            GameSessions.Ended += _ =>
+            {
+                if (!_closed && HybridLauncher.Core.Cloud.ConfigSync.On)
+                    DispatcherQueue.TryEnqueue(() => ScheduleConfigSync(TimeSpan.FromSeconds(5)));
+            };
+            if (!_hidden) ScheduleConfigSync(TimeSpan.FromSeconds(60));
         }
         MaybeStartTour();
         InitInbox();
@@ -592,6 +623,8 @@ public sealed partial class MainWindow
         _ = AppUpdater.CheckAtStartAsync();
         // New versions of the OptiScaler builds the user follows (each turned on in a game's OptiScaler tab).
         OptiFollowChanged();
+        // Per-game mod notifications (ReShade, RenoDX, Luma, DXVK / VKD3D-Proton).
+        ModFollowChanged();
         // Ultra+: the installed mods with a newer build (a notification when the user asked for one).
         UltraChecksChanged();
         if (SteamAccount.SignedIn) _ = Task.Delay(TimeSpan.FromSeconds(8)).ContinueWith(_ => FriendsFeed.LoadQuietly(), TaskScheduler.Default);

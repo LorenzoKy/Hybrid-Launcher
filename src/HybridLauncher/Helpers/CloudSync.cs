@@ -74,28 +74,54 @@ public static class CloudSync
         return CloudSaves.Parts(game, settings);
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (IReadOnlyList<string> Sent, IReadOnlyList<string> Missed)> Partials = new(StringComparer.OrdinalIgnoreCase);
+    static volatile CancellationTokenSource? _launchCts;
+
+    /// <summary>When a multi-cloud sync reached only some providers, returns which succeeded and which are still pending.</summary>
+    public static (IReadOnlyList<string> Sent, IReadOnlyList<string> Missed)? PartialFor(string gameId) =>
+        Partials.TryGetValue(gameId, out var p) ? p : null;
+
+    /// <summary>Cancels an in-flight pre-launch cloud check so the game starts immediately.</summary>
+    public static void SkipLaunchCheck()
+    {
+        try { _launchCts?.Cancel(); } catch { }
+    }
+
     /// <summary>Before Play: newer saves from the cloud come down (asked only when both sides changed).</summary>
     public static async Task BeforeLaunchAsync(Game game)
     {
         var settings = AppState.Settings.For(game.Id);
         if (!Ready(game, settings) || game.NotInstalled) return;
+        if (!Core.Net.NetworkState.IsOnline)
+        {
+            Log.Info($"Cloud: offline, starting {game.Name} immediately with local saves");
+            return;
+        }
         Busy.TryAdd(game.Id, 0);
         Changed?.Invoke(game.Id);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        _launchCts = cts;
+        using var skipHintCts = new CancellationTokenSource();
+        var skipHint = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), skipHintCts.Token);
+                if (!cts.IsCancellationRequested)
+                    Web.ShellFeed.PushToast("info", L.T("Cloud saves"), L.F("Checking {0} saves…", game.Title), 4500, actionLabel: L.T("Launch now (skip cloud)"), actionCommand: "cloud.skipLaunch");
+            }
+            catch (OperationCanceledException) { }
+        });
         try
         {
-            if ((await PartsAsync(game, settings, fresh: true)).Count == 0) { Log.Info($"Cloud: {game.Name} has no saves folder, nothing to sync"); return; }
-            // A cloud app still waking up (an online-only file being fetched) gets its time, but the game is not held for ever:
-            // past it, the restore stops before touching anything here and the game starts with this PC's saves.
-            // An upload only zips the saves here: the sending goes on while the game runs (minutes, for a big save to MEGA).
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-            // Done quietly: the cloud button says "Synced". Only an error is shown.
+            if ((await PartsAsync(game, settings, cts.Token, fresh: true)).Count == 0) { Log.Info($"Cloud: {game.Name} has no saves folder, nothing to sync"); return; }
             if (await CloudSaves.BeforeLaunchAsync(game, settings, s => AskAsync(game, s), cts.Token, sending => Track(game, sending)) is { } message) Log.Info($"Cloud: {message}");
+            Partials.TryRemove(game.Id, out _);
             SettingsStore.Save();
         }
         catch (OperationCanceledException)
         {
-            Log.Warn($"Cloud: {game.Name} check took too long, starting with the saves on this PC");
-            App.Window?.ShowInfo(L.F("{0} is taking long to answer: {1} starts with the saves on this PC.", CloudSaves.StoreName, game.Title));
+            Log.Warn($"Cloud: {game.Name} check skipped or timed out, starting with the saves on this PC");
         }
         catch (Exception ex)
         {
@@ -105,6 +131,8 @@ public static class CloudSync
         }
         finally
         {
+            skipHintCts.Cancel();
+            if (ReferenceEquals(_launchCts, cts)) _launchCts = null;
             Busy.TryRemove(game.Id, out _);
             Changed?.Invoke(game.Id);
         }
@@ -174,7 +202,8 @@ public static class CloudSync
             using (var look = new CancellationTokenSource(TimeSpan.FromMinutes(1)))
                 if ((await PartsAsync(game, settings, look.Token, fresh: true)).Count == 0) { Log.Info($"Cloud: {game.Name} has no saves folder, nothing to send"); return; }
             using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            await CloudSaves.AfterSessionAsync(game, settings, cts.Token);
+            await CloudSaves.AfterSessionAsync(game, settings, cts.Token, s => AskAsync(game, s));
+            Partials.TryRemove(game.Id, out _);
             SettingsStore.Save();
         }
         catch (OperationCanceledException)
@@ -262,8 +291,11 @@ public static class CloudSync
     static void Failed(Game game, Exception ex)
     {
         if (ex is CloudPartialException p)
+        {
+            Partials[game.Id] = (p.Sent, p.Missed.Select(m => m.Name).ToList());
             App.Window?.ShowError(L.T("Cloud saves"), L.F("The saves of {0} are in {1} but not in {2} yet: {3} They go there at the next sync.", game.Title,
                 string.Join(", ", p.Sent), string.Join(", ", p.Missed.Select(m => m.Name)), Sentence(p.Missed[0].Error.Message)), p.Missed[0].Error);
+        }
         else App.Window?.ShowError(L.T("Cloud saves"), L.F("The saves of {0} could not be sent: {1}", game.Title, ex.Message), ex);
     }
 

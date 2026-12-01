@@ -96,7 +96,12 @@ public sealed partial class MainWindow
         {
             if (IsIconic(hwnd)) ShowWindow(hwnd, 9 /* SW_RESTORE */);
             BringWindowToTop(hwnd);
-            SetForegroundWindow(hwnd);
+            if (!SetForegroundWindow(hwnd) && Helpers.Native.GetForegroundWindow() != hwnd)
+            {
+                // If Windows blocked foreground activation, clear any taskbar flash so the button never stays orange/red.
+                var fw = new FLASHWINFO { cbSize = (uint)Marshal.SizeOf<FLASHWINFO>(), hwnd = hwnd };
+                FlashWindowEx(ref fw);
+            }
         }
         finally
         {
@@ -104,7 +109,10 @@ public sealed partial class MainWindow
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct FLASHWINFO { public uint cbSize; public nint hwnd; public uint dwFlags, uCount, dwTimeout; }
+
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(nint hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int cmd);
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);

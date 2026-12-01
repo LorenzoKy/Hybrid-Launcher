@@ -22,6 +22,24 @@ internal static class ShellFeed
 
     public static bool IsBigPicture { get; private set; }
 
+    static void SyncBpTimer()
+    {
+        if (!IsBigPicture || MediaPolicy.WindowHidden)
+        {
+            _bpTimer?.Stop();
+            return;
+        }
+        if (_bpTimer is null)
+        {
+            _bpTimer = DispatcherQueue.Main.CreateTimer();
+            _bpTimer.Interval = TimeSpan.FromSeconds(20);
+            _bpTimer.IsRepeating = true;
+            _bpTimer.Tick += (_, _) => { if (IsBigPicture && !MediaPolicy.WindowHidden) Changed(); };
+        }
+        _bpTimer.Start();
+        Changed();
+    }
+
     public static void SetBigPicture(bool on)
     {
         if (IsBigPicture == on) return;
@@ -33,19 +51,8 @@ internal static class ShellFeed
             DownloadsFeed.Shown();
             ProfileFeed.Shown();
             SettingsFeed.Shown();
-            if (_bpTimer is null)
-            {
-                _bpTimer = DispatcherQueue.Main.CreateTimer();
-                _bpTimer.Interval = TimeSpan.FromSeconds(20);
-                _bpTimer.IsRepeating = true;
-                _bpTimer.Tick += (_, _) => { if (IsBigPicture) Changed(); };
-            }
-            _bpTimer.Start();
         }
-        else
-        {
-            _bpTimer?.Stop();
-        }
+        SyncBpTimer();
         Changed();
     }
 
@@ -53,6 +60,7 @@ internal static class ShellFeed
     {
         AppState.GamesChanged += Changed;
         AppState.PinsChanged += Changed;
+        MediaPolicy.Changed += SyncBpTimer;
         OwnedLibrary.Loaded += Changed;
         Library.StatsReady += Changed;
         Library.OwnedStatsReady += Changed;
@@ -266,7 +274,7 @@ internal static class ShellFeed
         var release = AppUpdater.Available;
         var entries = Inbox.Entries;
         int unread = entries.Count(e => !e.Read);
-        var kinds = entries.Select(x => x.Kind).Distinct().OrderBy(k => k == Inbox.App ? 2 : k == Inbox.Ultra ? 1 : 0).ToList();
+        var kinds = entries.Select(x => x.Kind).Distinct().OrderBy(k => k == Inbox.App ? 4 : k == Inbox.Achievement ? 3 : k == Inbox.Ultra ? 2 : k == Inbox.Mods ? 1 : 0).ToList();
         if (_inboxFilter is not null && !kinds.Contains(_inboxFilter)) _inboxFilter = null;
 
         var inboxKinds = new JsonArray();
@@ -431,6 +439,7 @@ internal static class ShellFeed
                 ["canGoBack"] = w?.CanGoBackWeb ?? false,
                 ["canGoForward"] = w?.CanGoForwardWeb ?? false,
                 ["webUi"] = s.WebUi,
+                ["mayLoop"] = MediaPolicy.MayLoop,
             },
             ["system"] = ReadSystemStatus(),
             ["title"] = new JsonObject
@@ -742,7 +751,7 @@ internal static class ShellFeed
         var coverTags = new JsonArray();
         foreach (var (key, label) in AppSettings.CoverTagKinds)
         {
-            bool on = key == "tech" ? s.ShowCoverTags : !s.HiddenCoverTags.Contains(key);
+            bool on = key == "tech" ? s.ShowCoverTags : key == "deck" ? s.ShowDeckCoverBadge : !s.HiddenCoverTags.Contains(key);
             coverTags.Add((JsonNode)new JsonObject { ["key"] = key, ["label"] = L.T(label), ["on"] = on });
         }
 

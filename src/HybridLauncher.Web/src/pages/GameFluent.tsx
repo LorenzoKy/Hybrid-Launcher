@@ -19,6 +19,7 @@ import { AutoTab } from "./game/Auto";
 import { ModsTab } from "./game/Mods";
 import { OptiTab } from "./game/Opti";
 import { UltraTab } from "./game/Ultra";
+import { BannerAmbient, HeroMedia } from "../components/HeroMedia";
 
 // ---------- theme: Fluent dark, the app's violet, near-black surfaces, no outlines ----------
 
@@ -125,7 +126,8 @@ function Body({ game }: { game: GameState }) {
     if (sec) window.setTimeout(() => (document.getElementById(`sec-${base}-${sec}`) ?? document.getElementById(`${base}-${sec}`))?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
   return (
-    <div className={s.root}>
+    <div className={s.root} style={{ position: "relative" }}>
+      <BannerAmbient hero={game.hero} hasHero={game.hasHero} />
       <Hero game={game} />
       <LaunchBar game={game} />
       <div className={s.tabsWrap}>
@@ -156,7 +158,7 @@ function Hero({ game }: { game: GameState }) {
   const s = useStyles();
   return (
     <div className={s.hero}>
-      {game.hasHero && <img className={s.art} src={game.hero} alt="" draggable={false} />}
+      {game.hasHero && <HeroMedia className={s.art} src={game.hero} />}
       <div className={s.shade} />
       <div className={s.topRight}>
         {game.links.map((l) => <Button key={l.kind} appearance="transparent" size="small" icon={<Open16Regular />} iconPosition="after" onClick={() => fire("game.link", { kind: l.kind })}>{l.label}</Button>)}

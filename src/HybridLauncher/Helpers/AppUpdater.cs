@@ -48,6 +48,7 @@ static class AppUpdater
     /// <summary>Asks GitHub for a newer version; null when this is the newest. Not quiet: a failure is shown.</summary>
     public static async Task<AppRelease?> CheckAsync(bool quiet)
     {
+        if (!Core.Net.NetworkState.IsOnline) return null;
         try
         {
             Available = await AppUpdates.CheckAsync(CancellationToken.None);

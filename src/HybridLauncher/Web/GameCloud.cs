@@ -88,6 +88,22 @@ internal static class GameCloud
     {
         if (CloudSync.IsBusy(game.Id))
             return new JsonObject { ["busy"] = true, ["text"] = L.T("Syncing…"), ["glyph"] = "", ["color"] = "#fff", ["tip"] = Tip(null) };
+        if (!Core.Net.NetworkState.IsOnline && CloudSaves.On)
+            return new JsonObject { ["busy"] = false, ["text"] = L.T("Offline"), ["glyph"] = "", ["color"] = "rgba(255,255,255,0.6)", ["lit"] = false, ["synced"] = false, ["tip"] = L.T("Offline: cloud sync will resume when back online.") };
+        if (CloudSync.PartialFor(game.Id) is { } partial)
+        {
+            var partialText = L.F("On {0} · waiting for {1}", string.Join(", ", partial.Sent), string.Join(", ", partial.Missed));
+            return new JsonObject
+            {
+                ["busy"] = false,
+                ["glyph"] = "",
+                ["color"] = WebTheme.Css(Tones.ToneColor(Tones.Tone.Partial)),
+                ["text"] = partialText,
+                ["lit"] = true,
+                ["synced"] = false,
+                ["tip"] = L.F("{0}. Click Sync now to retry.", partialText),
+            };
+        }
         var st = _state is { } s && s.Id.Equals(game.Id, StringComparison.OrdinalIgnoreCase) ? s : null;
         if (st?.Status is not { } status)
             return new JsonObject { ["busy"] = false, ["text"] = "", ["glyph"] = "", ["color"] = "rgba(255,255,255,0.7)", ["tip"] = Tip(null) };

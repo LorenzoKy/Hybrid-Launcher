@@ -48,15 +48,11 @@ const TABS: TabDef[] = [
     tint: "Blue",
     restorable: true,
     sections: [
-      { id: "set-perf", label: () => t("xsGraphics") },
-      { id: "set-use", label: () => t("xsFeaturesYouUse") },
       { id: "set-win", label: () => t("xsWindow") },
-      { id: "set-tabs", label: () => t("xsTabs") },
-      { id: "set-lib", label: () => t("xsLibrary") },
+      { id: "set-stores", label: () => t("xsLibrary") },
+      { id: "set-tabs", label: () => t("xsGame") },
       { id: "set-mods", label: () => t("xsMods") },
-      { id: "set-gh", label: () => t("xsGitHub") },
-      { id: "set-game", label: () => t("xsGame") },
-      { id: "set-stores", label: () => t("xsDetection") },
+      { id: "set-perf", label: () => t("xsGraphics") },
     ],
   },
   {
@@ -219,22 +215,24 @@ export function Settings({ active }: { active: boolean }) {
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-chrome", title: t("tabIconsStyle") },
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-chrome", title: t("iconSpots") },
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-chrome", title: t("pageParts") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("xStartMode") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("startWithWindows") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("startOpensWindow") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("xXboxFse") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("closeToTray") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("hideWhilePlaying") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-stores", title: t("storesToScan") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-stores", title: t("libraryFolders") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-stores", title: t("coverOverlays") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-tabs", title: t("gamePageTabs") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-tabs", title: t("showHltb") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-tabs", title: t("showMetacritic") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-mods", title: t("backupGameFiles") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-mods", title: t("modBackupsMode") },
+      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-mods", title: t("githubAccount") },
       { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-perf", title: t("hardwareAccel") },
       { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-perf", title: t("pauseInGame") },
       { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-perf", title: t("backgroundSaver") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("closeToTray") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("hideWhilePlaying") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("startWithWindows") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-win", title: t("startOpensWindow") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-tabs", title: t("gamePageTabs") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-tabs", title: t("coverOverlays") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-gh", title: t("githubAccount") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-gh", title: t("backupGameFiles") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-gh", title: t("modBackupsMode") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-gh", title: t("showHltb") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-gh", title: t("showMetacritic") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-stores", title: t("storesToScan") },
-      { tab: "features", tabLabel: t("tabFeatures"), sectionId: "set-stores", title: t("libraryFolders") },
       { tab: "controller", tabLabel: t("tabController"), sectionId: "set-pad", title: t("gamepadInputLabel") },
       { tab: "controller", tabLabel: t("tabController"), sectionId: "set-map", title: t("buttonMapping") },
       { tab: "controller", tabLabel: t("tabController"), sectionId: "set-home", title: t("homeButtonLabel") },
@@ -663,127 +661,29 @@ function FeaturesTab({ s }: { s: SettingsState }) {
   ];
   return (
     <div className="settings-stack">
-      <section id="set-perf" className="settings-section">
-        <h2 className="eyebrow">{t("xGraphicsH")}</h2>
-        <div className="settings-card-list">
-          <SwitchRow title={t("xHwAccel")} desc={t("xHwAccelD")} checked={ftr.hardwareAccel} onChange={(on) => setVal("hardwareAccel", on)} />
-          <SwitchRow title={t("xPauseInGame")} desc={t("xPauseInGameD")} checked={ftr.pauseInGame} onChange={(on) => setVal("pauseInGame", on)} />
-          <SwitchRow title={t("xSaver")} desc={t("xSaverD")} checked={ftr.backgroundSaver} onChange={(on) => setVal("backgroundSaver", on)} />
-        </div>
-      </section>
-
-      <section id="set-use" className="settings-section">
-        <h2 className="eyebrow">{t("xFeaturesYouUseH")}</h2>
-        <div className="settings-card-list">
-          <SettingRow title={t("xChooseFeatures")} desc={ftr.featuresSummary}>
-            <button className="btn" onClick={() => void runAct("chooseFeatures")}>{t("xChooseFeatures")}</button>
-          </SettingRow>
-        </div>
-      </section>
-
       <section id="set-win" className="settings-section">
         <h2 className="eyebrow">{t("xWindowH")}</h2>
         <div className="settings-card-list">
-          <SettingRow title={t("xTour")} desc={t("xTourD")}>
-            <button className="btn" onClick={() => void runAct("startTour")}>{t("xTourBtn")}</button>
-          </SettingRow>
-          <SwitchRow title={t("xTray")} desc={t("xTrayD")} checked={ftr.closeToTray} onChange={(on) => setVal("closeToTray", on)} />
-          <SwitchRow title={t("xStepAside")} desc={t("xStepAsideD")} checked={ftr.hideWhilePlaying} onChange={(on) => setVal("hideWhilePlaying", on)} />
-          <SwitchRow title={t("xStartWin")} desc={t("xStartWinD")} checked={ftr.startWithWindows} onChange={(on) => setVal("startWithWindows", on)} />
-          <SwitchRow title={t("xOpenAtStart")} desc={t("xOpenAtStartD")} checked={ftr.startOpensWindow} onChange={(on) => setVal("startOpensWindow", on)} />
-          <SwitchRow title={t("xStartBp")} desc={t("xStartBpD")} checked={ftr.startInBigPicture} onChange={(on) => setVal("startInBigPicture", on)} />
-        </div>
-      </section>
-
-      <section id="set-tabs" className="settings-section">
-        <h2 className="eyebrow">{t("xTabsH")}</h2>
-        <div className="settings-card-list">
-          <div className="settings-row column">
-            <div className="row" style={{ gap: 16 }}>
-              <div className="settings-row-text">
-                <div className="settings-row-title">{t("xTabsShown")}</div>
-                <div className="settings-row-desc">{t("xTabsShownD")}</div>
-              </div>
-              <button className="btn" onClick={() => void runAct("resetTabs")}>{t("resetTabs")}</button>
-            </div>
-            <div className="settings-sublist">
-              {ftr.tabs.map((tb) => (
-                <SwitchRow key={tb.id} title={tb.name} desc={tb.info} checked={tb.on} onChange={(on) => setVal("tabToggle", on, tb.id)} on={t("xShown")} off={t("xHidden")}
-                  icon={<Glyph code={tb.glyph} size={16} style={{ color: tb.tint }} />} />
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="set-lib" className="settings-section">
-        <h2 className="eyebrow">{t("xLibraryH")}</h2>
-        <div className="settings-card-list">
-          <div className="settings-row column">
-            <div className="row" style={{ gap: 16 }}>
-              <div className="settings-row-text">
-                <div className="settings-row-title">{t("xCoverTags")}</div>
-                <div className="settings-row-desc">{t("xCoverTagsD")}</div>
-              </div>
-              <Toggle checked={ftr.showCoverOverlays} onChange={(on) => setVal("showCoverOverlays", on)} on={t("xShown")} off={t("xHidden")} />
-            </div>
-            <div className={"settings-sublist" + (ftr.showCoverOverlays ? "" : " dim")}>
-              {ftr.coverTags.map((tag) => (
-                <SwitchRow key={tag.key} title={tag.label} checked={tag.on} onChange={(on) => setVal("coverTag", on, tag.key)} on={t("xShown")} off={t("xHidden")} />
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="set-mods" className="settings-section">
-        <h2 className="eyebrow">{t("xModsH")}</h2>
-        <div className="settings-card-list">
-          <SwitchRow title={t("xBackup")} desc={t("xBackupD")} checked={ftr.backupGameFiles} onChange={(on) => setVal("backupGameFiles", on)} />
-          <SettingRow title={t("xWhenBackup")} desc={t("xWhenBackupD")}>
+          <SettingRow title={t("xStartMode")} desc={t("xStartModeD")}>
             <Combo
-              value={ftr.modBackupsMode}
-              options={ftr.modBackupsModes.map((m) => ({ value: m.key, label: m.label }))}
-              onChange={(v) => setVal("modBackupsMode", v)}
+              value={ftr.startInBigPicture ? "bp" : "desktop"}
+              options={[
+                { value: "desktop", label: t("xStartDesktop") },
+                { value: "bp", label: t("xStartBigPicture") },
+              ]}
+              onChange={(v) => setVal("startInBigPicture", v === "bp")}
             />
           </SettingRow>
-        </div>
-      </section>
-
-      <section id="set-gh" className="settings-section">
-        <h2 className="eyebrow">{t("xGitHubH")}</h2>
-        <div className="settings-card-list">
-          <div className="settings-row">
-            <div className="settings-row-text">
-              <div className="settings-row-title">{t("githubAccount")}</div>
-              <div className="settings-row-desc" style={{ whiteSpace: "pre-line" }}>{ftr.github.about}</div>
-            </div>
-            <div className="settings-btn-row">
-              {ftr.github.signedIn ? (
-                <button className="btn" onClick={() => void runAct("githubSignOut")}>{t("signOut")}</button>
-              ) : (
-                <>
-                  {ftr.github.cliLogin && (
-                    <button className="btn accent" onClick={() => void runAct("githubCli")}>{f("useGithubCli", ftr.github.cliLogin)}</button>
-                  )}
-                  {ftr.github.canSignIn && <button className="btn" onClick={() => void runAct("githubSignIn")}>{t("signInGithub")}</button>}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="set-game" className="settings-section">
-        <h2 className="eyebrow">{t("xGameH")}</h2>
-        <div className="settings-card-list">
-          <SwitchRow title={t("xHltb")} desc={t("xHltbD")} checked={ftr.showHltb} onChange={(on) => setVal("showHltb", on)} on={t("xShown")} off={t("xHidden")} />
-          <SwitchRow title={t("xMeta")} desc={t("xMetaD")} checked={ftr.showMetacritic} onChange={(on) => setVal("showMetacritic", on)} on={t("xShown")} off={t("xHidden")} />
+          <SwitchRow title={t("xStartWin")} desc={t("xStartWinD")} checked={ftr.startWithWindows} onChange={(on) => setVal("startWithWindows", on)} />
+          <SwitchRow title={t("xOpenAtStart")} desc={t("xOpenAtStartD")} checked={ftr.startOpensWindow} onChange={(on) => setVal("startOpensWindow", on)} />
+          <SwitchRow title={t("xXboxFse")} desc={t("xXboxFseD")} checked={ftr.xboxFseMode} onChange={(on) => setVal("xboxFseMode", on)} />
+          <SwitchRow title={t("xTray")} desc={t("xTrayD")} checked={ftr.closeToTray} onChange={(on) => setVal("closeToTray", on)} />
+          <SwitchRow title={t("xStepAside")} desc={t("xStepAsideD")} checked={ftr.hideWhilePlaying} onChange={(on) => setVal("hideWhilePlaying", on)} />
         </div>
       </section>
 
       <section id="set-stores" className="settings-section">
-        <h2 className="eyebrow">{t("xDetectionH")}</h2>
+        <h2 className="eyebrow">{t("xLibraryH")}</h2>
         <div className="settings-card-list">
           <SettingRow title={t("xStores")} desc={t("xStoresD")}>
             <div className="settings-checks">
@@ -811,29 +711,117 @@ function FeaturesTab({ s }: { s: SettingsState }) {
             ))}
           </div>
           <div className="settings-row column">
-            <div className="settings-row-text">
-              <div className="settings-row-title">{t("xByHand")}</div>
-              <div className="settings-row-desc">{t("xByHandD")}</div>
-            </div>
-            {ftr.customGames.map((c) => (
-              <div key={c.exe} className="settings-subrow">
-                <span className="grow ellipsis"><b>{c.name}</b> <span className="muted">{c.exe}</span></span>
-                <button className="btn small" onClick={() => void runAct("removeCustom", c.exe)}>{t("remove")}</button>
+            <div className="row" style={{ gap: 16 }}>
+              <div className="settings-row-text">
+                <div className="settings-row-title">{t("xCoverTags")}</div>
+                <div className="settings-row-desc">{t("xCoverTagsD")}</div>
               </div>
-            ))}
+              <Toggle checked={ftr.showCoverOverlays} onChange={(on) => setVal("showCoverOverlays", on)} on={t("xShown")} off={t("xHidden")} />
+            </div>
+            <div className={"settings-sublist" + (ftr.showCoverOverlays ? "" : " dim")}>
+              {ftr.coverTags.map((tag) => (
+                <SwitchRow key={tag.key} title={tag.label} checked={tag.on} onChange={(on) => setVal("coverTag", on, tag.key)} on={t("xShown")} off={t("xHidden")} />
+              ))}
+            </div>
           </div>
+          {ftr.customGames.length > 0 && (
+            <div className="settings-row column">
+              <div className="settings-row-text">
+                <div className="settings-row-title">{t("xByHand")}</div>
+                <div className="settings-row-desc">{t("xByHandD")}</div>
+              </div>
+              {ftr.customGames.map((c) => (
+                <div key={c.exe} className="settings-subrow">
+                  <span className="grow ellipsis"><b>{c.name}</b> <span className="muted">{c.exe}</span></span>
+                  <button className="btn small" onClick={() => void runAct("removeCustom", c.exe)}>{t("remove")}</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {ftr.hiddenGames.length > 0 && (
+            <div className="settings-row column">
+              <div className="settings-row-text">
+                <div className="settings-row-title">{t("xHiddenGames")}</div>
+                <div className="settings-row-desc">{t("xHiddenGamesD")}</div>
+              </div>
+              {ftr.hiddenGames.map((h) => (
+                <div key={h.id} className="settings-subrow">
+                  <span className="grow ellipsis">{h.title}</span>
+                  <button className="btn small" onClick={() => void runAct("unhideGame", h.id)}>{t("unhide")}</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section id="set-tabs" className="settings-section">
+        <h2 className="eyebrow">{t("xGameH")}</h2>
+        <div className="settings-card-list">
+          <SettingRow title={t("xChooseFeatures")} desc={ftr.featuresSummary}>
+            <button className="btn" onClick={() => void runAct("chooseFeatures")}>{t("xChooseFeatures")}</button>
+          </SettingRow>
+          <SwitchRow title={t("xHltb")} desc={t("xHltbD")} checked={ftr.showHltb} onChange={(on) => setVal("showHltb", on)} on={t("xShown")} off={t("xHidden")} />
+          <SwitchRow title={t("xMeta")} desc={t("xMetaD")} checked={ftr.showMetacritic} onChange={(on) => setVal("showMetacritic", on)} on={t("xShown")} off={t("xHidden")} />
           <div className="settings-row column">
-            <div className="settings-row-text">
-              <div className="settings-row-title">{t("xHiddenGames")}</div>
-              <div className="settings-row-desc">{t("xHiddenGamesD")}</div>
-            </div>
-            {ftr.hiddenGames.map((h) => (
-              <div key={h.id} className="settings-subrow">
-                <span className="grow ellipsis">{h.title}</span>
-                <button className="btn small" onClick={() => void runAct("unhideGame", h.id)}>{t("unhide")}</button>
+            <div className="row" style={{ gap: 16 }}>
+              <div className="settings-row-text">
+                <div className="settings-row-title">{t("xTabsShown")}</div>
+                <div className="settings-row-desc">{t("xTabsShownD")}</div>
               </div>
-            ))}
+              <button className="btn" onClick={() => void runAct("resetTabs")}>{t("resetTabs")}</button>
+            </div>
+            <div className="settings-sublist">
+              {ftr.tabs.map((tb) => (
+                <SwitchRow key={tb.id} title={tb.name} desc={tb.info} checked={tb.on} onChange={(on) => setVal("tabToggle", on, tb.id)} on={t("xShown")} off={t("xHidden")}
+                  icon={<Glyph code={tb.glyph} size={16} style={{ color: tb.tint }} />} />
+              ))}
+            </div>
           </div>
+        </div>
+      </section>
+
+      <section id="set-mods" className="settings-section">
+        <h2 className="eyebrow">{t("xModsH")}</h2>
+        <div className="settings-card-list">
+          <SwitchRow title={t("xBackup")} desc={t("xBackupD")} checked={ftr.backupGameFiles} onChange={(on) => setVal("backupGameFiles", on)} />
+          <SettingRow title={t("xWhenBackup")} desc={t("xWhenBackupD")}>
+            <Combo
+              value={ftr.modBackupsMode}
+              options={ftr.modBackupsModes.map((m) => ({ value: m.key, label: m.label }))}
+              onChange={(v) => setVal("modBackupsMode", v)}
+            />
+          </SettingRow>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-title">{t("githubAccount")}</div>
+              <div className="settings-row-desc" style={{ whiteSpace: "pre-line" }}>{ftr.github.about}</div>
+            </div>
+            <div className="settings-btn-row">
+              {ftr.github.signedIn ? (
+                <button className="btn" onClick={() => void runAct("githubSignOut")}>{t("signOut")}</button>
+              ) : (
+                <>
+                  {ftr.github.cliLogin && (
+                    <button className="btn accent" onClick={() => void runAct("githubCli")}>{f("useGithubCli", ftr.github.cliLogin)}</button>
+                  )}
+                  {ftr.github.canSignIn && <button className="btn" onClick={() => void runAct("githubSignIn")}>{t("signInGithub")}</button>}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="set-perf" className="settings-section">
+        <h2 className="eyebrow">{t("xGraphicsH")}</h2>
+        <div className="settings-card-list">
+          <SwitchRow title={t("xHwAccel")} desc={t("xHwAccelD")} checked={ftr.hardwareAccel} onChange={(on) => setVal("hardwareAccel", on)} />
+          <SwitchRow title={t("xPauseInGame")} desc={t("xPauseInGameD")} checked={ftr.pauseInGame} onChange={(on) => setVal("pauseInGame", on)} />
+          <SwitchRow title={t("xSaver")} desc={t("xSaverD")} checked={ftr.backgroundSaver} onChange={(on) => setVal("backgroundSaver", on)} />
+          <SettingRow title={t("xTour")} desc={t("xTourD")}>
+            <button className="btn" onClick={() => void runAct("startTour")}>{t("xTourBtn")}</button>
+          </SettingRow>
         </div>
       </section>
     </div>
@@ -1420,6 +1408,17 @@ function NotificationsTab({ s }: { s: SettingsState }) {
             onInbox={(on) => setVal("inboxSource", on, "opti")}
             onPopup={(on) => setVal("popupSource", on, "opti")}
             extra={n.optiFollowCount > 0 ? <button className="link" onClick={() => void runAct("stopOptiFollow")}>{t("xStopFollow")}</button> : undefined}
+          />
+          <NotifySourceRow
+            glyph="EA86"
+            tint="#F07F2A"
+            title={t("xModsUpd")}
+            desc={n.modsFollowText ?? ""}
+            inbox={n.modsInbox ?? true}
+            popup={n.modsPopup ?? true}
+            onInbox={(on) => setVal("inboxSource", on, "mods")}
+            onPopup={(on) => setVal("popupSource", on, "mods")}
+            extra={(n.modsFollowCount ?? 0) > 0 ? <button className="link" onClick={() => void runAct("stopModsFollow")}>{t("xStopFollow")}</button> : undefined}
           />
           <NotifySourceRow
             glyph="E8B9"

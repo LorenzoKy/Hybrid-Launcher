@@ -389,19 +389,12 @@ function SwitchesCard({ switches }: { switches: HardwareState["switches"] }) {
         <ToggleSwitch checked={switches.hags === true} disabled={switches.hags === null} onChange={(on) => fire("hw.setHags", { on })} />
       </SettingRow>
 
-      <SettingRow title={t("nightLight")} desc={switches.nightLight === null ? t("nightLightNone") : t("nightLightDesc")}>
-        <ToggleSwitch checked={switches.nightLight === true} disabled={switches.nightLight === null} onChange={(on) => fire("hw.setNightLight", { on })} />
-      </SettingRow>
-
       <div className="row" style={{ flexWrap: "wrap", gap: 8, marginTop: 6 }}>
         <button className="btn flat" onClick={() => fire("hw.openUri", { uri: "ms-settings:display-advancedgraphics" })}>
           {t("graphicsSettings")} <Glyph code="E8A7" size={11} />
         </button>
         <button className="btn flat" onClick={() => fire("hw.openUri", { uri: "ms-settings:display-hdr" })}>
           {t("hdrSettings")} <Glyph code="E8A7" size={11} />
-        </button>
-        <button className="btn flat" onClick={() => fire("hw.openUri", { uri: "ms-settings:nightlight" })}>
-          {t("nightLight")} <Glyph code="E8A7" size={11} />
         </button>
       </div>
     </div>

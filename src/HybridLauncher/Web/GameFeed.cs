@@ -259,6 +259,20 @@ internal static class GameFeed
             Push();
         });
         WebBridge.On("game.section", a => Section(WebBridge.Str(a, "section")));
+        WebBridge.On("game.reviewsQuery", async a =>
+        {
+            if (_x.SteamAppId is not { } aid) return null;
+            var filter = WebBridge.Str(a, "filter");
+            var cursor = WebBridge.Str(a, "cursor");
+            int page = Math.Max(1, a?["page"]?.GetValue<int>() ?? 1);
+            var (items, nextCursor, hasMore) = await SteamReviews.QueryAsync(aid, filter, cursor, page, CancellationToken.None);
+            return new JsonObject
+            {
+                ["items"] = ReviewCardsJson(items),
+                ["cursor"] = nextCursor,
+                ["hasMore"] = hasMore,
+            };
+        });
         WebBridge.On("game.achievements", _ => Task.FromResult<JsonNode?>(Achievements()));
         WebBridge.On("game.achExport", _ => AchExportAsync());
         WebBridge.On("game.bpCard", BpCardAsync);
@@ -341,6 +355,13 @@ internal static class GameFeed
     {
         int n = ArtVersions.GetValueOrDefault(id);
         return ((uint)HashCode.Combine(art?.HeroImage, art?.HeaderImage, art?.LogoImage, n)).ToString("x");
+    }
+
+    static string HeroUrl(string id, GameArt? art)
+    {
+        string? hero = art?.HeroImage ?? ArtOverrides.Get(id, ArtKind.Banner);
+        if (WebFiles.CoverVideoUrl(hero) is { } videoUrl) return videoUrl;
+        return WebFiles.Url("hero", id, art?.HeroImage is null && art?.HeaderImage is null ? "" : ArtVersion(id, art));
     }
 
     static Game? Game() => _x.Id.Length == 0 ? null : AppState.FindAny(_x.Id);
@@ -754,7 +775,7 @@ internal static class GameFeed
             ["store"] = g.Store.ToString(),
             ["storeLabel"] = g.StoreLabel.ToUpperInvariant(),
             ["storeTip"] = StoreLinks.Describe(g, x.SteamAppId ?? g.SteamAppId),
-            ["hero"] = WebFiles.Url("hero", g.Id, art?.HeroImage is null && art?.HeaderImage is null ? "" : ArtVersion(g.Id, art)),
+            ["hero"] = HeroUrl(g.Id, art),
             ["hasHero"] = art?.HeroImage is not null || art?.HeaderImage is not null,
             ["logo"] = art?.LogoImage is not null ? WebFiles.Url("logo", g.Id, ArtVersion(g.Id, art)) : null,
             ["meta"] = string.Join("  ·  ", meta),
@@ -867,8 +888,28 @@ internal static class GameFeed
             var runs = new JsonArray();
             foreach (var r in l.Runs)
                 runs.Add((JsonNode)new JsonObject { ["t"] = r.Text, ["b"] = r.Bold, ["i"] = r.Italic, ["c"] = r.Code, ["l"] = r.Link });
-            arr.Add((JsonNode)new JsonObject { ["runs"] = runs, ["level"] = l.Level, ["heading"] = l.Heading, ["image"] = l.Image });
+            arr.Add((JsonNode)new JsonObject { ["runs"] = runs, ["level"] = l.Level, ["heading"] = l.Heading, ["image"] = l.Image, ["video"] = l.Video, ["videoAlt"] = l.VideoAlt });
         }
+        return arr;
+    }
+
+    static JsonArray ReviewCardsJson(IEnumerable<SteamReview> list)
+    {
+        var arr = new JsonArray();
+        foreach (var r in list)
+            arr.Add((JsonNode)new JsonObject
+            {
+                ["author"] = r.Author,
+                ["up"] = r.Recommended,
+                ["hours"] = r.Hours,
+                ["posted"] = r.Posted,
+                ["text"] = r.Text,
+                ["helpful"] = r.Helpful,
+                ["url"] = r.Url,
+                ["avatar"] = WebFiles.Img(r.Avatar, "media"),
+                ["votesUp"] = r.VotesUp,
+                ["earlyAccess"] = r.EarlyAccess,
+            });
         return arr;
     }
 
@@ -996,17 +1037,16 @@ internal static class GameFeed
                 if (appId is null) return null;
                 var set = await SteamReviews.GetAsync(appId, ct);
                 if (set is null) return null;
-                JsonArray Cards(IEnumerable<SteamReview> list)
-                {
-                    var arr = new JsonArray();
-                    foreach (var r in list.Take(4))
-                        arr.Add((JsonNode)new JsonObject { ["author"] = r.Author, ["up"] = r.Recommended, ["hours"] = r.Hours, ["posted"] = r.Posted, ["text"] = r.Text, ["helpful"] = r.Helpful, ["url"] = r.Url });
-                    return arr;
-                }
+                var months = new JsonArray();
+                foreach (var m in set.Months)
+                    months.Add((JsonNode)new JsonObject { ["label"] = m.Label, ["up"] = m.Up, ["down"] = m.Down, ["share"] = Math.Round(m.Share, 3) });
                 return new JsonObject
                 {
                     ["label"] = L.T(set.Summary), ["recentLabel"] = L.T(set.RecentSummary), ["up"] = set.Up, ["down"] = set.Down,
-                    ["share"] = Math.Round(set.Share, 3), ["url"] = set.StorePage, ["top"] = Cards(set.Top), ["recent"] = Cards(set.Recent),
+                    ["recentUp"] = set.RecentUp, ["recentDown"] = set.RecentDown,
+                    ["share"] = Math.Round(set.Share, 3), ["url"] = set.StorePage,
+                    ["top"] = ReviewCardsJson(set.Top.Take(12)), ["recent"] = ReviewCardsJson(set.Recent.Take(12)),
+                    ["months"] = months,
                 };
             }
             case "events":
@@ -2061,7 +2101,7 @@ internal static class GameFeed
             {
                 ["id"] = g.Id,
                 ["title"] = g.Title,
-                ["hero"] = WebFiles.Url("hero", g.Id, art?.HeroImage is null && art?.HeaderImage is null ? "" : ArtVersion(g.Id, art)),
+                ["hero"] = HeroUrl(g.Id, art),
                 ["hasHero"] = art?.HeroImage is not null || art?.HeaderImage is not null,
                 ["logo"] = art?.LogoImage is not null ? WebFiles.Url("logo", g.Id, ArtVersion(g.Id, art)) : null,
                 ["playTime"] = Playtime.FormatTime(stats.Minutes),

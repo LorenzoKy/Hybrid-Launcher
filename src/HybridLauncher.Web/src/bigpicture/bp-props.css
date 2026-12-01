@@ -157,7 +157,8 @@
   font-size: var(--pp-text);
 }
 
-.bp-props-input:focus {
+.bp-props-input:focus,
+.bp-props-input[data-bp-ring] {
   outline: none;
   border-bottom-color: #ffffff;
   background: rgba(255, 255, 255, 0.08);
@@ -176,7 +177,7 @@
 }
 
 .bp-props-body .bp-action-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
-.bp-props-body .bp-action-btn:focus-visible { background: #ffffff; color: #101218; outline: none; }
+.bp-props-body .bp-action-btn:focus-visible, .bp-props-body .bp-action-btn[data-bp-ring] { background: #ffffff; color: #101218; outline: none; }
 .bp-props-body .bp-action-btn.danger { color: #ff8a8a; }
 
 /* Artwork: the four kinds as a row of tabs, the preview flat. */

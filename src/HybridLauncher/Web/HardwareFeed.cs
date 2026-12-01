@@ -122,19 +122,6 @@ internal static class HardwareFeed
             }
         });
 
-        WebBridge.On("hw.setNightLight", a =>
-        {
-            bool on = WebBridge.Bool(a, "on");
-            if (DisplaySettings.SetNightLight(on))
-            {
-                Push();
-                return Task.FromResult<JsonNode?>(new JsonObject { ["ok"] = true });
-            }
-            Ui.Open("ms-settings:nightlight");
-            Push();
-            return Task.FromResult<JsonNode?>(new JsonObject { ["ok"] = false });
-        });
-
         WebBridge.On("hw.openUri", a =>
         {
             var uri = WebBridge.Str(a, "uri");
@@ -323,7 +310,6 @@ internal static class HardwareFeed
             ["switches"] = new JsonObject
             {
                 ["hags"] = DisplaySettings.HardwareScheduling,
-                ["nightLight"] = DisplaySettings.NightLight,
             },
         };
     }

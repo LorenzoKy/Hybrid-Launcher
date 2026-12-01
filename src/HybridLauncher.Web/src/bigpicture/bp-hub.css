@@ -117,11 +117,12 @@
   background: rgba(255, 255, 255, 0.14);
 }
 
-/* ---------- The four switches ---------- */
+/* ---------- The quick switches ---------- */
 
 .bp-hub-switches {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: clamp(8px, 0.8vw, 14px);
   padding: 0 var(--hub-pad) clamp(18px, 2.4vh, 32px);
 }
@@ -522,23 +523,34 @@
 /* ---------- Focus (controller) and keyboard: as Settings ---------- */
 
 body.pad-focus .bp-root .bp-hub button:focus,
+body.pad-focus .bp-root .bp-hub button[data-bp-ring],
 body.pad-focus .bp-hub button:focus,
+body.pad-focus .bp-hub button[data-bp-ring],
 body.pad-focus .bp-hub input:focus,
+body.pad-focus .bp-hub input[data-bp-ring],
 .bp-hub button:focus-visible,
-.bp-hub input:focus-visible {
+.bp-hub button[data-bp-ring],
+.bp-hub input:focus-visible,
+.bp-hub input[data-bp-ring] {
   outline: none !important;
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.92), 0 0 22px rgba(255, 255, 255, 0.1) !important;
 }
 
 body.pad-focus .bp-hub .bp-hub-row:focus,
+body.pad-focus .bp-hub .bp-hub-row[data-bp-ring],
 body.pad-focus .bp-hub .bp-hub-tab:focus,
+body.pad-focus .bp-hub .bp-hub-tab[data-bp-ring],
 .bp-hub .bp-hub-row:focus-visible,
-.bp-hub .bp-hub-tab:focus-visible {
+.bp-hub .bp-hub-row[data-bp-ring],
+.bp-hub .bp-hub-tab:focus-visible,
+.bp-hub .bp-hub-tab[data-bp-ring] {
   background: rgba(255, 255, 255, 0.12) !important;
   color: #ffffff;
 }
 
 .bp-hub-row:focus::after,
-.bp-hub-row:has(+ .bp-hub-row:focus)::after {
+.bp-hub-row[data-bp-ring]::after,
+.bp-hub-row:has(+ .bp-hub-row:focus)::after,
+.bp-hub-row:has(+ .bp-hub-row[data-bp-ring])::after {
   opacity: 0;
 }

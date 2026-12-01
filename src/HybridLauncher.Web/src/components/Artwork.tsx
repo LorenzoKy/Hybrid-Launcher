@@ -6,11 +6,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, callWithFiles, fire } from "../bridge";
 import { Glyph } from "../icons";
+import { tx } from "../strings";
 import { SuggestList } from "./Flyout";
+import { transcodeWebpToWebmBase64 } from "../lib/webpToWebm";
 
 interface Kind { kind: string; name: string; hint: string; mine: boolean; source: string; src: string; pick: number | null }
 interface ArtState { title: string; kinds: Kind[]; hasKey: boolean; match: string; keyPage: string; words: Record<string, string>; status?: string }
-interface Asset { id: number; url: string; thumb: string; tip: string; author: string | null; animated: boolean }
+interface Asset { id: number; url: string; thumb: string; tip: string; author: string | null; animated: boolean; isVideo?: boolean }
 interface AssetPage { assets?: Asset[]; more?: boolean; match?: string; status?: string | null; needKey?: boolean; noMatch?: boolean }
 
 // Column width, picture shape (height / width) and the frame of the picture in use, per kind.
@@ -26,6 +28,7 @@ export function ArtworkPanel({ id }: { id: string }) {
   const [st, setSt] = useState<ArtState | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   const [kind, setKind] = useState("Cover");
+  const [artType, setArtType] = useState<"static" | "animated" | "static,animated">("static");
   const [assets, setAssets] = useState<Asset[]>([]);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,7 +59,7 @@ export function ArtworkPanel({ id }: { id: string }) {
     setBusy(true);
     setFailed(null);
     if (!append) { setAssets([]); setLoaded(new Set()); setMore(false); setNoMatch(false); scroller.current?.scrollTo(0, 0); }
-    const r = await call<AssetPage>("art.assets", { id, kind, page: want }).catch(() => null);
+    const r = await call<AssetPage>("art.assets", { id, kind, page: want, types: artType }).catch(() => null);
     if (mine !== run.current) return;
     setBusy(false);
     if (!r) { setFailed(""); return; }
@@ -68,8 +71,8 @@ export function ArtworkPanel({ id }: { id: string }) {
       setMore(!!r.more);
       if (r.match) setSt((s) => (s ? { ...s, match: r.match! } : s));
     } else if (r.status && !r.needKey && !r.noMatch) setFailed(r.status);
-  }, [id, kind]);
-  useEffect(() => { if (st) void load(false); }, [kind, !!st, needKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, kind, artType]);
+  useEffect(() => { if (st) void load(false); }, [kind, artType, !!st, needKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -135,6 +138,26 @@ export function ArtworkPanel({ id }: { id: string }) {
           <div className="aw-section">
             <span className="aw-section-title">{w.sgdb}</span>
             <span className="aw-rule" />
+            {!needKey && (
+              <span className="row" style={{ gap: 4 }}>
+                {(
+                  [
+                    ["static", tx("Static")],
+                    ["animated", tx("Animated")],
+                    ["static,animated", tx("All")],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={"btn small" + (artType === val ? " accent" : "")}
+                    onClick={() => setArtType(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </span>
+            )}
             {!needKey && <MatchLine st={st} w={w} noMatch={noMatch} onGame={async (gid, name) => { await act("game", `${gid}|${name}`); void load(false); }} />}
             {!needKey && <button className="aw-icon-btn" title={w.changeKey} onClick={() => setNeedKey(true)}><Glyph code="E192" size={13} /></button>}
           </div>
@@ -150,7 +173,24 @@ export function ArtworkPanel({ id }: { id: string }) {
                     <Tile key={a.id} a={a} ratio={g.ratio} fit={g.fit} active={k.mine && k.pick === a.id} pending={pending === a.id}
                       loaded={loaded.has(a.id)} disabled={pending !== null} w={w}
                       onLoaded={() => setLoaded((s) => (s.has(a.id) ? s : new Set(s).add(a.id)))}
-                      onPick={async () => { setPending(a.id); await act("use", `${a.id}|${a.url}`); setPending(null); }} />
+                      onPick={async () => {
+                        setPending(a.id);
+                        try {
+                          if (a.animated && !/\.webm(\?|$)/i.test(a.url)) {
+                            setNote(tx("Optimizing full-resolution animation for GPU…"));
+                            const maxW = k.kind === "Banner" ? 1920 : k.kind === "Cover" ? 720 : 512;
+                            const proxyUrl = `https://hl.files/sgdb/x?u=${encodeURIComponent(a.url)}`;
+                            const b64 = await transcodeWebpToWebmBase64(proxyUrl, maxW).catch(() => null);
+                            if (b64) {
+                              await act("saveWebm", `${a.id}|${b64}`);
+                              return;
+                            }
+                          }
+                          await act("use", `${a.id}|${a.url}`);
+                        } finally {
+                          setPending(null);
+                        }
+                      }} />
                   ))}
                   {Array.from({ length: skeletons }, (_, i) => <span key={"s" + i} className="aw-tile aw-skel" style={{ aspectRatio: `1 / ${g.ratio}` }} />)}
                 </div>
@@ -212,7 +252,11 @@ function Preview({ k, frame, ratio, fit, w, onChoose, onDrop, onReset }: {
         onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) onDrop(e.dataTransfer.files); }}
       >
-        {!broken && <img key={k.src} src={k.src} alt="" className={shown ? "in" : ""} style={{ objectFit: fit }} onLoad={() => setShown(true)} onError={() => setBroken(true)} />}
+        {!broken && (/\.webm(\?|$)/i.test(k.src) ? (
+          <video key={k.src} src={k.src} autoPlay loop muted playsInline disablePictureInPicture className={shown ? "in" : ""} style={{ objectFit: fit, width: "100%", height: "100%" }} onLoadedData={() => setShown(true)} onError={() => setBroken(true)} />
+        ) : (
+          <img key={k.src} src={k.src} alt="" className={shown ? "in" : ""} style={{ objectFit: fit }} onLoad={() => setShown(true)} onError={() => setBroken(true)} />
+        ))}
         {broken && <span className="aw-frame-empty"><Glyph code="E8B9" size={20} /></span>}
         <span className="aw-frame-hover"><Glyph code={over ? "E896" : "E8E5"} size={18} /></span>
       </button>
@@ -235,10 +279,15 @@ function Tile({ a, ratio, fit, active, pending, loaded, disabled, w, onLoaded, o
 }) {
   const [broken, setBroken] = useState(false);
   if (broken) return null;
+  const isVideo = !!a.isVideo || /\.webm(\?|$)/i.test(a.thumb);
   return (
     <button className={"aw-tile" + (active ? " on" : "") + (loaded ? "" : " aw-skel") + (fit === "contain" ? " contain" : "")}
       style={{ aspectRatio: `1 / ${ratio}` }} title={a.tip} disabled={disabled || !loaded} onClick={onPick}>
-      <img src={a.thumb} alt="" decoding="async" className={loaded ? "in" : ""} style={{ objectFit: fit }} onLoad={onLoaded} onError={() => setBroken(true)} />
+      {isVideo ? (
+        <video src={a.thumb} autoPlay loop muted playsInline disablePictureInPicture className={loaded ? "in" : ""} style={{ objectFit: fit, width: "100%", height: "100%" }} onLoadedData={onLoaded} onError={() => setBroken(true)} />
+      ) : (
+        <img src={a.thumb} alt="" decoding="async" className={loaded ? "in" : ""} style={{ objectFit: fit }} onLoad={onLoaded} onError={() => setBroken(true)} />
+      )}
       {a.animated && loaded && <span className="aw-badge">{w.animated}</span>}
       {pending && <span className="spinner small aw-spin" />}
     </button>

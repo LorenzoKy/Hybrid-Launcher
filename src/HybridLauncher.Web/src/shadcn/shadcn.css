@@ -20,8 +20,8 @@
 /* DashboardView's layout: the side column is 400 to 560 wide (what the window leaves after 1240 for the main one), 40 between
    the columns, 30 between the parts, the whole at most 1840 wide; under 1180 one column, the side cards in as many columns as fit. */
 .sh-dash {
-  display: grid; align-items: start; column-gap: 40px; row-gap: 30px; width: 100%; max-width: 1840px; margin: 0 auto; padding: 6px 4px 0;
-  grid-template-columns: minmax(0, 1fr) clamp(400px, calc(min(100cqw - 40px, 1840px) - 1288px), 560px);
+  display: grid; align-items: start; column-gap: 28px; row-gap: 20px; width: 100%; max-width: 1840px; margin: 0 auto; padding: 4px 4px 0;
+  grid-template-columns: minmax(0, 1fr) clamp(380px, calc(min(100cqw - 40px, 1840px) - 1220px), 520px);
 }
 .sh-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @container gp (max-width: 1219px) {

@@ -53,7 +53,11 @@ public static class SettingsStore
             _pending = json;
             _writer ??= Task.Run(WriteLoop);
         }
+        try { Saved?.Invoke(); } catch { }
     }
+
+    /// <summary>Raised whenever settings are saved; used for event-driven ConfigSync (no periodic tray timer).</summary>
+    public static event Action? Saved;
 
     static readonly object WriteGate = new();
     static string? _pending;
@@ -339,6 +343,7 @@ public static class SettingsStore
         s.DashboardHidden = CI(s.DashboardHidden);
         s.OptiSeen = CI(s.OptiSeen);
         s.UltraPlusSeen = CI(s.UltraPlusSeen);
+        s.ModSeen = CI(s.ModSeen);
         s.UltraPlusPresets = CI(s.UltraPlusPresets);
         foreach (var key in s.UltraPlusPresets.Keys.ToList())
         {

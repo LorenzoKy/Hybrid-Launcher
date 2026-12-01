@@ -28,15 +28,13 @@ public static class DashboardCards
         new("requirements", "System requirements", "\uE7F4", true),
         new("reviews", "Steam reviews", "\uE90A", true),
         new("achievements", "Achievements", Icons.TrophyGlyph, false),
-        // Mods under Activity (2.0.0-rc.11).
-        new("activity", "Activity", "\uE81C", false),
         new("mods", "Mods", "\uE74C", false),
-        new("controllers", "Controllers", "\uE7FC", false),
-        new("time", "How long to beat", "\uE916", false),
-        // Scores above Details (1.4.0-rc.20).
+        // Scores and Will it run? up near the top of the side column alongside Achievements and Mods.
         new("game", "Scores", "", false),
-        // Will it run? (3.0.0-rc.9): this PC against the store's minimum and recommended.
         new("runcheck", "Will it run?", "", false),
+        new("time", "How long to beat", "\uE916", false),
+        new("activity", "Activity", "\uE81C", false),
+        new("controllers", "Controllers", "\uE7FC", false),
         new("details", "Details", "", false),
         new("languages", "Languages", "", false),
     ];

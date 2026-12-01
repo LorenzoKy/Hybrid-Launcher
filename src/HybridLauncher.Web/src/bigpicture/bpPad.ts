@@ -1,5 +1,5 @@
-import { closeTopLayer } from "../bridge";
-import { playBpSound } from "./bpAudio";
+import { closeTopLayer, fire } from "../bridge";
+import { noteBpPadInput, playBpSound } from "./bpAudio";
 
 export type BpButtonKey =
   | "Up" | "Down" | "Left" | "Right"
@@ -66,13 +66,66 @@ export function focusedPadActions(): PadActions {
   return out;
 }
 
+const RING_ATTR = "data-bp-ring";
+let lastReportedHasFocus: boolean | null = null;
+let currentRingEl: Element | null = null;
+
+function reportWebFocus(hasFocus: boolean) {
+  if (lastReportedHasFocus === hasFocus) return;
+  lastReportedHasFocus = hasFocus;
+  fire("web.focus", { hasFocus });
+}
+
+function clearBpFocusRing(except?: Element | null) {
+  if (currentRingEl && currentRingEl !== except) {
+    currentRingEl.removeAttribute(RING_ATTR);
+    currentRingEl = null;
+  }
+}
+
+/**
+ * Mirrors the focused element onto [data-bp-ring] whenever the document lacks OS keyboard focus
+ * (e.g., WebView2 after an Xbox Game Bar overlay round trip while still foreground), so Big Picture's
+ * focus highlight stays visible even when Chromium withholds :focus / :focus-visible.
+ */
+export function syncBpFocusRing(preferred?: HTMLElement | null): boolean {
+  const hasFocus = document.hasFocus();
+  reportWebFocus(hasFocus);
+  if (hasFocus) {
+    clearBpFocusRing();
+    return false;
+  }
+  const raw = preferred && preferred.isConnected ? preferred : (document.activeElement as HTMLElement | null);
+  const target = raw && raw !== document.body && raw !== document.documentElement && raw.isConnected ? raw : null;
+  if (!target) {
+    clearBpFocusRing();
+    return false;
+  }
+  clearBpFocusRing(target);
+  if (currentRingEl !== target) {
+    target.setAttribute(RING_ATTR, "");
+    currentRingEl = target;
+  }
+  return true;
+}
+
 /** Runs when the focus moves (the bottom bar follows it). */
 export function onBpFocusChange(fn: () => void) {
   focusListeners.add(fn);
   return () => { focusListeners.delete(fn); };
 }
 if (typeof window !== "undefined") {
-  window.addEventListener("focusin", () => focusListeners.forEach((fn) => fn()));
+  window.addEventListener("focusin", () => {
+    syncBpFocusRing();
+    focusListeners.forEach((fn) => fn());
+  });
+  const onFocusOrBlur = () => {
+    syncBpFocusRing();
+    window.setTimeout(() => syncBpFocusRing(), 0);
+  };
+  window.addEventListener("blur", onFocusOrBlur);
+  window.addEventListener("focus", onFocusOrBlur);
+  window.addEventListener("hl-pointer-wake", () => clearBpFocusRing());
 }
 const stateListeners = new Set<(s: BpPadStateSnapshot) => void>();
 
@@ -99,6 +152,9 @@ let padCapture: ((key: BpButtonKey) => void) | null = null;
 /** Gives every controller button to fn until it is called again with null. */
 export function setBpPadCapture(fn: ((key: BpButtonKey) => void) | null) {
   padCapture = fn;
+  if (fn) {
+    document.querySelectorAll<HTMLElement>(".bp-ps-body, .bp-main").forEach((el) => bpCancelScroll(el));
+  }
 }
 
 export function bpPadCaptured(): boolean {
@@ -300,6 +356,7 @@ export function bpScrollElementIntoView(el: HTMLElement, instant = false) {
 export function bpFocusElement(el: HTMLElement, scrollBehavior: ScrollBehavior = "smooth", fromPad = true) {
   if (fromPad) document.body.classList.add("pad-focus");
   el.focus({ preventScroll: true });
+  syncBpFocusRing(el);
   bpScrollElementIntoView(el, scrollBehavior === "auto");
 }
 
@@ -325,7 +382,11 @@ export function bpEnsureFocus(preferSelector?: string) {
       return;
     }
   }
-  if (currentFocus(scope)) return;
+  const existing = currentFocus(scope);
+  if (existing) {
+    syncBpFocusRing(existing);
+    return;
+  }
   const active =
     findByPriority(
       all,
@@ -632,7 +693,7 @@ function moveDirection(dir: "Up" | "Down" | "Left" | "Right") {
 
   // Scroll page stage smoothly if already at bottom/top edge of scrollable content
   if (dir === "Up" || dir === "Down") {
-    const scroller = scope.querySelector<HTMLElement>(".bp-main, .bp-qam-body") ?? scope;
+    const scroller = scope.querySelector<HTMLElement>(".bp-picker-list, .bp-main, .bp-qam-body") ?? scope;
     bpAnimateScroll(scroller, { top: getPendingTop(scroller) + (dir === "Down" ? 220 : -220) });
   }
 }
@@ -649,7 +710,16 @@ function closeSubMenu(): boolean {
 
 export function onNativeBpPadKey(key: BpButtonKey) {
   document.body.classList.add("pad-focus");
+  noteBpPadInput();
   window.dispatchEvent(new Event("hl-pad-input"));
+  try {
+    onNativeBpPadKeyInner(key);
+  } finally {
+    syncBpFocusRing();
+  }
+}
+
+function onNativeBpPadKeyInner(key: BpButtonKey) {
   if (padCapture) {
     padCapture(key);
     return;
@@ -766,7 +836,7 @@ export function onNativeBpPadKey(key: BpButtonKey) {
     }
     case "LT":
     case "RT": {
-      const scroller = scope.querySelector<HTMLElement>(".bp-main, .bp-qam-body");
+      const scroller = scope.querySelector<HTMLElement>(".bp-picker-list, .bp-main, .bp-qam-body");
       if (scroller) bpAnimateScroll(scroller, { top: getPendingTop(scroller) + (key === "RT" ? 1 : -1) * Math.round(scroller.clientHeight * 0.72) });
       break;
     }

@@ -26,7 +26,7 @@ import { Profile } from "./pages/Profile";
 import { Settings } from "./pages/Settings";
 import { BigPicture } from "./bigpicture/BigPicture";
 import { BpProperties } from "./bigpicture/BpProperties";
-import { playBpSound } from "./bigpicture/bpAudio";
+import { initBpAudio, playBpSound } from "./bigpicture/bpAudio";
 import { measureShow } from "./timing";
 import { onScaleChange, pageWidth } from "./scale";
 
@@ -80,6 +80,11 @@ export function App() {
   }, [ready, route]);
   const bigPicture = !!shell?.window.bigPicture;
   const prevBpRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    initBpAudio();
+  }, [ready]);
+
   useEffect(() => {
     if (!ready) return;
     if ((prevBpRef.current === null && bigPicture) || (prevBpRef.current !== null && prevBpRef.current !== bigPicture)) {

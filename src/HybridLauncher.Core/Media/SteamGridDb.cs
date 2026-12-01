@@ -150,7 +150,7 @@ public static class SteamGridDb
     {
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(url)))[..24];
         var ext = System.IO.Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant();
-        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp")) ext = ".img";
+        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".webm")) ext = ".img";
         return System.IO.Path.Combine(ThumbDir, hash + ext);
     }
 
@@ -168,7 +168,7 @@ public static class SteamGridDb
         {
             if (File.Exists(file)) return file;
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(30));
+            cts.CancelAfter(TimeSpan.FromSeconds(60));
             var bytes = await Http.Client.GetByteArrayAsync(url, cts.Token).ConfigureAwait(false);
             if (!IsPicture(bytes)) return null;
             var tmp = $"{file}.{Guid.NewGuid():N}.tmp";
@@ -258,14 +258,17 @@ public static class SteamGridDb
         return (await SearchAsync(game.Title, ct).ConfigureAwait(false)).FirstOrDefault();
     }
 
-    /// <summary>One page (50) of a game's art of a kind, the best rated first. Static pictures only (no animations).</summary>
-    public static async Task<List<SgdbAsset>> AssetsAsync(long gameId, ArtKind kind, int page = 0, CancellationToken ct = default)
+    /// <summary>One page (50) of a game's art of a kind, the best rated first. Animated returns GPU-decoded WebM only.</summary>
+    public static async Task<List<SgdbAsset>> AssetsAsync(long gameId, ArtKind kind, int page = 0, CancellationToken ct = default, string types = "static")
     {
-        var query = new List<string> { "nsfw=false", "humor=false", "types=static", $"page={page}" };
-        // Covers: the portrait library capsules (the library tiles are 2:3). Icons: PNG, which the list can draw.
+        if (!Net.NetworkState.IsOnline) return [];
+        var cleanTypes = types is "animated" or "static,animated" ? types : "static";
+        var query = new List<string> { "nsfw=false", "humor=false", $"types={cleanTypes}", $"page={page}" };
+        // Covers: the portrait library capsules (the library tiles are 2:3).
         if (kind == ArtKind.Cover) query.Add("dimensions=600x900,342x482,660x930");
-        if (kind == ArtKind.Icon) query.Add("mimes=image/png");
-        if (kind == ArtKind.Logo) query.Add("mimes=image/png");
+        // Note: SteamGridDB v2 rejects mimes=video/webm with HTTP 400; animated assets arrive with mime=image/webp
+        // and a pre-transcoded GPU-decodable .webm video in thumb (hero_thumb/*.webm, thumb/*.webm).
+        if (cleanTypes == "static" && (kind == ArtKind.Icon || kind == ArtKind.Logo)) query.Add("mimes=image/png");
         using var doc = await GetAsync($"{Path(kind)}/game/{gameId}?{string.Join('&', query)}", ct).ConfigureAwait(false);
         var list = new List<SgdbAsset>();
         if (doc is null || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return list;
@@ -274,18 +277,27 @@ public static class SteamGridDb
             string? Str(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             int Int(string k) => a.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;
             if (Str("url") is not { } url || !a.TryGetProperty("id", out var idEl) || !idEl.TryGetInt64(out var id)) continue;
+            var thumb = Str("thumb") ?? url;
             var mime = Str("mime") ?? "";
-            bool animated = mime is "image/gif" or "video/webm" || url.EndsWith(".webm", StringComparison.OrdinalIgnoreCase);
-            if (animated) continue;
+            bool urlWebm = mime.Equals("video/webm", StringComparison.OrdinalIgnoreCase) || url.EndsWith(".webm", StringComparison.OrdinalIgnoreCase);
+            bool thumbWebm = thumb.EndsWith(".webm", StringComparison.OrdinalIgnoreCase);
+            if (cleanTypes == "animated")
+            {
+                // Return the full-resolution URL (transcoded client-side to GPU-decoded WebM on pick) and keep the lightweight .webm thumb for grid previews.
+                if (!urlWebm && !thumbWebm && !mime.Equals("image/webp", StringComparison.OrdinalIgnoreCase)) continue;
+                string? authorAnim = a.TryGetProperty("author", out var auA) && auA.TryGetProperty("name", out var anA) ? anA.GetString() : null;
+                list.Add(new SgdbAsset(id, url, thumb, Int("width"), Int("height"), authorAnim, true));
+                continue;
+            }
+            if (urlWebm || mime.Equals("image/gif", StringComparison.OrdinalIgnoreCase) || url.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)) continue;
             string? author = a.TryGetProperty("author", out var au) && au.TryGetProperty("name", out var an) ? an.GetString() : null;
-            list.Add(new SgdbAsset(id, url, Str("thumb") ?? url, Int("width"), Int("height"), author, animated));
+            list.Add(new SgdbAsset(id, url, thumb, Int("width"), Int("height"), author, thumbWebm));
         }
         return list;
     }
 
     /// <summary>
-    /// Downloads a picture into the data folder's covers\ (a new name each time: the old picture may still be decoded in memory)
-    /// and returns its path.
+    /// Downloads a static picture or GPU-decoded WebM animation (capped at 16 MB) into covers\ and returns its path.
     /// </summary>
     public static async Task<string> DownloadAsync(string gameId, ArtKind kind, string url, CancellationToken ct = default)
     {
@@ -294,13 +306,14 @@ public static class SteamGridDb
         using var resp = await Http.Client.GetAsync(url, cts.Token).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
-        // Only a real picture is kept (an error page or a cut download must not become the game's cover, 2.1-rc.3 audit).
+        if (bytes.Length > 16 * 1024 * 1024) throw new InvalidDataException(L.T("This file is too large (max 16 MB)."));
         if (!IsPicture(bytes)) throw new InvalidDataException(L.T("The download is not a picture."));
         var ext = System.IO.Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant();
-        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp")) ext = resp.Content.Headers.ContentType?.MediaType switch
+        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".webm")) ext = resp.Content.Headers.ContentType?.MediaType switch
         {
             "image/jpeg" => ".jpg",
             "image/webp" => ".webp",
+            "video/webm" => ".webm",
             _ => ".png",
         };
         var target = ArtOverrides.NewFile(gameId, kind, ext);
@@ -308,11 +321,12 @@ public static class SteamGridDb
         return target;
     }
 
-    /// <summary>PNG, JPEG or WebP, by the file's first bytes.</summary>
+    /// <summary>PNG, JPEG, WebP or WebM (GPU-decoded video), by the file's first bytes.</summary>
     public static bool IsPicture(ReadOnlySpan<byte> b) =>
         b.Length > 12 && (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47
             || b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF
-            || b[0] == (byte)'R' && b[1] == (byte)'I' && b[2] == (byte)'F' && b[3] == (byte)'F' && b[8] == (byte)'W' && b[9] == (byte)'E' && b[10] == (byte)'B' && b[11] == (byte)'P');
+            || b[0] == (byte)'R' && b[1] == (byte)'I' && b[2] == (byte)'F' && b[3] == (byte)'F' && b[8] == (byte)'W' && b[9] == (byte)'E' && b[10] == (byte)'B' && b[11] == (byte)'P'
+            || b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3);
 }
 
 /// <summary>

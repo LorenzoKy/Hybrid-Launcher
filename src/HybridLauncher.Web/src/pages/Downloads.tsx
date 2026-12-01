@@ -156,8 +156,9 @@ function Hero({ j }: { j: Job }) {
             <span style={{ fontSize: fs(22), fontWeight: 700 }}>{j.percent}</span>
           </div>
           <div className="muted ellipsis" style={{ marginTop: -6 }} title={j.words}>{j.words}</div>
-          <div className="row" style={{ gap: 10 }}>
+          <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             <Figure glyph="E896" label={t("speed")} value={j.speed ?? "—"} />
+            {j.net && j.net !== "—" && <Figure glyph="E968" label="Network" value={j.net} />}
             <Figure glyph="E916" label={t("timeLeft")} value={j.left ?? "—"} />
             <Figure glyph="E9D9" label={t("peak")} value={j.peak ?? "—"} />
           </div>

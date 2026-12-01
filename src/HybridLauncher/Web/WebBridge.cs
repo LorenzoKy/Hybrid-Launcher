@@ -57,6 +57,7 @@ internal static class WebFeeds
         BpSounds.Register();
         SysNotesFeed.Register();
         LibraryFeed.Register();
+        AddGameFeed.Register();
         DownloadsFeed.Register();
         HardwareFeed.Register();
         ProfileFeed.Register();
@@ -75,6 +76,9 @@ internal static class WebFeeds
         WebTiming.Register();
         Helpers.GitHubSignIn.Register();
         FeatureFeed.Register();
+        WebBridge.On("web.focus", a => Win32Host.NoteWebFocus(WebBridge.Bool(a, "hasFocus")));
+        WebBridge.On("web.audio", a => Log.Info($"AudioContext: state={WebBridge.Str(a, "state")} sampleRate={WebBridge.Num(a, "sampleRate"):0}"));
+        WebBridge.On("cloud.skipLaunch", _ => Helpers.CloudSync.SkipLaunchCheck());
         Helpers.ThemeRes.Applied += () => Later("theme", () => WebHost.Post("theme", WebTheme.Tokens()));
     }
 

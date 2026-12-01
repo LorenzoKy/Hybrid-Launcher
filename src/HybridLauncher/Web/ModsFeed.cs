@@ -598,6 +598,11 @@ internal static partial class ModsFeed
             ["installed"] = installed,
             ["catalog"] = catalog,
             ["busy"] = busy,
+            ["notify"] = new JsonObject
+            {
+                ["on"] = s.ModNotify.RenoDx,
+                ["text"] = L.F("A Windows notification when a newer RenoDX snapshot comes out, for {0} only.", g.Title),
+            },
         };
     }
 
@@ -606,6 +611,12 @@ internal static partial class ModsFeed
         if (G is not { } g || S is not { } s) return;
         switch (action)
         {
+            case "notify":
+                await ModUpdates.SetFollowedAsync(AppState.Settings, g, ModUpdates.RenoDxKind, arg == "on", CancellationToken.None);
+                SettingsStore.Save();
+                App.Window?.ModFollowChanged();
+                Changed();
+                break;
             case "openWiki": GameLauncher.OpenUri(RenoDx.WikiPage); break;
             case "openUrl": if (arg.Length > 0) GameLauncher.OpenUri(arg); break;
             case "openNexus":
@@ -819,6 +830,13 @@ internal static partial class ModsFeed
         var lumaCompact = _lumaLoaded && !_lumaFailed && shown.Count == 0 && hidden == 0 && s.Luma is null && (dir is null || Luma.Installed(dir).Count == 0)
             ? L.F("No Luma mod is listed for {0} yet.", g.Title)
             : null;
+        string? lumaUpdate = null;
+        if (s.Luma is { } ls && shown.FirstOrDefault(h => h.Mod.Name == ls.Mod) is { } lm)
+        {
+            var lv = Luma.Versions(lm.Mod, _lumaBuilds, want32).FirstOrDefault(v => !v.Test);
+            if (lv is not null && ModUpdates.IsLumaNewer(ls.Release, lv.Build.Tag))
+                lumaUpdate = lv.Build.Tag.Replace("latest-", "build ");
+        }
 
         return new JsonObject
         {
@@ -831,6 +849,12 @@ internal static partial class ModsFeed
             ["hidden"] = hidden,
             ["catalog"] = catalog,
             ["busy"] = busy,
+            ["updateAvailable"] = lumaUpdate,
+            ["notify"] = new JsonObject
+            {
+                ["on"] = s.ModNotify.Luma,
+                ["text"] = L.F("A Windows notification when a new Luma build comes out for {0}.", g.Title),
+            },
         };
     }
 
@@ -839,6 +863,12 @@ internal static partial class ModsFeed
         if (G is not { } g || S is not { } s) return;
         switch (action)
         {
+            case "notify":
+                await ModUpdates.SetFollowedAsync(AppState.Settings, g, ModUpdates.LumaKind, arg == "on", CancellationToken.None);
+                SettingsStore.Save();
+                App.Window?.ModFollowChanged();
+                Changed();
+                break;
             case "hideCard":
                 s.HiddenModCards.Add("luma:" + arg);
                 SettingsStore.Save();

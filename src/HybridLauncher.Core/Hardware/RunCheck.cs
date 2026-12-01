@@ -11,7 +11,7 @@ public enum RunTone { Ok, Warn, Bad, Muted }
 /// <summary>One line of the check: "Graphics · needs Radeon RX 5500 XT" / "Radeon RX 9060 XT" / "+233%".</summary>
 public sealed record RunRow(string Kind, string Need, string Have, string Delta, RunTone Tone);
 
-public sealed record RunResult(RunVerdict Verdict, IReadOnlyList<RunRow> Rows, double? SizeGb, bool AboveRecommended)
+public sealed record RunResult(RunVerdict Verdict, IReadOnlyList<RunRow> Rows, double? SizeGb, bool AboveRecommended, bool UsedRecommended = false)
 {
     public bool Known => Verdict != RunVerdict.Unknown;
 }
@@ -52,66 +52,113 @@ public static class RunCheck
         return _pc = new Pc(gpu?.Name ?? "", cpu, ram);
     }
 
-    /// <summary>Checks a game's requirements against this PC (freeGb: the free space where it would go; null to leave it out).</summary>
+    /// <summary>
+    /// Checks a game's requirements against this PC starting from Recommended when present (falling back per part to Minimum) and
+    /// indicating when a part sits in the Minimum range below Recommended.
+    /// </summary>
     public static RunResult Check(IReadOnlyList<Requirement> minimum, IReadOnlyList<Requirement> recommended, Pc pc, double? freeGb, bool installed)
     {
         var rows = new List<RunRow>();
         var min = Parse(minimum);
         var rec = Parse(recommended);
-        bool anyBelow = false, anyClose = false, anyKnown = false, allAboveRec = rec.Gpu is not null || rec.Cpu is not null;
+        bool anyBelow = false, anyClose = false, anyMinOnly = false, anyKnown = false;
+        bool hasRec = rec.Gpu is not null || rec.Cpu is not null || rec.RamGb is not null;
+        bool allAboveRec = hasRec;
 
-        var pcGpu = GpuIndex(pc.GpuName);
-        if (min.Gpu is { } ng && pcGpu is { } hg)
+        void EvaluatePart(string kind, Part? minPart, Part? recPart, double? pcIndex, string pcLabel, string? fallbackText, Func<double, double> scale)
         {
-            anyKnown = true;
-            var ratio = hg / ng.Index;
-            var tone = ratio >= 1 ? RunTone.Ok : ratio >= 0.85 ? RunTone.Warn : RunTone.Bad;
-            if (tone == RunTone.Bad) anyBelow = true; else if (tone == RunTone.Warn) anyClose = true;
-            if (rec.Gpu is { } rg && hg < rg.Index) allAboveRec = false;
-            rows.Add(new RunRow("gpu", ng.Label, Short(pc.GpuName), Percent(ratio), tone));
-        }
-        else
-        {
+            if (recPart is { } rp && pcIndex is { } hg)
+            {
+                anyKnown = true;
+                var recRatio = scale(hg / rp.Index);
+                if (recRatio >= 1)
+                {
+                    rows.Add(new RunRow(kind, rp.Label, pcLabel, Percent(recRatio), RunTone.Ok));
+                    return;
+                }
+                allAboveRec = false;
+                if (minPart is { } mp)
+                {
+                    var minRatio = scale(hg / mp.Index);
+                    if (minRatio >= 1)
+                    {
+                        anyMinOnly = true;
+                        rows.Add(new RunRow(kind, rp.Label, pcLabel, "minok:" + Percent(recRatio), RunTone.Ok));
+                        return;
+                    }
+                    var tone = minRatio >= 0.85 ? RunTone.Warn : RunTone.Bad;
+                    if (tone == RunTone.Bad) anyBelow = true; else anyClose = true;
+                    rows.Add(new RunRow(kind, mp.Label, pcLabel, Percent(minRatio), tone));
+                    return;
+                }
+                anyClose = true;
+                rows.Add(new RunRow(kind, rp.Label, pcLabel, Percent(recRatio), RunTone.Warn));
+                return;
+            }
             allAboveRec = false;
-            if (min.GpuText is { Length: > 0 } gt) rows.Add(new RunRow("gpu", Clip(gt), Short(pc.GpuName), "", RunTone.Muted));
+            if (minPart is { } m && pcIndex is { } hv)
+            {
+                anyKnown = true;
+                var ratio = scale(hv / m.Index);
+                var tone = ratio >= 1 ? RunTone.Ok : ratio >= 0.85 ? RunTone.Warn : RunTone.Bad;
+                if (tone == RunTone.Bad) anyBelow = true; else if (tone == RunTone.Warn) anyClose = true;
+                rows.Add(new RunRow(kind, m.Label, pcLabel, Percent(ratio), tone));
+                return;
+            }
+            if (fallbackText is { Length: > 0 } text) rows.Add(new RunRow(kind, Clip(text), pcLabel, "", RunTone.Muted));
         }
 
-        var pcCpu = CpuIndex(pc.CpuName);
-        if (min.Cpu is { } nc && pcCpu is { } hc)
-        {
-            anyKnown = true;
-            var ratio = Math.Pow(hc / nc.Index, 0.7);
-            var tone = ratio >= 1 ? RunTone.Ok : ratio >= 0.85 ? RunTone.Warn : RunTone.Bad;
-            if (tone == RunTone.Bad) anyBelow = true; else if (tone == RunTone.Warn) anyClose = true;
-            if (rec.Cpu is { } rc && Math.Pow(hc / rc.Index, 0.7) < 1) allAboveRec = false;
-            rows.Add(new RunRow("cpu", nc.Label, Short(pc.CpuName), Percent(ratio), tone));
-        }
-        else
-        {
-            allAboveRec = false;
-            if (min.CpuText is { Length: > 0 } ct) rows.Add(new RunRow("cpu", Clip(ct), Short(pc.CpuName), "", RunTone.Muted));
-        }
+        EvaluatePart("gpu", min.Gpu, rec.Gpu, GpuIndex(pc.GpuName), Short(pc.GpuName), rec.GpuText ?? min.GpuText, x => x);
+        EvaluatePart("cpu", min.Cpu, rec.Cpu, CpuIndex(pc.CpuName), Short(pc.CpuName), rec.CpuText ?? min.CpuText, x => Math.Pow(x, 0.7));
 
-        if (min.RamGb is { } nr && pc.RamGb > 0)
+        if ((rec.RamGb ?? min.RamGb) is { } targetRam && pc.RamGb > 0)
         {
             anyKnown = true;
-            // Windows reports a little less than the modules hold (16 GB shows as 15.8).
             var have = Math.Round(pc.RamGb);
-            var ok = have + 0.01 >= nr;
-            if (!ok) { if (have >= nr * 0.75) anyClose = true; else anyBelow = true; }
-            if (rec.RamGb is { } rr && have + 0.01 < rr) allAboveRec = false;
-            rows.Add(new RunRow("ram", Gb(nr), Gb(have), ok ? "enough" : "short:" + Gb(nr - have), ok ? RunTone.Ok : have >= nr * 0.75 ? RunTone.Warn : RunTone.Bad));
+            if (rec.RamGb is { } rr)
+            {
+                if (have + 0.01 >= rr)
+                {
+                    rows.Add(new RunRow("ram", Gb(rr), Gb(have), "enough", RunTone.Ok));
+                }
+                else
+                {
+                    allAboveRec = false;
+                    if (min.RamGb is { } mr && have + 0.01 >= mr)
+                    {
+                        anyMinOnly = true;
+                        rows.Add(new RunRow("ram", Gb(rr), Gb(have), "minok:" + Gb(mr) + "–" + Gb(rr), RunTone.Ok));
+                    }
+                    else
+                    {
+                        var need = min.RamGb ?? rr;
+                        bool close = have >= need * 0.75;
+                        if (close) anyClose = true; else anyBelow = true;
+                        rows.Add(new RunRow("ram", Gb(need), Gb(have), "short:" + Gb(need - have), close ? RunTone.Warn : RunTone.Bad));
+                    }
+                }
+            }
+            else
+            {
+                var ok = have + 0.01 >= targetRam;
+                if (!ok) { if (have >= targetRam * 0.75) anyClose = true; else anyBelow = true; }
+                rows.Add(new RunRow("ram", Gb(targetRam), Gb(have), ok ? "enough" : "short:" + Gb(targetRam - have), ok ? RunTone.Ok : have >= targetRam * 0.75 ? RunTone.Warn : RunTone.Bad));
+            }
         }
 
-        var size = min.DiskGb ?? rec.DiskGb;
-        if (size is { } need && freeGb is { } free && !installed)
+        var size = rec.DiskGb ?? min.DiskGb;
+        if (size is { } needDisk && freeGb is { } free && !installed)
         {
-            var ok = free >= need;
-            rows.Add(new RunRow("disk", Gb(need), Gb(free), ok ? "fits" : "more:" + Gb(need - free), ok ? RunTone.Ok : RunTone.Bad));
+            var ok = free >= needDisk;
+            rows.Add(new RunRow("disk", Gb(needDisk), Gb(free), ok ? "fits" : "more:" + Gb(needDisk - free), ok ? RunTone.Ok : RunTone.Bad));
         }
 
-        var verdict = !anyKnown ? RunVerdict.Unknown : anyBelow ? RunVerdict.Below : anyClose ? RunVerdict.Close : allAboveRec ? RunVerdict.Great : RunVerdict.Well;
-        return new RunResult(verdict, rows, size, verdict == RunVerdict.Great);
+        var verdict = !anyKnown ? RunVerdict.Unknown
+            : anyBelow ? RunVerdict.Below
+            : anyClose ? RunVerdict.Close
+            : allAboveRec && !anyMinOnly ? RunVerdict.Great
+            : RunVerdict.Well;
+        return new RunResult(verdict, rows, size, verdict == RunVerdict.Great, hasRec);
     }
 
     static string Percent(double ratio)

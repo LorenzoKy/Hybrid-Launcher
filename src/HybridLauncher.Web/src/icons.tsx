@@ -45,10 +45,10 @@ export function Oct({ name, size = 16, color, style, className }: { name: string
 }
 
 /** The favourite heart: one shape and one box in both states (filled when a favourite, an outline when not), so the button does not change size. */
-export function Heart({ on, size = 17 }: { on: boolean; size?: number }) {
+export function Heart({ on, size = 19 }: { on: boolean; size?: number }) {
   return (
-    <svg width={size * 1.125} height={size} viewBox="-1 0 18 16" style={{ flex: "none" }} aria-hidden>
-      <path d={octicons.heart} fill={on ? "#FF5A6E" : "none"} stroke={on ? "none" : "currentColor"} strokeWidth={1.5} strokeLinejoin="round" />
+    <svg width={Math.round(size * 1.125)} height={size} viewBox="-1 -0.5 18 17" style={{ flex: "none", display: "block" }} aria-hidden>
+      <path d={octicons.heart} fill={on ? "#FF5A6E" : "none"} stroke={on ? "none" : "currentColor"} strokeWidth={1.75} strokeLinejoin="round" />
     </svg>
   );
 }

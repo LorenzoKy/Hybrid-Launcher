@@ -10,6 +10,8 @@ import { fs } from "../../scale";
 import { f, t, tx } from "../../strings";
 import { RunCheckBody } from "../../components/RunCheck";
 import { DeckMark } from "../../components/DeckMark";
+import { LastSessionPanel } from "../../components/PostGameSummary";
+import { ReviewsSection } from "../../components/ReviewsSection";
 import type { GameState } from "../../types";
 import { hours, Loading, open, Rich, useSection, type About, type Hltb, type Media, type Reqs, type Reviews } from "./tabs";
 import { VersionHistoryModal, type HistoryUpdateItem, type InstalledBuildInfo } from "../../shadcn/VersionHistory";
@@ -550,22 +552,7 @@ export const Dashboard = memo(function Dashboard({ game, onOpenTab }: { game: Ga
       case "reviews":
         return reviews ? (
           <Part key={c.id} card={c} extra={<button className="link" onClick={() => open(reviews.url)}>{t("gpOpenReviews")}</button>}>
-            <div className="gp-rev-head">
-              <div><div className="gp-big">{reviews.label}</div><div className="gp-dim">{t("gpAllReviews")}  ·  {reviews.up + reviews.down}</div></div>
-              <div><div className="gp-big small">{reviews.recentLabel}</div><div className="gp-dim">{t("gpRecentReviews")}</div></div>
-            </div>
-            <div className="gp-rev-bar"><div style={{ width: `${Math.round(reviews.share * 100)}%` }} /></div>
-            <div className="gp-reviews">
-              {reviews.top.map((r) => (
-                <button key={r.url + r.author} className="gp-review" onClick={() => open(r.url)}>
-                  <div className="row" style={{ gap: 6 }}>
-                    <Glyph code={r.up ? "E8E1" : "E8E0"} size={13} style={{ color: r.up ? "var(--good)" : "var(--bad)" }} />
-                    <b className="ellipsis">{r.author}</b><span className="gp-dim">{r.hours}  ·  {r.posted}</span>
-                  </div>
-                  <div className="gp-review-text">{r.text}</div>
-                </button>
-              ))}
-            </div>
+            <ReviewsSection gameId={game.id} reviews={reviews} />
           </Part>
         ) : null;
       case "achievements":
@@ -738,19 +725,22 @@ export const Dashboard = memo(function Dashboard({ game, onOpenTab }: { game: Ga
   };
 
   return (
-    <div className="dash">
-      <div className="dash-main">{cards.filter((c) => c.wide).map(part)}</div>
-      <div className="dash-side">
-        {cards.filter((c) => !c.wide).map(part)}
+    <>
+      <div className="dash">
+        <div className="dash-main">{cards.filter((c) => c.wide).map(part)}</div>
+        <div className="dash-side">
+          <LastSessionPanel sidebar gameId={game.id} data={game.postGame} onOpenAch={() => onOpenTab("ach")} />
+          {cards.filter((c) => !c.wide).map(part)}
+        </div>
+        <VersionHistoryModal
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          updates={events?.updates ?? []}
+          installed={events?.installed}
+          steamDbUrl={events?.history}
+          feed={(events?.items ?? []).filter((e): e is Ev & { gid: string } => !!e.gid).map((e) => ({ gid: e.gid, title: e.title }))}
+        />
       </div>
-      <VersionHistoryModal
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        updates={events?.updates ?? []}
-        installed={events?.installed}
-        steamDbUrl={events?.history}
-        feed={(events?.items ?? []).filter((e): e is Ev & { gid: string } => !!e.gid).map((e) => ({ gid: e.gid, title: e.title }))}
-      />
-    </div>
+    </>
   );
 });

@@ -1,7 +1,7 @@
 // Big Picture's Settings: flat rows on the background as the PS5's, but with as few presses as possible.
 // - The categories stay on the left all the time; moving onto one shows all of its rows on the right at once (no
 //   sub-pages, no second list of sections: a category's parts follow each other under small headings).
-// - The first category, Quick, holds what is changed most from the sofa (Night light, HDR, brightness, refresh rate, menu
+// - The first category, Quick, holds what is changed most from the sofa (HDR, brightness, refresh rate, menu
 //   sounds, button icons, start options, the PC's power), so those are one press away.
 // - Rows: the name on the left, the value in grey on the right (a choice opens its list over the row), a switch for on/off.
 // B goes back from the rows to the categories (bpPad), then out of Settings.
@@ -10,7 +10,8 @@ import "./bp-settings.css";
 import { call, fire, useStore } from "../bridge";
 import { Glyph, StoreMark } from "../icons";
 import { ftx, t, tx } from "../strings";
-import { BP_SOUND_KINDS, bpOwnSoundKinds, getBpSoundVolume, isBpSoundEnabled, playBpSound, setBpOwnSounds, setBpSoundEnabled, setBpSoundVolume, warmBpOwnSounds, type BpSoundKind } from "./bpAudio";
+import { BP_SOUND_KINDS, bpOwnSoundKinds, getBpSoundStyle, getBpSoundVolume, isBpSoundEnabled, playBpSound, setBpOwnSounds, setBpSoundEnabled, setBpSoundStyle, setBpSoundVolume, warmBpOwnSounds, type BpSoundKind } from "./bpAudio";
+import type { BpSoundStyle } from "./bpSynth";
 import { bpEnsureFocus, type BpPadStateSnapshot } from "./bpPad";
 import { BpThemePicker } from "./BpThemePicker";
 import { Head, Note, RowAction, RowChoice, RowInfo, RowToggle } from "./BpRows";
@@ -130,6 +131,7 @@ export function BpSettings(p: {
   const cat: SettingsCat = p.cat ?? "quick";
   const [soundsOn, setSoundsOn] = useState(() => isBpSoundEnabled());
   const [soundVol, setSoundVol] = useState(() => getBpSoundVolume());
+  const [soundStyle, setSoundStyle] = useState<BpSoundStyle>(() => getBpSoundStyle());
   const [ownCount, setOwnCount] = useState(() => bpOwnSoundKinds().length);
   const [popOn, setPopOn] = useState(() => bpPopupPrefs.on);
   const [popWin, setPopWin] = useState(() => bpPopupPrefs.windows);
@@ -201,9 +203,6 @@ export function BpSettings(p: {
             name: tx("Screen"),
             body: () => (
               <>
-                {hw?.switches.nightLight !== null && hw?.switches.nightLight !== undefined && (
-                  <RowToggle label={tx("Night light")} desc={tx("Warmer colours, easier on the eyes at night")} on={!!hw.switches.nightLight} onChange={(on) => fire("hw.setNightLight", { on })} />
-                )}
                 {d?.hdrSupported && <RowToggle label="HDR" desc={d.name} on={d.hdrOn} onChange={(on) => void call("hw.setHdr", { gdi: d.gdi, on })} />}
                 {d?.brightnessReady && d.brightness !== null && (
                   <RowChoice
@@ -258,7 +257,16 @@ export function BpSettings(p: {
                   name: tx("Start"),
                   body: () => (
                     <>
-                      <RowToggle label={tx("Start in Big Picture")} on={f.startInBigPicture} onChange={(on) => fire("settings.set", { key: "startInBigPicture", value: on })} />
+                      <RowChoice
+                        label={tx("Start mode")}
+                        value={f.startInBigPicture ? "bp" : "desktop"}
+                        options={[
+                          { value: "desktop", label: tx("Desktop") },
+                          { value: "bp", label: "Big Picture" },
+                        ]}
+                        onChange={(v) => fire("settings.set", { key: "startInBigPicture", value: v === "bp" })}
+                      />
+                      <RowToggle label={tx("Xbox Full Screen Experience")} desc={tx("Raw HID fallback and FSE shell handling on handhelds")} on={f.xboxFseMode} onChange={(on) => fire("settings.set", { key: "xboxFseMode", value: on })} />
                       <RowToggle label={tx("Step aside while a game runs")} desc={tx("Big Picture comes back when the game closes")} on={f.hideWhilePlaying} onChange={(on) => fire("settings.set", { key: "hideWhilePlaying", value: on })} />
                     </>
                   ),
@@ -324,22 +332,6 @@ export function BpSettings(p: {
             );
           },
         }));
-        if (hw?.switches.nightLight !== null && hw?.switches.nightLight !== undefined) {
-          // First, before the screens: it is the switch people look for most.
-          out.unshift({
-            name: tx("Night light"),
-            body: () => (
-              <>
-                <RowToggle
-                  label={tx("Night light")}
-                  desc={tx("Warmer colours that are easier on the eyes at night (Windows Night light)")}
-                  on={!!hw.switches.nightLight}
-                  onChange={(on) => fire("hw.setNightLight", { on })}
-                />
-              </>
-            ),
-          });
-        }
         if (out.length === 0) out.push({ name: tx("Screen"), body: () => <Note>{tx("Reading the screens…")}</Note> });
         return out;
       }
@@ -370,6 +362,26 @@ export function BpSettings(p: {
                     setSoundVol(n);
                     setBpSoundVolume(n);
                     window.setTimeout(() => playBpSound("select"), 60);
+                  }}
+                />
+                <RowChoice
+                  label={tx("Sound prototype")}
+                  desc={tx("Switch between built-in sound styles on the fly")}
+                  disabled={!soundsOn}
+                  value={soundStyle}
+                  options={[
+                    { value: "aura", label: tx("1 · Velvet Glass (silky crystal)") },
+                    { value: "quartz", label: tx("2 · Soft Droplet (clean tock)") },
+                    { value: "horizon", label: tx("3 · Horizon Prism (deep glow)") },
+                    { value: "switch", label: tx("4 · Switch Click (matte woody)") },
+                    { value: "wii", label: tx("5 · Wii Warm (soft marimba)") },
+                    { value: "xmb", label: tx("6 · PlayStation Calm (deep velvet)") },
+                  ]}
+                  onChange={(v) => {
+                    const next = v as BpSoundStyle;
+                    setSoundStyle(next);
+                    setBpSoundStyle(next);
+                    window.setTimeout(() => playBpSound("select"), 40);
                   }}
                 />
                 <RowAction
@@ -661,8 +673,17 @@ export function BpSettings(p: {
             name: tx("Start"),
             body: () => (
               <>
-                <RowToggle label={tx("Start in Big Picture")} on={f.startInBigPicture} onChange={(on) => fire("settings.set", { key: "startInBigPicture", value: on })} />
+                <RowChoice
+                  label={tx("Start mode")}
+                  value={f.startInBigPicture ? "bp" : "desktop"}
+                  options={[
+                    { value: "desktop", label: tx("Desktop") },
+                    { value: "bp", label: "Big Picture" },
+                  ]}
+                  onChange={(v) => fire("settings.set", { key: "startInBigPicture", value: v === "bp" })}
+                />
                 <RowToggle label={tx("Start with Windows")} on={f.startWithWindows} onChange={(on) => fire("settings.set", { key: "startWithWindows", value: on })} />
+                <RowToggle label={tx("Xbox Full Screen Experience")} desc={tx("Raw HID fallback and FSE shell handling on handhelds")} on={f.xboxFseMode} onChange={(on) => fire("settings.set", { key: "xboxFseMode", value: on })} />
                 <RowToggle label={tx("Step aside while a game runs")} desc={tx("Big Picture comes back when the game closes")} on={f.hideWhilePlaying} onChange={(on) => fire("settings.set", { key: "hideWhilePlaying", value: on })} />
               </>
             ),
@@ -778,6 +799,10 @@ export function BpSettings(p: {
 
 /** The controller drawn from above: every button lights while pressed, the sticks move, the triggers fill. */
 function PadTester({ live, layout, holdB }: { live: BpPadStateSnapshot; layout: PadLayout; holdB: number }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    wrapRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, []);
   const ps = layout === "playstation";
   const on = (k: string) => live.pressed.includes(k);
   const face: Record<string, string> = ps ? { Y: "△", X: "□", B: "○", A: "✕" } : { Y: "Y", X: "X", B: "B", A: "A" };
@@ -804,7 +829,7 @@ function PadTester({ live, layout, holdB }: { live: BpPadStateSnapshot; layout: 
     </div>
   );
   return (
-    <div className="bp-ps-tester" aria-live="off">
+    <div ref={wrapRef} className="bp-ps-tester" aria-live="off">
       <div className="bp-pt-top">
         {trigger(ps ? "L2" : "LT", live.lt)}
         {key("LB", ps ? "L1" : "LB", "wide")}

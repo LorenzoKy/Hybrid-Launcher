@@ -177,67 +177,6 @@ public static class DisplaySettings
         }
     }
 
-    // ---------- night light ----------
-
-    const string NightKey = @"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
-
-    /// <summary>Night light on / off; null when Windows has no state yet (never opened in Settings) or an unknown format.</summary>
-    public static bool? NightLight
-    {
-        get
-        {
-            var data = NightData();
-            return data is { Length: 41 or 43 } ? data[18] == 0x15 : null;
-        }
-    }
-
-    static byte[]? NightData()
-    {
-        using var key = Registry.CurrentUser.OpenSubKey(NightKey);
-        return key?.GetValue("Data") as byte[];
-    }
-
-    /// <summary>
-    /// Turns night light on or off by rewriting its state record the way Settings does (the record's known 41 / 43 byte layout).
-    /// Returns false when the record has another layout: then nothing is written (Settings can still do it).
-    /// </summary>
-    public static bool SetNightLight(bool on)
-    {
-        var data = NightData();
-        if (data is not { Length: 41 or 43 }) return false;
-        bool isOn = data[18] == 0x15;
-        if (isOn == on) return true;
-        if ((isOn && data.Length != 43) || (!isOn && data.Length != 41)) return false;
-        byte[] next;
-        if (on)
-        {
-            next = new byte[43];
-            Array.Copy(data, 0, next, 0, 22);
-            Array.Copy(data, 23, next, 25, 18);
-            next[18] = 0x15;
-            next[23] = 0x10;
-            next[24] = 0x00;
-        }
-        else
-        {
-            next = new byte[41];
-            Array.Copy(data, 0, next, 0, 22);
-            Array.Copy(data, 25, next, 23, 18);
-            next[18] = 0x13;
-        }
-        // The record's change counter: Windows only picks up a record newer than the one it has.
-        for (int i = 10; i < 15; i++)
-        {
-            if (next[i] == 0xFF) continue;
-            next[i]++;
-            break;
-        }
-        using var key = Registry.CurrentUser.OpenSubKey(NightKey, writable: true);
-        if (key is null) return false;
-        key.SetValue("Data", next, RegistryValueKind.Binary);
-        return true;
-    }
-
     // ---------- brightness ----------
 
     /// <summary>

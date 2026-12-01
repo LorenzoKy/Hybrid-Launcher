@@ -18,6 +18,8 @@ public sealed class DownloadJob
     public long Total { get; set; }
     /// <summary>Bytes per second, smoothed over the last few seconds.</summary>
     public double Speed { get; set; }
+    /// <summary>Live network interface receive bytes per second while downloading.</summary>
+    public double NetSpeed { get; set; }
     /// <summary>The fastest speed seen, for the graph's scale and the "peak" figure.</summary>
     public double Peak { get; set; }
     /// <summary>Speed samples, one a second, newest last; the Downloads tab draws them as a graph like Steam's.</summary>
@@ -1046,24 +1048,36 @@ public static class Downloads
             }
         }
         // 2.1.4 (issue 10): the speed of a Steam download from what the Steam client writes to disk (its I/O counters, readable
-        // without admin), as Steam's own "disk usage": its app manifest's numbers come tens of seconds apart and far behind.
-        // Only with one Steam download running (the bytes cannot be told apart between two).
+        // without admin), combined with live network interface receive rate so network speed matches Steam's Network readout.
         var io = SteamWrites();
         var nowIo = DateTime.UtcNow;
-        if (io is { } bytes && _steamIo is { } last && steamLive.Count == 1 && bytes >= last.Bytes)
+        double netRate = SampleNetRx(nowIo);
+        if (steamLive.Count == 1)
         {
             var (j, manifest) = steamLive[0];
-            double seconds = (nowIo - last.At).TotalSeconds;
-            long delta = bytes - last.Bytes;
-            if (j.IoBase < 0) { j.IoBase = manifest; j.IoBytes = 0; }
-            else if (seconds > 0.5)
+            j.NetSpeed = j.NetSpeed <= 0 ? netRate : j.NetSpeed * 0.55 + netRate * 0.45;
+            if (j.NetSpeed < 1024) j.NetSpeed = 0;
+            if (io is { } bytes && _steamIo is { } last && bytes >= last.Bytes)
             {
-                j.IoBytes += delta;
-                double rate = delta / seconds;
-                j.Speed = j.Speed <= 0 ? rate : j.Speed * 0.6 + rate * 0.4;
-                if (j.Speed < 1024) j.Speed = 0;
+                double seconds = (nowIo - last.At).TotalSeconds;
+                long delta = bytes - last.Bytes;
+                if (j.IoBase < 0) { j.IoBase = manifest; j.IoBytes = 0; }
+                else if (seconds > 0.5)
+                {
+                    j.IoBytes += delta;
+                    double diskRate = delta / seconds;
+                    double rate = Math.Max(diskRate, j.NetSpeed);
+                    j.Speed = j.Speed <= 0 ? rate : j.Speed * 0.6 + rate * 0.4;
+                    if (j.Speed < 1024) j.Speed = 0;
+                    j.Peak = Math.Max(j.Peak, j.Speed);
+                    if (j.Total > 0) j.Done = Math.Max(j.Done, Math.Min(j.Total - 1, j.IoBase + j.IoBytes));
+                    changed = true;
+                }
+            }
+            else if (j.NetSpeed > 1024)
+            {
+                j.Speed = j.Speed <= 0 ? j.NetSpeed : j.Speed * 0.6 + j.NetSpeed * 0.4;
                 j.Peak = Math.Max(j.Peak, j.Speed);
-                if (j.Total > 0) j.Done = Math.Max(j.Done, Math.Min(j.Total - 1, j.IoBase + j.IoBytes));
                 changed = true;
             }
         }
@@ -1079,6 +1093,33 @@ public static class Downloads
             changed = true;
         }
         return changed;
+    }
+
+    static (long Bytes, DateTime At)? _netRx;
+
+    /// <summary>Live network receive bytes/sec across active non-loopback interfaces.</summary>
+    static double SampleNetRx(DateTime now)
+    {
+        try
+        {
+            long total = 0;
+            foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                if (nic.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback
+                    or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel) continue;
+                total += nic.GetIPStatistics().BytesReceived;
+            }
+            double rate = 0;
+            if (_netRx is { } prev && total >= prev.Bytes)
+            {
+                double dt = (now - prev.At).TotalSeconds;
+                if (dt > 0.25 && dt < 15) rate = (total - prev.Bytes) / dt;
+            }
+            _netRx = (total, now);
+            return rate;
+        }
+        catch { return 0; }
     }
 
     // ---------- Epic ----------

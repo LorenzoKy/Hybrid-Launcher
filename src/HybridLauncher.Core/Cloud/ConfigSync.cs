@@ -41,7 +41,7 @@ public static class ConfigSync
         "Version", "SidebarWidth", "WindowWidth", "WindowHeight", "WindowMaximized", "LastGameId", "CacheWarmed", "HdrRestore", "LauncherUpdates", "GameTab",
         "SettingsTab", "Accounts", "SteamGridDbKey", "GameLibraries", "CustomGames", "DirectInstalls", "InstallRoot", "InstallRoots", "Cloud",
         "CustomBuildsDir", "ModBackups", "BackupGameFiles", "LocalAchievementFolders", "AchScreenshotDir", "StartWithWindows", "HardwareAcceleration",
-        "ModsPathDefaultApplied", "TourSeen", "LastVersionSeen", "FeaturesChosen", "OptiSeen", "UltraPlusSeen", "SkippedAppUpdate",
+        "ModsPathDefaultApplied", "TourSeen", "LastVersionSeen", "FeaturesChosen", "OptiSeen", "UltraPlusSeen", "ModSeen", "SkippedAppUpdate",
         "AppUpdatePopupShown", "CustomBackground", "ScanSteam", "ScanEpic", "ScanGog", "ScanXbox", "ScanUbisoft", "ScanEa", "ScanRockstar",
     };
 
@@ -107,6 +107,7 @@ public static class ConfigSync
     /// <summary>Takes the cloud's bundle when it changed since the last sync and merges it here. True when settings.json was rewritten.</summary>
     public static async Task<bool> PullAsync(CancellationToken ct)
     {
+        if (!Net.NetworkState.IsOnline) return false;
         await Gate.WaitAsync(ct);
         try
         {
@@ -144,6 +145,7 @@ public static class ConfigSync
     /// </summary>
     public static async Task PushAsync(CancellationToken ct)
     {
+        if (!Net.NetworkState.IsOnline) return;
         if (!On) return;
         await Gate.WaitAsync(ct);
         string? dir = null, zip = null;

@@ -87,7 +87,7 @@ let mockHw: any = {
   drives: [{ title: "Games (D:)", detail: "1.2 TB free of 2 TB", ratio: 0.4 }],
   displays: [{ name: "LG OLED", gdi: "\\.\DISPLAY1", primary: true, summary: "3840 × 2160 · 120 Hz · HDR", hdrSupported: true, hdrOn: true, internal: false, currentW: 3840, currentH: 2160, currentHz: 120,
     modes: [{ w: 3840, h: 2160, rates: [60, 100, 120] }, { w: 2560, h: 1440, rates: [60, 120] }], brightnessReady: false, brightness: null, colorProfiles: [], colorDefault: null, colorDefaultName: "" }],
-  switches: { hags: true, nightLight: false },
+  switches: { hags: true },
 };
 const history: number[] = Array.from({ length: 120 }, (_, i) => 30e6 + Math.sin(i / 7) * 8e6 + Math.random() * 4e6);
 
@@ -387,10 +387,6 @@ export function connect(onMessage: (m: unknown) => void): Out {
       case "hw.refresh":
         event("hardware", mockHw);
         break;
-      case "hw.setNightLight":
-        mockHw = { ...mockHw, switches: { ...mockHw.switches, nightLight: !!m.args.on } };
-        event("hardware", mockHw);
-        break;
       case "dl.games":
         d = { ...d, games: { ...d.games, open: !!m.args.open } };
         if (m.args.open) event("downloads.owned", owned());
@@ -431,7 +427,7 @@ function settingsState() {
   return {
     tab: mockSettingsTab,
     appearance: { language: "auto", languages: lang, needsRestart: false, palette: "hybrid", palettes: [{ key: "hybrid", name: "Hybrid", description: "The launcher's own palette", bg: "#1b1530", accent: "#9a5cff" }, { key: "dark", name: "Dark", description: "Neutral dark", bg: "#202020", accent: "#60cdff" }], myColours: { accent: "#9a5cff", tint: "#9a5cff", background: "#1b1530", backdropOn: false, text: "#ffffff", textOn: false }, material: true, shading: false, interfaceSize: 1, interfaceSizes: [0.9, 1, 1.1, 1.25], scrollBarsShown: false, webUi: true, tabIcons: "colored", iconSpots: [{ key: "tabs", label: "Game page tabs", description: "An icon before each tab", on: true }], pageParts: [{ key: "tags", label: "Tags under the title", on: true }, { key: "hdr", label: "HDR button", on: true }] },
-    features: { hardwareAccel: true, pauseInGame: true, backgroundSaver: true, featuresSummary: "", closeToTray: true, hideWhilePlaying: false, startWithWindows: false, startOpensWindow: true, startInBigPicture: false, tabs: [tint("auto"), tint("opti")], showCoverOverlays: true, coverTags: [{ key: "tech", label: "Upscaler tags", on: true }, { key: "opti", label: "OptiScaler", on: true }], github: { signedIn: true, canSignIn: true, cliLogin: null, limited: false, about: "Signed in as LorenzoKy" }, backupGameFiles: true, modBackupsMode: "smart", modBackupsModes: [{ key: "smart", label: "Smart" }, { key: "all", label: "Everything" }], showHltb: true, showMetacritic: true, scanSteam: true, scanEpic: true, scanGog: true, scanXbox: false, scanUbisoft: false, scanEa: false, scanRockstar: false, libraries: ["C:\Library"], customGames: [], hiddenGames: [] },
+    features: { hardwareAccel: true, pauseInGame: true, backgroundSaver: true, featuresSummary: "", closeToTray: true, hideWhilePlaying: false, startWithWindows: false, startOpensWindow: true, startInBigPicture: false, xboxFseMode: false, tabs: [tint("auto"), tint("opti")], showCoverOverlays: true, coverTags: [{ key: "tech", label: "Upscaler tags", on: true }, { key: "opti", label: "OptiScaler", on: true }], github: { signedIn: true, canSignIn: true, cliLogin: null, limited: false, about: "Signed in as LorenzoKy" }, backupGameFiles: true, modBackupsMode: "smart", modBackupsModes: [{ key: "smart", label: "Smart" }, { key: "all", label: "Everything" }], showHltb: true, showMetacritic: true, scanSteam: true, scanEpic: true, scanGog: true, scanXbox: false, scanUbisoft: false, scanEa: false, scanRockstar: false, libraries: ["C:\Library"], customGames: [], hiddenGames: [] },
     controller: { connected: "No controller", gamepadInput: true, buttons: [{ action: "back", name: "Back", description: "Go back", button: "B" }], choices: [{ key: "B", label: "B" }], buttonsChanged: false, homeButton: true, homeTrigger: "press", homeOpens: "home", homeGoesBack: false, homePlayStation: false },
     achievements: { popupsOn: true, previewGames: [{ id: "g0", title: "Night Harbor" }], look: "ps5", corner: "bottomRight", placeX: 0, placeY: 0, screen: "primary", size: "medium", style: "ps5", customColor: "#9a5cff", seconds: 6, showRarity: true, lookBack: "#000000", lookText: "#ffffff", lookColours: {}, text: { steam: "", local: "", xbox: "", gog: "", epic: "", epicCheck: "", folders: "", foldersMore: "", xboxWho: "", screenshot: "", history: "" }, opacity: 100, soundMode: "ps5", soundVolume: 60, soundPresets: [], matchedPreset: null, canSavePreset: false, tiers: [], sources: { steam: true, steamAvailable: true, local: true, localCount: 2, localRootsCount: 1, localFolders: [], xbox: false, xboxAvailable: false, xboxSignedIn: false, xboxGamertag: "", xboxLivePopups: false, gog: true, gogSignedIn: false, epic: true, epicSignedIn: false, epicRefused: false }, extras: { screenshot: false, screenshotWithPopup: false, screenshotDir: "", screenshotCustom: false, progressOn: true, progressStep: 10, rumble: false, historyOn: true, historyCount: 12, historyLatest: "" } },
     notifications: { showBell: true, keepDays: 30, inboxCount: 1, optiFollowCount: 1, optiFollowText: "", optiInbox: true, optiPopup: true, ultraInbox: true, ultraPopup: false, appInbox: true, appPopup: true, quietWhilePlaying: true },

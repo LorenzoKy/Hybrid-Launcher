@@ -2,7 +2,9 @@
 // game.dash / game.section / game.achievements / game.activity calls), drawn with shadcn Card, Button, Tabs and Tailwind classes.
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { call, fire, useStore } from "../bridge";
-import { PostGameSummary } from "../components/PostGameSummary";
+import { LastSessionPanel } from "../components/PostGameSummary";
+import { ReviewsSection } from "../components/ReviewsSection";
+import { RunCheckBody } from "../components/RunCheck";
 import { Glyph, PlatinumTrophy, StoreMark, Trophy } from "../icons";
 import { TechTag } from "../components/bits";
 import { f, t } from "../strings";
@@ -61,10 +63,10 @@ function Part({ card, title, extra, children, wash }: { card: DashCard; title?: 
       <span className={cn("text-[var(--text3)] transition-transform", isOpen && "rotate-180")} title={t("dashFold")}><Glyph code="E70D" size={11} /></span>
     </div>
   );
-  const body = isOpen && <div className="flex flex-col gap-2.5">{children}</div>;
+  const body = isOpen && <div className="flex flex-col gap-2">{children}</div>;
   if (flat)
     return (
-      <section className={cn("flex flex-col", media ? "gap-2" : "gap-[14px]")}>
+      <section className={cn("flex flex-col", media ? "gap-1.5" : "gap-2.5")}>
         {!media && <div className="mb-0.5 h-px" style={{ background: `linear-gradient(90deg, ${tint}, var(--divider) 55%, transparent)` }} />}
         {head}{body}
       </section>
@@ -72,7 +74,7 @@ function Part({ card, title, extra, children, wash }: { card: DashCard; title?: 
   const strength = card.id === "achievements" ? 0.25 : 0.15;
   const w = wash ?? tint;
   return (
-    <Card className="flex flex-col gap-3 rounded-[10px] border-0 p-[18px]" style={{ background: `linear-gradient(140deg, ${hexA(w, card.id === "spotlight" ? 0.23 : strength)}, ${hexA(w, card.id === "spotlight" ? 0.07 : strength / 3)} 45%, ${card.id === "spotlight" ? "rgba(255,255,255,0.04)" : "transparent"} 100%), var(--dashFill)` }}>
+    <Card className="flex flex-col gap-2.5 rounded-[10px] border-0 p-4" style={{ background: `linear-gradient(140deg, ${hexA(w, card.id === "spotlight" ? 0.23 : strength)}, ${hexA(w, card.id === "spotlight" ? 0.07 : strength / 3)} 45%, ${card.id === "spotlight" ? "rgba(255,255,255,0.04)" : "transparent"} 100%), var(--dashFill)` }}>
       {head}{body}
     </Card>
   );
@@ -94,8 +96,8 @@ function MediaViewer({ media }: { media: Media }) {
   if (!cur) return null;
   const pick = (i: number) => { setAt(i); setPlaying(items[i].kind === "movie"); };
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="relative mx-auto aspect-video w-full max-w-[1000px] overflow-hidden rounded-xl bg-black/40">
+    <div className="flex flex-col gap-2">
+      <div className="relative mx-auto aspect-video max-h-[380px] w-full max-w-[780px] overflow-hidden rounded-xl bg-black/40">
         {cur.kind === "movie" && playing && cur.hls ? (
           <video className="h-full w-full" key={cur.hls} src={cur.hls} autoPlay controls playsInline onError={() => { setPlaying(false); open(cur.url); }} />
         ) : (
@@ -105,16 +107,16 @@ function MediaViewer({ media }: { media: Media }) {
           </>
         )}
       </div>
-      <div className="relative mx-auto w-full max-w-[1000px]">
-        <div ref={strip} className="flex gap-2 overflow-x-auto pb-1">
+      <div className="relative mx-auto w-full max-w-[780px]">
+        <div ref={strip} className="flex gap-1.5 overflow-x-auto pb-0.5">
           {items.map((it, i) => (
-            <button key={i} className={cn("relative h-[62px] w-[110px] shrink-0 overflow-hidden rounded-lg opacity-70 transition hover:opacity-100", i === at && "opacity-100 ring-2 ring-[var(--accent)]")} onClick={() => pick(i)} title={it.kind === "movie" ? it.name : undefined}>
+            <button key={i} className={cn("relative h-[52px] w-[92px] shrink-0 overflow-hidden rounded-lg opacity-70 transition hover:opacity-100", i === at && "opacity-100 ring-2 ring-[var(--accent)]")} onClick={() => pick(i)} title={it.kind === "movie" ? it.name : undefined}>
               <img className="h-full w-full object-cover" decoding="async" loading="lazy" src={it.thumb} alt="" draggable={false} />
               {it.kind === "movie" && <span className="absolute inset-0 flex items-center justify-center bg-black/35"><Glyph code="E768" size={14} /></span>}
             </button>
           ))}
         </div>
-        <Button variant="glass" size="icon" className="absolute right-0 top-3 size-8 rounded-full" onClick={() => strip.current?.scrollBy({ left: strip.current.clientWidth * 0.8, behavior: "smooth" })}><Glyph code="E76C" size={12} /></Button>
+        <Button variant="glass" size="icon" className="absolute right-0 top-2 size-8 rounded-full" onClick={() => strip.current?.scrollBy({ left: strip.current.clientWidth * 0.8, behavior: "smooth" })}><Glyph code="E76C" size={12} /></Button>
       </div>
     </div>
   );
@@ -173,31 +175,35 @@ function Spotlight({ spot, feed }: { spot: Ev; feed: Ev[] }) {
 }
 
 function NewsList({ events, filter }: { events: Events; filter: "all" | "updates" | "news" }) {
-  const [shown, setShown] = useState(3);
+  const [shown, setShown] = useState(4);
   const list = events.items.filter((e) => filter === "all" || e.update === (filter === "updates"));
   return (
-    <>
-      {list.length === 0 ? <div className={dim}>{t("dashNoPosts")}</div> : list.slice(0, shown).map((e) => {
-        const bullets = e.points.length > 0 ? e.points.slice(0, 4) : e.outline.length > 0 ? e.outline.slice(0, 4).map((o) => o.heading) : [];
-        const tint = KIND_TINT[e.kind] ?? "var(--accentText)";
-        return (
-          <button key={e.url} className="flex gap-3 rounded-lg bg-white/[.04] p-2.5 text-left hover:bg-white/[.08]" onClick={() => readPost(events.items.map((x) => ({ gid: x.gid, title: x.title })), e.gid)}>
-            {e.image && <img className="aspect-video w-40 shrink-0 rounded-md object-cover" decoding="async" loading="lazy" src={e.image} alt="" draggable={false} />}
-            <div className="min-w-0 grow">
-              <div className="flex items-center gap-2"><span className="text-f11 font-semibold tracking-wider" style={{ color: tint }}>{e.kindName.toUpperCase()}</span><span className={cn("text-f12", dim)}>{e.day}</span></div>
-              <div className="font-semibold">{e.title}</div>
-              {e.summary && <div className="line-clamp-2 text-f13 text-[var(--text2)]">{e.summary}</div>}
-              {bullets.map((pt) => <div key={pt} className="flex items-center gap-2 text-f12 text-[var(--text2)]"><i className="size-1.5 shrink-0 rounded-full" style={{ background: tint }} /><span className="truncate">{pt}</span></div>)}
-              {bullets.length === 0 && e.version && <div className="flex items-center gap-2 text-f12"><i className="size-1.5 rounded-full" style={{ background: tint }} />{e.version}</div>}
-            </div>
-          </button>
-        );
-      })}
+    <div className="flex flex-col gap-2.5 [container-type:inline-size]">
+      {list.length === 0 ? <div className={dim}>{t("dashNoPosts")}</div> : (
+        <div className="grid grid-cols-1 gap-2.5 [@container(min-width:780px)]:grid-cols-2">
+          {list.slice(0, shown).map((e) => {
+            const bullets = e.points.length > 0 ? e.points.slice(0, 3) : e.outline.length > 0 ? e.outline.slice(0, 3).map((o) => o.heading) : [];
+            const tint = KIND_TINT[e.kind] ?? "var(--accentText)";
+            return (
+              <button key={e.url} className="flex min-w-0 gap-3 rounded-lg bg-white/[.04] p-2.5 text-left transition-colors hover:bg-white/[.08]" onClick={() => readPost(events.items.map((x) => ({ gid: x.gid, title: x.title })), e.gid)}>
+                {e.image && <img className="aspect-video w-32 shrink-0 self-start rounded-md object-cover" decoding="async" loading="lazy" src={e.image} alt="" draggable={false} />}
+                <div className="min-w-0 grow">
+                  <div className="flex items-center gap-2"><span className="text-f11 font-semibold tracking-wider" style={{ color: tint }}>{e.kindName.toUpperCase()}</span><span className={cn("text-f12", dim)}>{e.day}</span></div>
+                  <div className="line-clamp-2 text-f14 font-semibold leading-snug">{e.title}</div>
+                  {e.summary && <div className="mt-0.5 line-clamp-2 text-f12_5 text-[var(--text2)]">{e.summary}</div>}
+                  {bullets.map((pt) => <div key={pt} className="flex items-center gap-1.5 text-f12 text-[var(--text2)]"><i className="size-1.5 shrink-0 rounded-full" style={{ background: tint }} /><span className="truncate">{pt}</span></div>)}
+                  {bullets.length === 0 && e.version && <div className="flex items-center gap-1.5 text-f12"><i className="size-1.5 rounded-full" style={{ background: tint }} />{e.version}</div>}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="flex gap-4">
-        {list.length > shown && <button className={linkCls} onClick={() => setShown(shown + 5)}>{f("dashShowMore", Math.min(5, list.length - shown))}</button>}
-        {shown > 3 && list.length > 3 && <button className={linkCls} onClick={() => setShown(3)}>{t("showFewer")}</button>}
+        {list.length > shown && <button className={linkCls} onClick={() => setShown(shown + 6)}>{f("dashShowMore", Math.min(6, list.length - shown))}</button>}
+        {shown > 4 && list.length > 4 && <button className={linkCls} onClick={() => setShown(4)}>{t("showFewer")}</button>}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -217,7 +223,7 @@ function AchPreview({ a, when, rarity, big }: { a: Ach; when?: string | null; ra
   const tint = TIER_TINT[a.tier] ?? TIER_TINT.Gold;
   return (
     <div className="group flex items-center gap-3.5 rounded-xl bg-white/[.08] p-3 transition-colors hover:bg-white/[.12]" title={a.desc ? `${a.name}\n${a.desc}` : a.name}>
-      <span className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-lg transition-shadow group-hover:shadow-[0_0_14px_var(--t)]", big ? "size-16" : "size-14")} style={{ ["--t" as string]: hexA(tint, 0.5) }}><Img src={a.icon} className="size-full object-cover" fallback={<Trophy size={big ? 44 : 36} tier={a.tier} />} /></span>
+      <span className={cn("flex shrink-0 items-center justify-center transition-shadow group-hover:shadow-[0_0_14px_var(--t)]", big ? "size-16" : "size-14")} style={{ ["--t" as string]: hexA(tint, 0.5) }}><Img src={a.icon} className="size-full object-contain" fallback={<Trophy size={big ? 44 : 36} tier={a.tier} />} /></span>
       <div className="min-w-0 grow">
         <div className="truncate text-f15 font-semibold">{a.name}</div>
         {a.desc && <div className="line-clamp-2 text-f14 leading-snug">{a.desc}</div>}
@@ -249,43 +255,43 @@ function AchievementsCard({ game, onOpenTab }: { game: GameState; onOpenTab: (id
   const points = un.reduce((s, a) => s + (a.points ?? 0), 0), allPoints = (items ?? []).reduce((s, a) => s + (a.points ?? 0), 0);
   const before = un.slice(1);
   const shown = before.length > 6 ? 5 : before.length;
-  const R = 41, C = 2 * Math.PI * R;
+  const R = 35, C = 2 * Math.PI * R;
   return (
     <>
-      <div className="flex items-center gap-5">
-        <div className="relative size-[92px] shrink-0">
-          <svg width={92} height={92} viewBox="0 0 92 92">
+      <div className="flex items-center gap-4">
+        <div className="relative size-[80px] shrink-0">
+          <svg width={80} height={80} viewBox="0 0 80 80">
             <defs><linearGradient id="achring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FFD86B" /><stop offset="1" stopColor="#E8962A" /></linearGradient></defs>
-            <circle cx={46} cy={46} r={R} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth={7} />
-            <circle cx={46} cy={46} r={R} fill="none" stroke="url(#achring)" strokeWidth={7} strokeLinecap="round" strokeDasharray={`${(C * pct) / 100} ${C}`} transform="rotate(-90 46 46)" />
+            <circle cx={40} cy={40} r={R} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth={6} />
+            <circle cx={40} cy={40} r={R} fill="none" stroke="url(#achring)" strokeWidth={6} strokeLinecap="round" strokeDasharray={`${(C * pct) / 100} ${C}`} transform="rotate(-90 40 40)" />
           </svg>
-          <span className="absolute inset-0 flex items-center justify-center text-f22 font-semibold">{Math.round(pct)}<small className="text-f14">%</small></span>
+          <span className="absolute inset-0 flex items-center justify-center text-f20 font-semibold">{Math.round(pct)}<small className="text-f13">%</small></span>
         </div>
         <div className="min-w-0">
-          <div className="text-f28 font-semibold leading-none">{got}<span className="text-f18 font-normal"> / {total}</span></div>
-          <div className="mt-1.5 text-f15">{got === total ? t("dashAllUnlocked") : f("dashLeft", total - got)}</div>
-          {allPoints > 0 && <div className={cn("mt-0.5 text-f13", dim)}>{f("dashGamerscore", points, allPoints)}</div>}
-          {game.ach.platinum && <div className={cn("mt-1 flex items-center gap-1.5", dim)}><PlatinumTrophy size={16} />{t("dashPlatinum")}</div>}
+          <div className="text-f24 font-semibold leading-none">{got}<span className="text-f16 font-normal"> / {total}</span></div>
+          <div className="mt-1 text-f14">{got === total ? t("dashAllUnlocked") : f("dashLeft", total - got)}</div>
+          {allPoints > 0 && <div className={cn("mt-0.5 text-f12_5", dim)}>{f("dashGamerscore", points, allPoints)}</div>}
+          {game.ach.platinum && <div className={cn("mt-0.5 flex items-center gap-1.5 text-f13", dim)}><PlatinumTrophy size={15} />{t("dashPlatinum")}</div>}
         </div>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full" style={{ width: `${Math.max(pct, 1.5)}%`, background: "linear-gradient(90deg, #E8962A, #FFD86B)" }} /></div>
       {Object.keys(tiers).length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           {["Platinum", "Gold", "Silver", "Bronze"].filter((k) => tiers[k]).map((k) => (
-            <span key={k} className="inline-flex items-center gap-1.5 rounded-lg bg-white/[.09] px-2.5 py-1 text-f14" title={k === "Gold" ? t("dashTierGold") : k === "Silver" ? t("dashTierSilver") : k === "Bronze" ? t("dashTierBronze") : t("dashPlatinum")}><Trophy size={16} tier={k} />{tiers[k]}</span>
+            <span key={k} className="inline-flex items-center gap-1.5 rounded-lg bg-white/[.09] px-2.5 py-1 text-f13" title={k === "Gold" ? t("dashTierGold") : k === "Silver" ? t("dashTierSilver") : k === "Bronze" ? t("dashTierBronze") : t("dashPlatinum")}><Trophy size={15} tier={k} />{tiers[k]}</span>
           ))}
         </div>
       )}
       {un.length > 0 && (
         <>
           <div className={cn(capSoft, "mt-0.5")}>{t("dashLatest")}</div>
-          <AchPreview a={un[0]} when={un[0].when} big />
+          <AchPreview a={un[0]} when={un[0].when} />
           {before.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 px-0.5">
               {before.slice(0, shown).map((a) => (
-                <span key={a.key} className="flex size-16 cursor-default items-center justify-center overflow-hidden rounded-lg transition-transform hover:-translate-y-0.5" title={`${a.name}\n${a.desc}`}><Img src={a.icon} className="size-full object-cover" fallback={<Trophy size={32} tier={a.tier} />} /></span>
+                <span key={a.key} className="flex size-12 cursor-default items-center justify-center" title={`${a.name}\n${a.desc}`}><Img src={a.icon} className="size-full object-contain" fallback={<Trophy size={28} tier={a.tier} />} /></span>
               ))}
-              {before.length > shown && <button className="flex h-10 items-center justify-center rounded-lg bg-white/[.09] px-4 text-f15 transition-colors hover:bg-white/[.16]" onClick={() => onOpenTab("ach")} title={t("dashAllAch")}>+{before.length - shown}</button>}
+              {before.length > shown && <button className="flex h-9 items-center justify-center rounded-lg bg-white/[.09] px-3.5 text-f14 transition-colors hover:bg-white/[.16]" onClick={() => onOpenTab("ach")} title={t("dashAllAch")}>+{before.length - shown}</button>}
             </div>
           )}
         </>
@@ -316,7 +322,7 @@ function ActivityCard({ game }: { game: GameState }) {
           <div key={i} className="flex flex-col gap-1.5">
             {head && <div className={cap}>{head}</div>}
             <div className="flex items-center gap-2.5">
-              <Img src={e.picture} className="size-9 shrink-0 rounded-md object-cover" fallback={e.kind === "ach" ? <span className="flex size-9 items-center justify-center"><Trophy size={18} /></span> : <Tile glyph="E7FC" tint="#3FC26A" size={26} />} />
+              <Img src={e.picture} className={e.kind === "ach" ? "size-9 shrink-0 object-contain" : "size-9 shrink-0 rounded-md object-cover"} fallback={e.kind === "ach" ? <span className="flex size-9 items-center justify-center"><Trophy size={18} /></span> : <Tile glyph="E7FC" tint="#3FC26A" size={26} />} />
               <div className="min-w-0 grow"><div className="truncate font-medium">{e.title}</div>{e.detail && <div className={cn("truncate text-f12", dim)}>{e.detail}</div>}</div>
               <span className={cn("text-f12", dim)}>{e.time}</span>
             </div>
@@ -486,11 +492,11 @@ export const ShadcnDashboard = memo(function ShadcnDashboard({ game, onOpenTab }
         if (!about || !(about.short || about.lines.length > 0)) return null;
         return (
           <Part key={c.id} card={c} extra={about.storeUrl ? <Button size="sm" variant="secondary" onClick={() => open(about.storeUrl)}>Steam store page<Glyph code="E8A7" size={11} /></Button> : null}>
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               {about.short && <p className="m-0 select-text text-f14 leading-relaxed text-[var(--text2)]">{about.short}</p>}
               {about.lines.length > 0 && (
                 <>
-                  <div className={cn("relative overflow-hidden", !more && "max-h-[340px] [mask-image:linear-gradient(#000_72%,transparent)]")}><Rich lines={about.lines} /></div>
+                  <div className={cn("relative overflow-hidden", !more && "max-h-[250px] [mask-image:linear-gradient(#000_72%,transparent)]")}><Rich lines={about.lines} /></div>
                   <div><button className={linkCls} onClick={() => setMore(!more)}>{more ? t("showFewer") : t("gpReadMore")}</button></div>
                 </>
               )}
@@ -513,19 +519,7 @@ export const ShadcnDashboard = memo(function ShadcnDashboard({ game, onOpenTab }
       case "reviews":
         return reviews ? (
           <Part key={c.id} card={c} extra={<button className={linkCls} onClick={() => open(reviews.url)}>{t("gpOpenReviews")}</button>}>
-            <div className="flex gap-10">
-              <div><div className="text-f24 font-semibold">{reviews.label}</div><div className={dim}>{t("gpAllReviews")}  ·  {reviews.up + reviews.down}</div></div>
-              <div><div className="text-f20 font-semibold">{reviews.recentLabel}</div><div className={dim}>{t("gpRecentReviews")}</div></div>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bad)]/60"><div className="h-full bg-[var(--good)]" style={{ width: `${Math.round(reviews.share * 100)}%` }} /></div>
-            <div className="grid grid-cols-2 gap-2 max-[900px]:grid-cols-1">
-              {reviews.top.map((r) => (
-                <button key={r.url + r.author} className="flex flex-col gap-1 rounded-lg bg-white/[.05] p-3 text-left hover:bg-white/10" onClick={() => open(r.url)}>
-                  <div className="flex items-center gap-1.5"><Glyph code={r.up ? "E8E1" : "E8E0"} size={13} style={{ color: r.up ? "var(--good)" : "var(--bad)" }} /><b className="truncate">{r.author}</b><span className={cn("text-f12", dim)}>{r.hours}  ·  {r.posted}</span></div>
-                  <div className="line-clamp-4 text-f13 text-[var(--text2)]">{r.text}</div>
-                </button>
-              ))}
-            </div>
+            <ReviewsSection gameId={game.id} reviews={reviews} />
           </Part>
         ) : null;
       case "achievements":
@@ -571,6 +565,12 @@ export const ShadcnDashboard = memo(function ShadcnDashboard({ game, onOpenTab }
           </Part>
         );
       }
+      case "runcheck":
+        return about?.runCheck ? (
+          <Part key={c.id} card={c} extra={about.runCheck.aside ? <span className={cn("text-f12", dim)}>{about.runCheck.aside}</span> : undefined}>
+            <RunCheckBody data={about.runCheck} />
+          </Part>
+        ) : null;
       case "details":
         return about && (about.developers || about.publishers || about.genres || about.release || about.website) ? (
           <Part key={c.id} card={c}>
@@ -595,21 +595,23 @@ export const ShadcnDashboard = memo(function ShadcnDashboard({ game, onOpenTab }
   };
 
   return (
-    <div className="sh-dash">
-      <div className="flex min-w-0 flex-col gap-[30px]">{cards.filter((c) => c.wide).map(part)}</div>
-      <div className="sh-side">
-        <PostGameSummary gameId={game.id} data={game.postGame} total={game.playTime} onOpenAch={() => onOpenTab("ach")} />
-        {cards.filter((c) => !c.wide).map(part)}
+    <>
+      <div className="sh-dash">
+        <div className="flex min-w-0 flex-col gap-[22px]">{cards.filter((c) => c.wide).map(part)}</div>
+        <div className="sh-side">
+          <LastSessionPanel sidebar gameId={game.id} data={game.postGame} onOpenAch={() => onOpenTab("ach")} />
+          {cards.filter((c) => !c.wide).map(part)}
+        </div>
+        <VersionHistoryModal
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          updates={events?.updates ?? []}
+          installed={events?.installed}
+          steamDbUrl={events?.history}
+          feed={(events?.items ?? []).map((e) => ({ gid: e.gid, title: e.title }))}
+        />
+        <PostReaderHost gameId={game.id} />
       </div>
-      <VersionHistoryModal
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        updates={events?.updates ?? []}
-        installed={events?.installed}
-        steamDbUrl={events?.history}
-        feed={(events?.items ?? []).map((e) => ({ gid: e.gid, title: e.title }))}
-      />
-      <PostReaderHost gameId={game.id} />
-    </div>
+    </>
   );
 });

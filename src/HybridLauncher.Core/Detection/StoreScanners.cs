@@ -41,6 +41,96 @@ public static partial class SteamScanner
         catch { return null; }
     }
 
+    static readonly string[] GridExts = [".png", ".jpg", ".jpeg", ".webp"];
+
+    /// <summary>User-customized artwork saved inside Steam's own grid folder (userdata\&lt;id&gt;\config\grid).</summary>
+    public static string? CustomGridArt(string appId, Media.ArtKind kind)
+    {
+        var root = SteamRoot();
+        if (root is null) return null;
+        var userdata = Path.Combine(root, "userdata");
+        if (!Directory.Exists(userdata)) return null;
+        var suffix = kind switch
+        {
+            Media.ArtKind.Logo => $"{appId}_logo",
+            Media.ArtKind.Banner => $"{appId}_hero",
+            Media.ArtKind.Cover => $"{appId}p",
+            Media.ArtKind.Icon => $"{appId}_icon",
+            _ => null,
+        };
+        if (suffix is null) return null;
+        try
+        {
+            string? best = null;
+            DateTime bestTime = DateTime.MinValue;
+            foreach (var userDir in Directory.EnumerateDirectories(userdata))
+            {
+                var grid = Path.Combine(userDir, "config", "grid");
+                if (!Directory.Exists(grid)) continue;
+                var exts = kind == Media.ArtKind.Icon ? GridExts.Append(".ico") : GridExts;
+                foreach (var ext in exts)
+                {
+                    var path = Path.Combine(grid, suffix + ext);
+                    if (!File.Exists(path)) continue;
+                    var wt = File.GetLastWriteTimeUtc(path);
+                    if (wt >= bestTime) { bestTime = wt; best = path; }
+                }
+            }
+            return best;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Library assets cached locally by the Steam client itself (appcache\librarycache\&lt;appid&gt;\&lt;hash&gt;\logo.png, etc.).</summary>
+    public static string? LibraryCacheArt(string appId, Media.ArtKind kind)
+    {
+        var root = SteamRoot();
+        if (root is null) return null;
+        var cache = Path.Combine(root, "appcache", "librarycache");
+        if (!Directory.Exists(cache)) return null;
+        (string[] flat, string[] hashed) = kind switch
+        {
+            Media.ArtKind.Logo => (new[] { $"{appId}_logo.png", $"{appId}_logo.jpg" }, new[] { "logo_2x.png", "logo.png", "logo_2x.jpg", "logo.jpg" }),
+            Media.ArtKind.Banner => (new[] { $"{appId}_library_hero.jpg", $"{appId}_library_hero.png" }, new[] { "library_hero_2x.jpg", "library_hero.jpg", "library_hero_2x.png", "library_hero.png" }),
+            Media.ArtKind.Cover => (new[] { $"{appId}_library_600x900.jpg", $"{appId}_library_capsule.jpg" }, new[] { "library_600x900_2x.jpg", "library_600x900.jpg", "library_capsule_2x.jpg", "library_capsule.jpg" }),
+            _ => (Array.Empty<string>(), Array.Empty<string>()),
+        };
+        if (hashed.Length == 0) return null;
+        try
+        {
+            var appDir = Path.Combine(cache, appId);
+            if (Directory.Exists(appDir))
+            {
+                // Prefer exact top-level or modern 40-char hash subfolders before generic names.
+                foreach (var file in hashed)
+                {
+                    var direct = Path.Combine(appDir, file);
+                    if (File.Exists(direct)) return direct;
+                    var sub = Directory.EnumerateDirectories(appDir)
+                        .Select(d => Path.Combine(d, file))
+                        .Where(File.Exists)
+                        .OrderByDescending(File.GetLastWriteTimeUtc)
+                        .FirstOrDefault();
+                    if (sub is not null) return sub;
+                }
+            }
+            foreach (var name in flat)
+            {
+                var old = Path.Combine(cache, name);
+                if (File.Exists(old)) return old;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>Hashed library art paths stored locally inside Steam's appinfo.vdf.</summary>
+    public static Steam.SteamCacheAssets? CachedAppAssets(string appId)
+    {
+        var root = SteamRoot();
+        return root is null ? null : Steam.SteamAppCache.FindAssets(Path.Combine(root, "appcache", "appinfo.vdf"), appId);
+    }
+
     public static string? SteamExe()
     {
         var root = SteamRoot();

@@ -172,7 +172,7 @@ internal static class LibraryFeed
 
         var s = AppState.Settings;
         var tags = new JsonObject();
-        foreach (var k in new[] { "pin", "opti", "rs", "rdx", "uplus", "dxvk", "tech", "time", "ach" }) tags[k] = s.CoverTag(k);
+        foreach (var k in new[] { "pin", "opti", "rs", "rdx", "uplus", "dxvk", "tech", "time", "ach", "deck" }) tags[k] = s.CoverTag(k);
 
         return new JsonObject
         {
@@ -203,7 +203,7 @@ internal static class LibraryFeed
         ["title"] = g.Title,
         ["label"] = StoreLogos.GroupOf(g).Label,
         ["store"] = g.Store.ToString(),
-        ["cover"] = WebFiles.Url("cover", g.Id, CoverVersion(g.Id)),
+        ["cover"] = WebFiles.CoverVideoUrl(ArtOverrides.Get(g.Id, ArtKind.Cover)) ?? WebFiles.Url("cover", g.Id, CoverVersion(g.Id)),
         ["installing"] = g.Installing,
         ["pinned"] = AppState.IsPinned(g.Id),
     };
@@ -225,7 +225,8 @@ internal static class LibraryFeed
         var art = ArtOverrides.Get(id, kind);
         int n = CoverVersions.GetValueOrDefault(id);
         if (own is null && art is null && n == 0) return "";
-        return ((uint)HashCode.Combine(own, art, n)).ToString("x");
+        var ver = ((uint)HashCode.Combine(own, art, n)).ToString("x");
+        return (art ?? own)?.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) == true ? ver + ".webm" : ver;
     }
 
     /// <summary>"331 h played · 65 of 520 achievements" (LibraryPage.FillSummary).</summary>
@@ -341,7 +342,7 @@ internal static class LibraryFeed
             ["title"] = game.Title,
             ["facts"] = string.Join("  ·  ", facts),
             ["ach"] = stats.AchTotal > 0 ? new JsonObject { ["unlocked"] = stats.AchUnlocked, ["total"] = stats.AchTotal, ["text"] = L.F("{0} / {1} achievements", stats.AchUnlocked, stats.AchTotal) } : null,
-            ["hero"] = WebFiles.Url("hero", game.Id, CoverVersion(game.Id, ArtKind.Banner)),
+            ["hero"] = WebFiles.CoverVideoUrl(ArtOverrides.Get(game.Id, ArtKind.Banner)) ?? WebFiles.Url("hero", game.Id, CoverVersion(game.Id, ArtKind.Banner)),
             ["logo"] = WebFiles.Url("logo", game.Id, CoverVersion(game.Id, ArtKind.Logo)),
             ["week"] = week > 0 ? L.F("{0} this week", week) : null,
             ["unlocks"] = unlocks,

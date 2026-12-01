@@ -215,7 +215,7 @@ public static partial class App
         int popupTest = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HL_DATA")) ? 0
             : int.TryParse(Environment.GetEnvironmentVariable("HL_POPUP_TEST"), out int pt) ? pt : 0;
         if (popupTest > 0) tray = true;
-        bool launchedFromFse = Helpers.FocusGuard.IsGamingShellInFront();
+        bool launchedFromFse = AppState.Settings.XboxFseMode && Helpers.FocusGuard.IsGamingShellInFront();
         bool wantBp = args.Contains("--bigpicture", StringComparer.OrdinalIgnoreCase);
         bool wantDesktop = args.Contains("--desktop", StringComparer.OrdinalIgnoreCase);
         Window = new MainWindow();

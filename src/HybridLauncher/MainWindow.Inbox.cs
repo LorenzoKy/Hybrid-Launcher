@@ -58,6 +58,8 @@ public sealed partial class MainWindow
     {
         Inbox.Opti => "OptiScaler",
         Inbox.Ultra => "Ultra+",
+        Inbox.Mods => L.T("Mods"),
+        Inbox.Achievement => L.T("Achievements"),
         _ => AppInfo.Name,
     };
 
@@ -67,6 +69,8 @@ public sealed partial class MainWindow
         {
             Inbox.Opti => (Features.Find(Features.Opti)!.Glyph, Features.Find(Features.Opti)!.Tint),
             Inbox.Ultra => (Features.Find(Features.UltraPlus)!.Glyph, Features.Find(Features.UltraPlus)!.Tint),
+            Inbox.Mods => ("\uEA86", 0xFFF07F2Au),
+            Inbox.Achievement => ("\uE734", 0xFFF2C94Cu),
             _ => ("", 0xFF5FA8FFu),
         };
         var c = Palettes.Adapt(Color.FromArgb((byte)(tint >> 24), (byte)(tint >> 16), (byte)(tint >> 8), (byte)tint));

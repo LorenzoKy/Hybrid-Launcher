@@ -24,6 +24,20 @@ internal static class WebFiles
     public static string Url(string kind, string id, string? version = null) =>
         $"https://{WebHost.FilesHost}/{kind}/{Uri.EscapeDataString(id)}" + (string.IsNullOrEmpty(version) ? "" : $"?v={Uri.EscapeDataString(version)}");
 
+    /// <summary>Native WebView2 virtual-host URL for a .webm file in DataRoot\covers\, giving Chromium native Range/206 GPU video playback.</summary>
+    public static string? CoverVideoUrl(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !path.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return null;
+        try
+        {
+            var coversDir = Path.GetFullPath(Path.Combine(AppInfo.DataRoot, "covers"));
+            var full = Path.GetFullPath(path);
+            if (!full.StartsWith(coversDir, StringComparison.OrdinalIgnoreCase)) return null;
+            return $"https://{WebHost.CoversHost}/{Uri.EscapeDataString(Path.GetFileName(full))}";
+        }
+        catch { return null; }
+    }
+
     /// <summary>
     /// Serves disk-cached viewable images instantaneously via https://hl.files/img/cache (works offline), or lets
     /// Chromium load uncached online URLs natively while caching them onto disk in the background so every
@@ -158,8 +172,15 @@ internal static class WebFiles
                 }
                 catch (Exception ex) { Log.Warn($"Web picture {kind}: {ex.Message}"); }
                 if (found is null || !File.Exists(found)) { e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store"); return; }
-                var bytesFound = await File.ReadAllBytesAsync(found);
-                e.Response = env.CreateWebResourceResponse(new MemoryStream(bytesFound), 200, "OK",
+                if (found.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+                {
+                    e.Response = await CreateVideoResponseAsync(env, e.Request, found, kind == "sgdb" ? "max-age=31536000" : "no-store");
+                    return;
+                }
+                Stream streamFound = new FileInfo(found).Length > 2 * 1024 * 1024
+                    ? new FileStream(found, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+                    : new MemoryStream(await File.ReadAllBytesAsync(found));
+                e.Response = env.CreateWebResourceResponse(streamFound, 200, "OK",
                     $"Content-Type: {ContentType(found)}\r\nCache-Control: {(kind == "sgdb" ? "max-age=31536000" : "no-store")}\r\nAccess-Control-Allow-Origin: https://app.hl");
                 return;
             }
@@ -176,7 +197,12 @@ internal static class WebFiles
                 var heroFind = Resolver("hero", id);
                 var png = heroFind is null ? null : await Task.Run(async () =>
                 {
-                    try { return await heroFind() is { } p && File.Exists(p) ? await Helpers.FloorMirror.PngAsync(p, aspect, fraction) : null; }
+                    try
+                    {
+                        var p = await heroFind();
+                        if (p is null || !File.Exists(p) || p.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)) return null;
+                        return await Helpers.FloorMirror.PngAsync(p, aspect, fraction);
+                    }
                     catch (Exception ex) { Log.Warn($"Web floor {id}: {ex.Message}"); return null; }
                 });
                 e.Response = png is null
@@ -193,8 +219,17 @@ internal static class WebFiles
                     var path = await find();
                     if (path is null || !File.Exists(path)) return null;
                     // Logos keep their transparency and size; covers and banners come at the width asked for.
-                    if (width > 0 && kind != "logo" && await ScaledAsync(path, width) is { } scaled) return ((string Path, byte[] Bytes)?)(scaled.Path, scaled.Bytes);
-                    return ((string Path, byte[] Bytes)?)(path, await File.ReadAllBytesAsync(path));
+                    if (path.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+                        return ((string Path, byte[]? Bytes)?)(path, null);
+                    // Legacy animated WebP/GIF files decode on CPU and stall the UI: flatten to a cached static frame.
+                    bool animRaster = IsAnimatedRaster(path);
+                    if ((width > 0 && kind != "logo") || animRaster)
+                    {
+                        int targetW = width > 0 ? width : 1920;
+                        if (await ScaledAsync(path, targetW, force: animRaster) is { } scaled)
+                            return ((string Path, byte[]? Bytes)?)(scaled.Path, scaled.Bytes);
+                    }
+                    return ((string Path, byte[]? Bytes)?)(path, await File.ReadAllBytesAsync(path));
                 }
                 catch (Exception ex)
                 {
@@ -207,7 +242,12 @@ internal static class WebFiles
                 e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store");
                 return;
             }
-            var stream = new MemoryStream(f.Bytes);
+            if (f.Path.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+            {
+                e.Response = await CreateVideoResponseAsync(env, e.Request, f.Path, "max-age=31536000");
+                return;
+            }
+            Stream stream = f.Bytes is not null ? new MemoryStream(f.Bytes) : new FileStream(f.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             e.Response = env.CreateWebResourceResponse(stream, 200, "OK",
                 $"Content-Type: {ContentType(f.Path)}\r\nCache-Control: max-age=31536000\r\nAccess-Control-Allow-Origin: https://app.hl");
         }
@@ -285,12 +325,36 @@ internal static class WebFiles
         };
     }
 
-    /// <summary>The picture at <paramref name="width"/> pixels wide as a JPEG (kept on disk), or null when it is not wider.</summary>
-    static async Task<(string Path, byte[] Bytes)?> ScaledAsync(string path, int width)
+    /// <summary>True when a raster image is an animated WebP (VP8X animation flag) or GIF.</summary>
+    static bool IsAnimatedRaster(string path)
     {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext == ".gif") return true;
+        if (ext != ".webp") return false;
+        try
+        {
+            using var fs = File.OpenRead(path);
+            Span<byte> hdr = stackalloc byte[30];
+            int n = fs.Read(hdr);
+            // RIFF....WEBPVP8X: byte 20 has bit 1 (0x02) set when animated.
+            return n >= 21
+                && hdr[0] == 'R' && hdr[1] == 'I' && hdr[2] == 'F' && hdr[3] == 'F'
+                && hdr[8] == 'W' && hdr[9] == 'E' && hdr[10] == 'B' && hdr[11] == 'P'
+                && hdr[12] == 'V' && hdr[13] == 'P' && hdr[14] == '8' && hdr[15] == 'X'
+                && (hdr[20] & 0x02) != 0;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>The picture at <paramref name="width"/> pixels wide as a JPEG (kept on disk), or null when it is not wider.</summary>
+    static async Task<(string Path, byte[] Bytes)?> ScaledAsync(string path, int width, bool force = false)
+    {
+        // GPU-decoded WebM streams directly as <video>; never flatten it to JPEG.
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext == ".webm") return null;
         var info = new FileInfo(path);
         var dir = Path.Combine(AppInfo.DataRoot, "cache", "web-pictures");
-        var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{width}|v2")))[..24];
+        var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{width}|{(force ? "s" : "v2")}")))[..24];
         var cached = Path.Combine(dir, key + ".jpg");
         if (File.Exists(cached)) return (cached, await File.ReadAllBytesAsync(cached));
         try
@@ -299,8 +363,9 @@ internal static class WebFiles
             using var stream = source.AsRandomAccessStream();
             var decoder = await BitmapDecoder.CreateAsync(stream);
             // A picture less than half again as wide is sent as it is: the browser scales it, nothing is lost to a re-encode.
-            if (decoder.OrientedPixelWidth <= width * 1.5) return null;
-            uint w = (uint)width, h = (uint)Math.Max(1, Math.Round(decoder.OrientedPixelHeight * (double)width / decoder.OrientedPixelWidth));
+            if (!force && decoder.OrientedPixelWidth <= width * 1.5) return null;
+            uint w = (uint)Math.Min(decoder.OrientedPixelWidth, (uint)width);
+            uint h = (uint)Math.Max(1, Math.Round(decoder.OrientedPixelHeight * (double)w / decoder.OrientedPixelWidth));
             var transform = new BitmapTransform { ScaledWidth = w, ScaledHeight = h, InterpolationMode = BitmapInterpolationMode.Fant };
             var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, transform,
                 ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
@@ -332,11 +397,58 @@ internal static class WebFiles
         }
     }
 
+    /// <summary>Serves a GPU-decoded WebM video with proper HTTP Range (206 Partial Content), Content-Length, and non-locking reads.</summary>
+    static async Task<CoreWebView2WebResourceResponse> CreateVideoResponseAsync(
+        CoreWebView2Environment env, CoreWebView2WebResourceRequest req, string path, string cacheControl)
+    {
+        string? rangeHdr = null;
+        try { if (req.Headers.Contains("Range")) rangeHdr = req.Headers.GetHeader("Range"); } catch { }
+
+        byte[] all = await Task.Run(() =>
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var buf = new byte[fs.Length];
+            fs.ReadExactly(buf);
+            return buf;
+        });
+
+        long total = all.Length;
+        if (!string.IsNullOrEmpty(rangeHdr) && rangeHdr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
+        {
+            var spec = rangeHdr[6..].Split(',')[0].Trim();
+            var dash = spec.IndexOf('-');
+            if (dash >= 0)
+            {
+                long start = 0, end = total - 1;
+                bool hasStart = long.TryParse(spec[..dash], out var s);
+                bool hasEnd = long.TryParse(spec[(dash + 1)..], out var e);
+                if (hasStart)
+                {
+                    start = Math.Clamp(s, 0, Math.Max(0, total - 1));
+                    end = hasEnd ? Math.Clamp(e, start, total - 1) : total - 1;
+                }
+                else if (hasEnd && e > 0)
+                {
+                    start = Math.Max(0, total - e);
+                    end = total - 1;
+                }
+                int len = (int)Math.Max(0, end - start + 1);
+                var slice = new MemoryStream(all, (int)start, len, writable: false);
+                return env.CreateWebResourceResponse(slice, 206, "Partial Content",
+                    $"Content-Type: video/webm\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {len}\r\nCache-Control: {cacheControl}\r\nAccess-Control-Allow-Origin: https://app.hl");
+            }
+        }
+
+        return env.CreateWebResourceResponse(new MemoryStream(all, writable: false), 200, "OK",
+            $"Content-Type: video/webm\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nCache-Control: {cacheControl}\r\nAccess-Control-Allow-Origin: https://app.hl");
+    }
+
     static string ContentType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".png" => "image/png",
         ".webp" => "image/webp",
         ".gif" => "image/gif",
+        ".webm" => "video/webm",
         ".avif" => "image/avif",
         ".bmp" => "image/bmp",
         ".ico" => "image/x-icon",

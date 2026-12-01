@@ -53,9 +53,9 @@ export const CardContent = ({ className, ...p }: React.HTMLAttributes<HTMLDivEle
 export const Tabs = TabsPrimitive.Root;
 export const TabsList = ({ className, ...p }: React.ComponentProps<typeof TabsPrimitive.List>) => <TabsPrimitive.List className={cn("inline-flex flex-wrap items-center gap-1", className)} {...p} />;
 export const TabsTrigger = ({ className, children, ...p }: React.ComponentProps<typeof TabsPrimitive.Trigger>) => (
-  <TabsPrimitive.Trigger className={cn("group relative inline-flex items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-[8px] py-[8px] pl-[14px] pr-[16px] text-f14 text-[var(--text2)] transition-colors duration-[150ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-white/[.06] hover:text-[var(--text)] data-[state=active]:bg-white/[.08] data-[state=active]:text-[var(--text)]", className)} {...p}>
+  <TabsPrimitive.Trigger className={cn("group relative inline-flex items-center justify-center gap-2 overflow-hidden whitespace-nowrap rounded-t-[8px] py-[8px] px-[14px] text-f15 font-medium text-[color-mix(in_srgb,var(--text)_80%,transparent)] transition-colors duration-[150ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--subtle2)] hover:text-[var(--text)] data-[state=active]:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] data-[state=active]:font-semibold data-[state=active]:text-[var(--text)]", className)} {...p}>
     {children}
-    <i className="pointer-events-none absolute bottom-[4px] left-[14px] right-[16px] h-[3px] scale-x-75 rounded-[2px] bg-[var(--accent)] opacity-0 transition-[opacity,transform] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[state=active]:scale-x-100 group-data-[state=active]:opacity-100" />
+    <i className="pointer-events-none absolute bottom-0 left-[8px] right-[8px] h-[3px] rounded-t-[2px] bg-[var(--accent)] opacity-0 transition-opacity duration-[150ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[state=active]:opacity-100" />
   </TabsPrimitive.Trigger>
 );
 

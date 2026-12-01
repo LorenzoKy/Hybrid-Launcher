@@ -83,10 +83,12 @@ function Status({ o }: { o: OptiState }) {
   const tone = TONES[o.state];
   const [swapOpen, setSwapOpen] = useState(false);
   return (
-    <div className="op-head" style={{ background: `linear-gradient(90deg, ${tone}1C, ${tone}00 55%)` }}>
-      <span className="op-state" style={{ color: tone }}><GI code={STATE_GLYPH[o.state]} size={28} /></span>
+    <div className="op-head" style={{ background: `linear-gradient(100deg, ${tone}22, ${tone}00 56%)` }}>
+      <span className="op-state" style={{ color: tone, background: `${tone}1F`, boxShadow: `inset 0 0 0 1px ${tone}3D` }}>
+        <GI code={STATE_GLYPH[o.state]} size={21} />
+      </span>
       <div className="op-head-text">
-        <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <span className="op-headline" title={o.headlineTip ?? undefined}>{o.headline}</span>
           {o.tag && <span className="op-badge" title={t("oTagTip")}>{o.tag}</span>}
         </div>
@@ -97,7 +99,7 @@ function Status({ o }: { o: OptiState }) {
             {o.dll && (
               <span style={{ position: "relative" }}>
                 <button className="op-chip clickable" title={t("oDllTip")} onClick={() => !o.busy && setSwapOpen(!swapOpen)}>
-                  <GI code="E8A5" size={11} /> {o.dll} <GI code="E70D" size={9} style={{ opacity: 0.7 }} />
+                  <GI code="E8A5" size={12} /> {o.dll} <GI code="E70D" size={10} style={{ opacity: 0.7 }} />
                 </button>
                 {swapOpen && (
                   <Menu onClose={() => setSwapOpen(false)}>
@@ -109,9 +111,9 @@ function Status({ o }: { o: OptiState }) {
                 )}
               </span>
             )}
-            {o.built && <span className="op-chip" title={t("oBuiltTip")}><GI code="E90F" size={11} /> {o.built}</span>}
-            {o.date && <span className="op-chip" title={t("oDateTip")}><GI code="E787" size={11} /> {o.date}</span>}
-            {o.files && <span className="op-chip"><GI code="EDA2" size={11} /> {o.files}</span>}
+            {o.built && <span className="op-chip" title={t("oBuiltTip")}><GI code="E90F" size={12} /> {o.built}</span>}
+            {o.date && <span className="op-chip" title={t("oDateTip")}><GI code="E787" size={12} /> {o.date}</span>}
+            {o.files && <span className="op-chip"><GI code="EDA2" size={12} /> {o.files}</span>}
             {o.nr && <span className="op-chip" title={t("oNrTip")}><i style={{ width: 6, height: 6, borderRadius: 3, background: "#76B900" }} /> DLSS NR</span>}
           </div>
         )}
@@ -122,7 +124,7 @@ function Status({ o }: { o: OptiState }) {
             <GI code="E896" size={12} /> {t("oUpdateAvailable")}
           </button>
         )}
-        <span className="op-pill" style={{ background: `${tone}55` }}>{o.pill}</span>
+        <span className="op-pill" style={{ background: `${tone}38`, boxShadow: `inset 0 0 0 1px ${tone}55` }}>{o.pill}</span>
       </div>
     </div>
   );
@@ -135,7 +137,7 @@ function Build({ o }: { o: OptiState }) {
   const custom = o.channel === "Custom";
   const fork = o.forks.find((f) => f.repo === o.fork);
   return (
-    <div className="op-block">
+    <div className="op-build-well">
       <div className="op-channels" role="radiogroup">
         {CHANNELS.map((c) => {
           const on = o.channel === c.id;
@@ -155,92 +157,112 @@ function Build({ o }: { o: OptiState }) {
           );
         })}
       </div>
+
       {o.channel === "Fork" && (
-        <div className="row" style={{ gap: 8 }}>
-          <Combo
-            className="grow"
-            disabled={o.busy}
-            value={o.fork ?? ""}
-            options={[
-              ...(!o.fork ? [{ value: "", label: t("oChooseFork") }] : []),
-              ...o.forks.map((f) => ({ value: f.repo, label: f.name })),
-            ]}
-            onChange={(v) => act("fork", v)}
-          />
-          <button className="btn" disabled={o.busy} title={t("oAddForkTip")} onClick={() => act("addFork")}>
-            <GI code="E710" size={13} /> {t("oAddFork")}
-          </button>
-          <button className="btn icon-btn" disabled={o.busy || !fork?.user} title={t("oRemoveForkTip")} onClick={() => fork && act("removeFork", fork.repo)}>
-            <GI code="E74D" size={13} />
-          </button>
+        <div className="op-ver-row">
+          <div className="op-ver-pick">
+            <span className="op-field-ic" aria-hidden><GI code="E943" size={14} /></span>
+            <Combo
+              className="op-picker"
+              disabled={o.busy}
+              value={o.fork ?? ""}
+              options={[
+                ...(!o.fork ? [{ value: "", label: t("oChooseFork") }] : []),
+                ...o.forks.map((f) => ({ value: f.repo, label: f.name })),
+              ]}
+              onChange={(v) => act("fork", v)}
+            />
+          </div>
+          <div className="op-ver-tools">
+            <button className="btn" disabled={o.busy} title={t("oAddForkTip")} onClick={() => act("addFork")}>
+              <GI code="E710" size={13} /> {t("oAddFork")}
+            </button>
+            <button className="btn ghost icon-btn op-uninstall" disabled={o.busy || !fork?.user} title={t("oRemoveForkTip")} onClick={() => fork && act("removeFork", fork.repo)}>
+              <GI code="E74D" size={13} />
+            </button>
+          </div>
         </div>
       )}
-      <div className="row" style={{ gap: 8 }}>
-        <Combo
-          className="grow"
-          style={{ maxWidth: "none" }}
-          disabled={o.busy || o.versions.length === 0}
-          title={o.customTip ?? undefined}
-          value={o.version < 0 ? "" : o.version}
-          options={o.versions.length === 0 ? [{ value: "", label: o.placeholder }] : o.versions.map((v, i) => {
-            // "v0.9.4 · 2026-06-18": the version, its date on the right of the row.
-            const cut = v.lastIndexOf(" · ");
-            return cut > 0 ? { value: i, label: v.slice(0, cut), trailing: v.slice(cut + 3), title: v } : { value: i, label: v };
-          })}
-          onChange={(v) => act("version", v)}
-        />
-        {compactNotify && o.notify && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={o.notify.on}
-            aria-label={o.notify.text}
-            title={o.notify.text}
-            className={"btn op-notify-pill" + (o.notify.on ? " on" : "")}
-            onClick={() => act("notify", o.notify!.on ? "off" : "on")}
-          >
-            <GI code="EA8F" size={14} />
-            <span>{t("tabNotifications")}</span>
-            <span className="op-notify-dot" aria-hidden />
-            <span className="op-notify-state">{o.notify.on ? t("xOn") : t("xOff")}</span>
-          </button>
-        )}
-        {!custom && <button className="btn flat" onClick={() => act("releases")}>{t("oReleaseNotes")}</button>}
-        {custom && (
-          <>
-            <span style={{ position: "relative" }}>
-              <button className="btn" disabled={o.busy} title={t("oImportTip")} onClick={() => setImportOpen(!importOpen)}>
-                <GI code="E8B5" size={13} /> {t("oImport")}
-              </button>
-              {importOpen && (
-                <Menu onClose={() => setImportOpen(false)}>
-                  <FlyItem glyph="E8B7" onSelect={() => { setImportOpen(false); act("importFolder"); }}>{t("oFromFolder")}</FlyItem>
-                  <FlyItem glyph="F012" onSelect={() => { setImportOpen(false); act("importArchive"); }}>{t("oFromArchive")}</FlyItem>
-                </Menu>
-              )}
-            </span>
-            <span style={{ position: "relative" }}>
-              <button className="btn icon-btn" disabled={o.busy} title={t("oMore")} onClick={() => setMoreOpen(!moreOpen)}>
-                <GI code="E712" size={13} />
-              </button>
-              {moreOpen && (
-                <Menu onClose={() => setMoreOpen(false)}>
-                  <FlyItem glyph="E838" onSelect={() => { setMoreOpen(false); act("customFolder"); }}>{t("oOpenCustom")}</FlyItem>
-                  <FlyItem glyph="E72C" onSelect={() => { setMoreOpen(false); act("customRefresh"); }}>{t("oRefresh")}</FlyItem>
-                  <FlyItem glyph="E74D" disabled={o.version < 0} onSelect={() => { setMoreOpen(false); act("removeBuild"); }}>{t("oDeleteBuild")}</FlyItem>
-                </Menu>
-              )}
-            </span>
-          </>
-        )}
+
+      <div className="op-ver-row">
+        <div className="op-ver-pick">
+          <span className="op-field-ic" aria-hidden><GI code="E8EC" size={14} /></span>
+          <Combo
+            className="op-picker"
+            disabled={o.busy || o.versions.length === 0}
+            title={o.customTip ?? undefined}
+            value={o.version < 0 ? "" : o.version}
+            options={o.versions.length === 0 ? [{ value: "", label: o.placeholder }] : o.versions.map((v, i) => {
+              // "v0.9.4 · 2026-06-18": the version, its date on the right of the row.
+              const cut = v.lastIndexOf(" · ");
+              return cut > 0 ? { value: i, label: v.slice(0, cut), trailing: v.slice(cut + 3), title: v } : { value: i, label: v };
+            })}
+            onChange={(v) => act("version", v)}
+          />
+        </div>
+        <div className="op-ver-tools">
+          {compactNotify && o.notify && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={o.notify.on}
+              aria-label={o.notify.text}
+              title={o.notify.text}
+              className={"btn op-notify-pill" + (o.notify.on ? " on" : "")}
+              onClick={() => act("notify", o.notify!.on ? "off" : "on")}
+            >
+              <GI code="EA8F" size={14} />
+              <span>{t("tabNotifications")}</span>
+              <span className="op-notify-dot" aria-hidden />
+              <span className="op-notify-state">{o.notify.on ? t("xOn") : t("xOff")}</span>
+            </button>
+          )}
+          {!custom && (
+            <button className="btn flat op-notes-btn" onClick={() => act("releases")}>
+              <GI code="E8A5" size={13} /> {t("oReleaseNotes")}
+            </button>
+          )}
+          {custom && (
+            <>
+              <span style={{ position: "relative" }}>
+                <button className="btn" disabled={o.busy} title={t("oImportTip")} onClick={() => setImportOpen(!importOpen)}>
+                  <GI code="E8B5" size={13} /> {t("oImport")}
+                </button>
+                {importOpen && (
+                  <Menu onClose={() => setImportOpen(false)}>
+                    <FlyItem glyph="E8B7" onSelect={() => { setImportOpen(false); act("importFolder"); }}>{t("oFromFolder")}</FlyItem>
+                    <FlyItem glyph="F012" onSelect={() => { setImportOpen(false); act("importArchive"); }}>{t("oFromArchive")}</FlyItem>
+                  </Menu>
+                )}
+              </span>
+              <span style={{ position: "relative" }}>
+                <button className="btn icon-btn" disabled={o.busy} title={t("oMore")} onClick={() => setMoreOpen(!moreOpen)}>
+                  <GI code="E712" size={13} />
+                </button>
+                {moreOpen && (
+                  <Menu onClose={() => setMoreOpen(false)}>
+                    <FlyItem glyph="E838" onSelect={() => { setMoreOpen(false); act("customFolder"); }}>{t("oOpenCustom")}</FlyItem>
+                    <FlyItem glyph="E72C" onSelect={() => { setMoreOpen(false); act("customRefresh"); }}>{t("oRefresh")}</FlyItem>
+                    <FlyItem glyph="E74D" disabled={o.version < 0} onSelect={() => { setMoreOpen(false); act("removeBuild"); }}>{t("oDeleteBuild")}</FlyItem>
+                  </Menu>
+                )}
+              </span>
+            </>
+          )}
+        </div>
       </div>
-      <div className="muted small">
-        {o.channel === "Fork" && o.fork ? (
-          <button className="link" style={{ padding: 0 }} onClick={() => fire("game.open", { url: `https://github.com/${o.fork}` })}>github.com/{o.fork}</button>
-        ) : (
-          o.hint
-        )}
-      </div>
+
+      {(o.channel === "Fork" && o.fork) || o.hint ? (
+        <div className="op-build-hint muted small">
+          <GI code="E946" size={12} />
+          {o.channel === "Fork" && o.fork ? (
+            <button className="link" style={{ padding: 0 }} onClick={() => fire("game.open", { url: `https://github.com/${o.fork}` })}>github.com/{o.fork}</button>
+          ) : (
+            <span>{o.hint}</span>
+          )}
+        </div>
+      ) : null}
+
       {!compactNotify && o.notify && (
         <div className="op-row">
           <GI code="EA8F" size={16} />
@@ -262,14 +284,12 @@ function Setup({ o }: { o: OptiState }) {
   return (
     <div className={"op-expander" + (open ? " open" : "")} style={o.busy ? { opacity: 0.5, pointerEvents: "none" } : undefined}>
       <button className="op-expander-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <GI code="E9E9" size={18} style={{ color: "var(--text)" }} />
-        <div className="grow" style={{ textAlign: "left" }}>
+        <span className="op-setup-badge" aria-hidden><GI code="E9E9" size={16} /></span>
+        <div className="grow" style={{ textAlign: "left", minWidth: 0 }}>
           <div className="op-setup-title">{t("oSetup")}</div>
-          <div className="small op-summary" title={s.starTip ?? undefined}>
+          <div className="op-summary-chips" title={s.starTip ?? undefined}>
             {s.summary.map((p, i) => (
-              <span key={i} style={p.startsWith("★") ? { color: "#E8B54A" } : i === 0 ? { fontWeight: 500 } : undefined}>
-                {i > 0 ? "  ·  " : ""}{p}
-              </span>
+              <span key={i} className={"op-sum-chip" + (p.startsWith("★") ? " star" : i === 0 ? " dll" : "")}>{p}</span>
             ))}
           </div>
         </div>

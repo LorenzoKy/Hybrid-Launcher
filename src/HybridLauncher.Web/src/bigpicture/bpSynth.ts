@@ -1,248 +1,666 @@
-// Big Picture's built-in sounds, drawn sample by sample. Pure functions, no DOM: bpAudio.ts renders them into AudioBuffers,
-// and Tools\progetti\mod-manager\render-bp-sounds.mjs renders the same recipes to .wav files to compare them with
-// reference recordings (Tools\media\compare-audio.py).
+// Big Picture's built-in sounds, synthesized cleanly sample-by-sample with phase-coherent crystal-velvet partials,
+// gentle droplet pitch settling, air-cushion transients, and zero-feedback early stereo diffusion (no comb ringing).
 //
-// 3.0.0-rc.10: the recipes are fitted to a modern console's menu sounds (Tools\media\fit-synth-recipe.py measures each
-// sine partial of a reference: its pitch, level, start phase and envelope), so the menu sounds like the console's
-// (88-96% on compare-audio). They are numbers for a synth, not the recordings: no sound file ships with Hybrid Launcher.
-// The user can still load their own files per sound (Settings, Sound, My sounds).
-//
-// A recipe is a list of partials: f (Hz), a (relative level), on (ms the partial starts), pk (ms it peaks), d20 / d40 (ms
-// after the peak to fall 20 / 40 dB), ph (start phase, radians). Times and pitches can be stretched per sound.
+// Three distinct PlayStation-inspired-but-original prototypes switchable live in Big Picture -> Settings -> Sound:
+// 1. "aura"    — Velvet Glass: silky matte-glass body with weightless harmonic sheen (Ebmaj9 / Bb6sus4).
+// 2. "quartz"  — Soft Droplet: clean acoustic water-drop tocks and ceramic chimes (Dmaj7 / A6).
+// 3. "horizon" — Horizon Prism: lush warm harp-crystal blooms with soft low cushion (Cmaj9 / G6).
 
-export type Partial = { f: number; a: number; on: number; pk: number; d20: number; d40: number; ph?: number };
+export type ToneShape = "sine" | "velvet" | "glass" | "droplet";
+export type BpSoundStyle = "aura" | "quartz" | "horizon" | "switch" | "wii" | "xmb";
+export const BP_SOUND_STYLES: BpSoundStyle[] = ["aura", "quartz", "horizon", "switch", "wii", "xmb"];
+
+export type Partial = {
+  f: number;
+  a: number;
+  on: number;
+  pk: number;
+  d20: number;
+  d40: number;
+  ph?: number;
+  shape?: ToneShape;
+  sweep?: number;
+  sweepMs?: number;
+  pan?: number;
+};
+
 export type Recipe = {
   parts: Partial[];
-  /** Peak level of the finished sound, dBFS. */
   peakDb: number;
-  /** Pitch factor on top of the house transpose. */
   pitch?: number;
-  /** Time stretch (1 = as written). */
   time?: number;
-  /** Decay stretch only. */
   decay?: number;
-  /** Add a soft sub-octave under the lowest partial at this relative level. */
   sub?: number;
-  /** Room mix 0..1. */
-  room?: number;
-  /** Detune of each partial's pair of voices in cents (0 = one clean voice per partial, panned). */
-  det?: number;
+  air?: number;
+  diffuse?: number;
 };
 
-/** No transpose since 3.0.0-rc.10: the recipes are fitted to sound like the console's own menu. */
 export const HOUSE_TRANSPOSE = 1;
 
-const P = (f: number, a: number, on: number, pk: number, d20: number, d40: number, ph?: number): Partial => ({ f, a, on, pk, d20, d40, ph });
+const P = (
+  f: number,
+  a: number,
+  on: number,
+  pk: number,
+  d20: number,
+  d40: number,
+  opts?: { shape?: ToneShape; sweep?: number; sweepMs?: number; pan?: number; ph?: number },
+): Partial => ({ f, a, on, pk, d20, d40, ...opts });
 
-export const RECIPES: Record<string, Recipe> = {
-  // Moving the focus.
+/** Prototype 1: Velvet Glass — PlayStation-inspired smooth silky cushion with original Ebmaj9 crystal shimmer. */
+const AURA_PACK: Record<string, Recipe> = {
   nav: {
-    peakDb: -14.5,
-    room: 0,
+    peakDb: -14.8, diffuse: 0.09, air: 0.12,
     parts: [
-      P(173.6, 0.155, 0, 28, 97, 192, 0.07), P(319.9, 0.056, 0, 6, 28, 485, 5.37),
-      P(325.9, 0.094, 0, 6, 245, 456, 4.58), P(331.2, 0.125, 0, 6, 196, 64, 3.82),
-      P(335.1, 0.105, 0, 6, 224, 384, 3.45), P(346.4, 0.63, 0, 6, 197, 612, 2.65), P(350.7, 1, 0, 9, 231, 438, 1.43),
-      P(354.8, 0.896, 0, 6, 223, 699, 0.21), P(361.4, 0.36, 0, 6, 443, 481, 4.92),
-      P(370.7, 0.105, 0, 6, 218, 468, 3.45), P(521.7, 0.181, 0, 34, 95, 139, 2.22),
-      P(676.2, 0.102, 0, 51, 94, 325, 2.15), P(689.9, 0.234, 0, 24, 201, 537, 3.62),
-      P(697.7, 0.507, 0, 59, 213, 265, 0.17), P(706.1, 0.282, 0, 23, 21, 416, 2.62),
-      P(717.9, 0.083, 0, 15, 259, 339, 5.14),
+      P(311.1, 1.0, 0, 2.5, 34, 72, { shape: "velvet", sweep: 1.07, sweepMs: 6 }),
+      P(622.3, 0.34, 0, 2.5, 22, 48, { shape: "sine", sweep: 1.03, sweepMs: 5 }),
+      P(932.3, 0.08, 0, 3, 14, 30, { shape: "sine" }),
     ],
   },
-  // A pick.
   select: {
-    peakDb: -3.5,
-    room: 0,
+    peakDb: -5.6, diffuse: 0.22, air: 0.14,
     parts: [
-      P(197.6, 0.067, 0, 159, 355, 96, 3.24), P(204.5, 0.134, 0, 174, 328, 657, 0.14),
-      P(211.6, 0.24, 0, 212, 308, 939, 2.93), P(218.1, 0.711, 0, 85, 411, 821, 1.55),
-      P(223.7, 0.901, 0, 235, 289, 771, 1.44), P(227.2, 0.491, 0, 135, 47, 768, 3.19),
-      P(241.8, 0.1, 0, 12, 544, 922, 4.62), P(249.3, 0.12, 0, 91, 457, 825, 5.88),
-      P(257.7, 0.572, 0, 9, 465, 912, 0.25), P(262, 0.612, 0, 11, 436, 1042, 4.15),
-      P(268.3, 0.647, 0, 2, 48, 743, 2.06), P(270.7, 0.336, 0, 96, 459, 979, 5.54),
-      P(277.9, 0.105, 0, 92, 407, 1017, 0.24), P(659.2, 1, 0, 76, 404, 808, 5.85),
-      P(666.9, 0.261, 0, 86, 418, 881, 6.17), P(786.3, 0.912, 0, 92, 4, 793, 1.44),
+      P(233.1, 0.78, 0, 12, 165, 360, { shape: "velvet" }),
+      P(349.2, 0.96, 12, 22, 185, 410, { shape: "velvet", pan: -0.14 }),
+      P(587.3, 0.84, 24, 38, 195, 430, { shape: "glass", pan: 0.14 }),
+      P(1046.5, 0.22, 32, 48, 110, 250, { shape: "sine", pan: 0.22 }),
     ],
   },
-  // A switch: the pick, softer and shorter.
   toggle: {
-    peakDb: -8.5,
-    room: 0,
-    decay: 0.6,
-    parts: [] as Partial[],
+    peakDb: -8.6, diffuse: 0.11, air: 0.14,
+    parts: [
+      P(349.2, 0.8, 0, 3, 46, 102, { shape: "velvet", sweep: 1.05, sweepMs: 6 }),
+      P(523.3, 0.98, 14, 18, 62, 138, { shape: "glass", pan: 0.12 }),
+    ],
   },
-  // Back.
   back: {
-    peakDb: -4.7,
-    room: 0,
+    peakDb: -6.4, diffuse: 0.18,
     parts: [
-      P(42.9, 0.023, 0, 553, 317, 59, 3.1), P(48.9, 0.02, 0, 33, 443, 88, 0.13),
-      P(56.4, 0.023, 0, 581, 322, 417, 3.37), P(60.9, 0.017, 0, 147, 629, 1154, 5.31),
-      P(66.2, 0.018, 0, 154, 774, 1285, 5.75), P(82, 0.03, 0, 25, 73, 796, 2.39),
-      P(89.9, 0.023, 0, 5, 936, 1197, 1.8), P(97.1, 0.03, 0, 265, 408, 797, 4.04),
-      P(101.3, 0.023, 0, 206, 577, 983, 4.25), P(122.8, 0.031, 0, 262, 523, 811, 0.28),
-      P(128, 0.054, 0, 315, 138, 755, 4.2), P(136.6, 0.065, 0, 279, 124, 753, 2.62),
-      P(142.2, 0.082, 0, 249, 652, 672, 0.25), P(148.2, 0.177, 51, 285, 391, 783, 3.07),
-      P(154.5, 0.985, 0, 176, 414, 998, 5.93), P(158.5, 1, 0, 283, 349, 849, 0.1),
-      P(161.4, 0.245, 0, 263, 475, 683, 1.58), P(169.7, 0.106, 0, 84, 384, 768, 1.33),
-      P(176.4, 0.11, 0, 91, 463, 1062, 2.58), P(182.3, 0.406, 0, 9, 478, 919, 4.81),
-      P(190.1, 0.604, 0, 297, 481, 639, 1.83), P(196.9, 0.086, 0, 103, 509, 97, 1.27),
-      P(462.8, 0.161, 0, 21, 838, 1047, 4.68), P(467.3, 0.832, 0, 103, 51, 956, 1.02),
-      P(470, 0.275, 0, 19, 459, 1251, 5.01), P(550.8, 0.076, 0, 6, 548, 1095, 3.68),
-      P(556.2, 0.974, 0, 107, 421, 841, 5.63), P(559.5, 0.16, 0, 7, 629, 1027, 3.06),
+      P(466.2, 0.68, 0, 10, 115, 250, { shape: "velvet", pan: 0.12 }),
+      P(311.1, 1.0, 20, 34, 155, 340, { shape: "velvet", sweep: 0.96, sweepMs: 90, pan: -0.1 }),
+      P(155.6, 0.44, 20, 44, 175, 380, { shape: "sine" }),
     ],
   },
-  // Switching tab (LB / RB) and a pop-up question.
   tab: {
-    peakDb: -13,
-    room: 0,
+    peakDb: -12.2, diffuse: 0.22, air: 0.24,
     parts: [
-      P(397.1, 0.075, 0, 6, 118, 599, 0.96), P(415.4, 1.000, 0, 53, 186, 703, 3.69), P(429.1, 0.116, 0, 6, 156, 588, 0.45),
-      P(454.7, 0.016, 0, 6, 418, 673, 5.89), P(526.6, 0.007, 0, 63, 385, 698, 2.96), P(553.8, 0.016, 0, 139, 47, 545, 3.79),
-      P(574.9, 0.012, 0, 131, 201, 349, 0.40), P(603.4, 0.068, 0, 127, 43, 450, 4.63), P(622.6, 0.447, 0, 160, 75, 505, 3.02),
-      P(639.3, 0.053, 0, 119, 162, 272, 2.91), P(683.3, 0.009, 0, 182, 130, 669, 5.97), P(742.4, 0.009, 0, 175, 60, 662, 1.99),
-      P(778.3, 0.005, 0, 144, 355, 930, 4.08), P(829.0, 0.023, 0, 56, 82, 669, 2.37), P(887.8, 0.012, 84, 155, 41, 563, 5.79),
-      P(935.7, 0.085, 73, 229, 118, 576, 0.78), P(1245.1, 0.028, 90, 127, 151, 559, 0.19), P(1659.1, 0.089, 0, 80, 98, 117, 0.75),
-      P(2489.1, 0.254, 86, 130, 45, 73, 1.50), P(4016.8, 0.011, 0, 161, 110, 514, 2.17),
+      P(389.0, 0.78, 0, 16, 105, 235, { shape: "velvet", sweep: 1.04, sweepMs: 12, pan: -0.16 }),
+      P(587.3, 0.92, 18, 36, 125, 275, { shape: "glass", pan: 0.16 }),
+      P(1174.7, 0.2, 30, 50, 75, 165, { shape: "sine", pan: 0.24 }),
     ],
   },
-  // Play, and saying yes to a question.
   launch: {
-    peakDb: -6,
-    room: 0,
+    peakDb: -5.4, diffuse: 0.30, sub: 0.28, air: 0.18,
     parts: [
-      P(39.7, 0.072, 0, 6, 84, 679, 4.70), P(44.7, 0.127, 0, 6, 43, 587, 4.72), P(50.8, 0.085, 0, 6, 72, 676, 4.79),
-      P(59.2, 0.035, 0, 6, 450, 809, 4.70), P(66.9, 0.018, 0, 6, 760, 1030, 4.74), P(75.7, 0.103, 0, 6, 55, 659, 4.78),
-      P(84.5, 0.034, 0, 6, 631, 764, 4.81), P(91.7, 0.028, 0, 6, 414, 795, 4.74), P(100.1, 0.097, 0, 6, 63, 613, 4.77),
-      P(104.7, 0.101, 0, 6, 61, 559, 4.74), P(112.6, 0.134, 0, 7, 40, 543, 4.75), P(112.0, 0.030, 0, 6, 692, 756, 4.73),
-      P(145.4, 0.128, 0, 7, 37, 507, 4.77), P(153.1, 0.024, 0, 6, 592, 814, 4.77), P(188.1, 0.044, 0, 6, 418, 790, 4.74),
-      P(200.4, 0.047, 0, 6, 530, 1050, 4.66), P(207.3, 1.000, 0, 292, 333, 523, 0.38), P(212.7, 0.072, 0, 235, 492, 728, 4.17),
-      P(221.4, 0.024, 0, 6, 645, 985, 4.78), P(253.3, 0.175, 1, 7, 10, 528, 4.80), P(276.8, 0.803, 37, 252, 232, 632, 5.83),
-      P(285.4, 0.044, 0, 274, 479, 517, 4.67), P(305.6, 0.168, 0, 195, 329, 567, 4.12), P(312.7, 0.511, 0, 271, 60, 593, 0.10),
-      P(352.7, 0.150, 1, 7, 10, 569, 4.84), P(366.0, 0.122, 0, 6, 44, 623, 4.88), P(400.7, 0.161, 39, 197, 65, 558, 5.93),
-      P(414.7, 0.941, 0, 152, 239, 415, 3.81), P(438.3, 0.080, 0, 185, 44, 595, 3.79), P(538.2, 0.056, 0, 147, 377, 640, 2.75),
-      P(554.1, 0.706, 0, 171, 436, 480, 5.38), P(579.4, 0.072, 0, 187, 46, 624, 5.17), P(621.5, 0.775, 0, 126, 247, 790, 3.91),
-      P(636.1, 0.120, 0, 135, 42, 550, 5.69), P(849.2, 0.266, 0, 85, 340, 673, 0.03), P(929.7, 0.059, 0, 242, 459, 714, 4.41),
-      P(1044.3, 0.169, 1, 7, 10, 601, 4.97), P(1104.1, 0.313, 0, 157, 131, 603, 5.09), P(1257.6, 0.167, 0, 110, 135, 699, 4.00),
-      P(1672.5, 0.242, 1, 7, 10, 520, 4.77),
+      P(155.6, 0.72, 0, 38, 460, 960, { shape: "sine" }),
+      P(233.1, 0.88, 18, 56, 430, 900, { shape: "velvet", pan: -0.15 }),
+      P(349.2, 0.95, 36, 76, 410, 860, { shape: "velvet", pan: 0.12 }),
+      P(587.3, 0.82, 54, 96, 380, 800, { shape: "glass", pan: -0.18 }),
+      P(932.3, 0.44, 74, 116, 320, 690, { shape: "sine", pan: 0.22 }),
     ],
   },
-  // Not possible, and saying no to a question.
   error: {
-    peakDb: -4.4,
-    room: 0,
+    peakDb: -7.2, diffuse: 0.08,
     parts: [
-      P(178, 0.087, 0, 283, 2, 556, 4.71), P(184.8, 0.513, 0, 317, 465, 602, 6.08),
-      P(190.4, 0.052, 0, 6, 592, 1009, 0.37), P(203.8, 0.107, 0, 28, 305, 716, 2.92),
-      P(206.7, 0.814, 0, 148, 645, 77, 5.54), P(271, 0.137, 0, 265, 438, 645, 6.27),
-      P(275.7, 0.442, 0, 164, 58, 822, 5.66), P(279.7, 0.096, 0, 6, 917, 937, 0.74),
-      P(365.6, 0.437, 0, 89, 33, 634, 5.41), P(369.4, 0.82, 0, 112, 314, 604, 2.02),
-      P(372.4, 0.66, 0, 83, 41, 744, 5.47), P(379.9, 0.221, 0, 153, 112, 495, 5.51),
-      P(411.5, 0.345, 0, 163, 301, 812, 4.62), P(413.8, 0.512, 0, 182, 29, 843, 1.88),
-      P(418.3, 0.272, 0, 131, 312, 981, 3.59), P(424.8, 0.146, 0, 6, 348, 693, 5.32),
-      P(543, 0.122, 0, 177, 236, 702, 1.42), P(546.3, 0.241, 0, 158, 26, 731, 4.39),
-      P(551.8, 0.716, 0, 89, 574, 596, 5.19), P(556.4, 1, 0, 146, 276, 552, 0.86),
-      P(564.8, 0.368, 0, 165, 242, 676, 4.5), P(568.7, 0.288, 0, 109, 26, 489, 0.74),
-      P(620, 0.116, 0, 6, 615, 927, 5.78), P(624.9, 0.063, 0, 6, 674, 967, 5.64),
-      P(743.9, 0.182, 0, 75, 308, 769, 0.21), P(831.8, 0.11, 0, 6, 576, 793, 4.91),
-      P(835.1, 0.129, 0, 134, 319, 692, 2.88), P(1116, 0.153, 0, 123, 481, 499, 6.19),
+      P(220.0, 0.9, 0, 6, 62, 140, { shape: "velvet", sweep: 0.95, sweepMs: 40 }),
+      P(174.6, 1.0, 78, 86, 86, 190, { shape: "velvet", sweep: 0.94, sweepMs: 55 }),
     ],
   },
-  // The Hub opening.
   qamOpen: {
-    peakDb: -12.2,
-    room: 0,
+    peakDb: -11.2, diffuse: 0.24, air: 0.16,
     parts: [
-      P(40.5, 0.084, 0, 187, 392, 766, 0.8), P(53.8, 0.107, 0, 13, 465, 874, 5.22),
-      P(67.5, 0.036, 0, 327, 317, 574, 0.13), P(74.7, 0.097, 0, 75, 58, 875, 4.67),
-      P(84.4, 0.075, 0, 108, 429, 797, 1.54), P(105.3, 0.095, 0, 43, 483, 886, 1.67),
-      P(147.8, 0.238, 0, 6, 694, 1113, 5), P(156.4, 0.645, 0, 467, 374, 503, 3.08),
-      P(164.6, 0.24, 0, 9, 257, 94, 3.22), P(175.8, 0.093, 0, 92, 356, 694, 2.22),
-      P(211.5, 0.052, 0, 171, 406, 726, 4.89), P(226.3, 0.12, 0, 87, 604, 851, 3.45),
-      P(231.2, 0.452, 0, 209, 43, 853, 3.76), P(234.1, 0.445, 0, 468, 317, 544, 1.89),
-      P(238.6, 0.051, 0, 121, 722, 1339, 3.32), P(309.2, 0.232, 0, 68, 536, 1017, 2.06),
-      P(314.5, 0.168, 0, 6, 654, 1153, 5.1), P(319.6, 0.075, 0, 6, 457, 892, 4.1),
-      P(338.8, 0.193, 0, 29, 508, 864, 4.17), P(349, 1, 0, 238, 346, 673, 0.39),
-      P(352.6, 0.448, 0, 245, 376, 709, 0.13), P(357.9, 0.178, 0, 274, 338, 893, 3.92),
-      P(367.9, 0.066, 0, 163, 355, 706, 1.72), P(413, 0.035, 0, 306, 261, 488, 4.75),
-      P(422.7, 0.042, 0, 338, 133, 643, 6.17), P(433.9, 0.055, 0, 337, 116, 58, 5.69),
-      P(440.6, 0.056, 0, 282, 274, 597, 0.37), P(445.3, 0.075, 0, 318, 124, 581, 4.84),
-      P(452.4, 0.085, 0, 28, 254, 912, 4.88), P(459, 0.195, 0, 222, 474, 821, 0.57),
-      P(465.6, 0.637, 0, 103, 615, 865, 1.26), P(468.7, 0.503, 0, 49, 569, 969, 5.19),
-      P(474.5, 0.477, 0, 357, 121, 663, 5.38), P(479.9, 0.094, 0, 306, 179, 684, 2.22),
-      P(491.9, 0.069, 0, 324, 86, 59, 6.25), P(625.7, 0.246, 0, 182, 287, 695, 3.37),
-      P(680.5, 0.052, 0, 61, 436, 87, 2.48), P(690.5, 0.204, 0, 76, 395, 788, 5.04),
-      P(696.6, 0.593, 0, 94, 351, 689, 0.86), P(699.9, 0.695, 0, 85, 303, 863, 4.45),
-      P(710.1, 0.227, 0, 4, 435, 819, 5.04), P(712.9, 0.327, 0, 299, 182, 552, 1.31),
-      P(717.2, 0.136, 0, 2, 39, 493, 1.01), P(778.3, 0.075, 0, 136, 371, 741, 4.34),
-      P(921.7, 0.061, 0, 263, 344, 797, 3.17), P(925.9, 0.212, 0, 303, 282, 514, 1.57),
-      P(934.1, 0.209, 0, 231, 308, 664, 0.13), P(939.1, 0.384, 0, 56, 376, 749, 4.36),
-      P(946, 0.288, 0, 109, 358, 67, 5.07), P(952.6, 0.293, 0, 327, 164, 55, 5.43),
-      P(1043.6, 0.053, 0, 271, 607, 645, 3.73), P(1406.2, 0.155, 0, 292, 245, 414, 0.66),
-      P(1409.6, 0.08, 0, 283, 246, 712, 1.32), P(1876.6, 0.127, 0, 154, 366, 614, 5.27),
-      P(1881.5, 0.169, 0, 133, 307, 61, 0.55), P(1885.1, 0.18, 0, 181, 179, 588, 3.18),
+      P(311.1, 0.72, 0, 14, 185, 410, { shape: "velvet", pan: -0.16 }),
+      P(466.2, 0.92, 22, 36, 200, 440, { shape: "glass", pan: 0.1 }),
+      P(698.5, 0.76, 44, 60, 210, 460, { shape: "sine", pan: 0.2 }),
     ],
   },
-  // The Hub closing.
   qamClose: {
-    peakDb: -12.9,
-    room: 0,
+    peakDb: -11.8, diffuse: 0.18,
     parts: [
-      P(133.2, 0.182, 0, 224, 6, 847, 0.4), P(139.6, 1, 0, 317, 522, 651, 1), P(143.8, 0.219, 0, 13, 652, 862, 3.57),
-      P(201.8, 0.221, 0, 173, 592, 817, 2.97), P(206.8, 0.441, 0, 167, 462, 921, 1.68),
-      P(211.1, 0.439, 0, 91, 461, 92, 3.07), P(267.9, 0.145, 0, 234, 298, 771, 4.02),
-      P(273.5, 0.343, 0, 262, 501, 642, 1.86), P(277.7, 0.878, 0, 389, 212, 592, 0.56),
-      P(282.6, 0.511, 0, 264, 18, 686, 4.77), P(349.4, 0.807, 12, 85, 143, 57, 5.78),
-      P(411.1, 0.175, 0, 279, 574, 828, 2.87), P(413.2, 0.414, 0, 375, 38, 639, 5.24),
-      P(418.2, 0.709, 0, 329, 531, 581, 2.92), P(424.9, 0.184, 0, 292, 128, 774, 4.73),
-      P(467.4, 0.526, 0, 88, 469, 485, 3.33), P(549.3, 0.286, 0, 262, 312, 52, 5.01),
-      P(558.1, 0.136, 0, 267, 367, 732, 2.05), P(565.2, 0.207, 0, 277, 381, 619, 2.28),
-      P(620.6, 0.271, 0, 112, 351, 692, 2.16), P(625.8, 0.386, 0, 151, 211, 738, 3.92),
-      P(821.9, 0.104, 0, 324, 309, 598, 0.5), P(826.9, 0.263, 0, 375, 96, 585, 3.53),
-      P(835.6, 0.227, 0, 225, 299, 598, 2.53), P(848.3, 0.282, 62, 341, 189, 538, 3.33),
-      P(1115.5, 0.342, 9, 284, 231, 423, 4.28), P(1258.8, 0.271, 45, 136, 331, 63, 1.26),
-      P(1672.4, 0.122, 112, 325, 278, 538, 5.03),
+      P(698.5, 0.56, 0, 10, 145, 320, { shape: "sine", pan: 0.18 }),
+      P(466.2, 0.86, 20, 32, 165, 365, { shape: "glass", pan: -0.1 }),
+      P(311.1, 1.0, 42, 56, 190, 415, { shape: "velvet" }),
     ],
   },
-  // A notification or an achievement.
   notify: {
-    peakDb: -13.8,
-    room: 0,
+    peakDb: -11.8, diffuse: 0.26,
     parts: [
-      P(335.9, 0.032, 0, 6, 644, 863, 1.05), P(347.3, 0.163, 0, 6, 364, 726, 0.66),
-      P(349.6, 0.699, 0, 101, 402, 664, 5.42), P(351.6, 0.078, 0, 6, 305, 1013, 3.77),
-      P(469, 0.037, 0, 48, 641, 657, 1.43), P(487.3, 0.108, 0, 103, 81, 555, 3.99),
-      P(504.2, 0.076, 0, 32, 334, 814, 1.91), P(509.3, 0.133, 0, 19, 392, 544, 5.37),
-      P(514, 0.174, 0, 33, 287, 572, 2.84), P(520.1, 0.425, 0, 73, 246, 788, 5.63),
-      P(523.9, 1, 0, 176, 352, 555, 2.35), P(527.7, 0.303, 0, 37, 377, 755, 5.35),
-      P(533.9, 0.107, 0, 39, 371, 734, 1.9), P(563.7, 0.123, 44, 91, 39, 528, 5.52),
-      P(706.6, 0.04, 0, 6, 441, 821, 1.07), P(755.3, 0.009, 0, 333, 291, 654, 4.88),
-      P(761.5, 0.01, 0, 318, 349, 686, 5.76), P(772, 0.031, 0, 15, 371, 741, 5.87),
-      P(781, 0.173, 0, 176, 273, 806, 3.02), P(785.5, 0.421, 0, 236, 293, 585, 3.72),
-      P(796.6, 0.04, 0, 87, 566, 837, 2.09), P(804.9, 0.053, 0, 119, 264, 786, 2.84),
-      P(1039.2, 0.031, 0, 6, 457, 902, 0.69), P(1045.4, 0.195, 0, 6, 752, 79, 5.52),
-      P(1049.2, 0.659, 0, 103, 481, 637, 3.21), P(1053.8, 0.087, 0, 6, 433, 935, 0.84),
-      P(1064.5, 0.044, 0, 6, 414, 787, 5.23), P(4194.4, 0.029, 0, 142, 346, 579, 6.15),
+      P(466.2, 0.78, 0, 10, 220, 490, { shape: "velvet", pan: -0.14 }),
+      P(698.5, 0.94, 58, 68, 240, 530, { shape: "glass", pan: 0.14 }),
+      P(1046.5, 0.64, 116, 128, 270, 590, { shape: "sine", pan: 0.2 }),
+    ],
+  },
+  enter: {
+    peakDb: -12.0, diffuse: 0.30, sub: 0.26, air: 0.14,
+    parts: [
+      P(155.6, 0.72, 0, 80, 480, 1020, { shape: "sine" }),
+      P(233.1, 0.86, 20, 82, 450, 950, { shape: "velvet", pan: -0.14 }),
+      P(349.2, 0.92, 44, 104, 420, 890, { shape: "velvet", pan: 0.12 }),
+      P(587.3, 0.78, 68, 128, 390, 830, { shape: "glass", pan: 0.2 }),
+      P(932.3, 0.38, 92, 150, 340, 720, { shape: "sine", pan: -0.18 }),
+    ],
+  },
+  exit: {
+    peakDb: -12.4, diffuse: 0.24,
+    parts: [
+      P(587.3, 0.62, 0, 32, 280, 610, { shape: "sine", pan: 0.16 }),
+      P(466.2, 0.82, 28, 60, 310, 670, { shape: "glass", pan: -0.12 }),
+      P(311.1, 0.98, 58, 94, 345, 740, { shape: "velvet" }),
+      P(155.6, 0.5, 58, 110, 370, 790, { shape: "sine" }),
     ],
   },
 };
 
-// Big Picture opening and closing use the Hub's sounds, a little lower.
-RECIPES.toggle.parts = RECIPES.select.parts;
-RECIPES.enter = { ...RECIPES.qamOpen, peakDb: RECIPES.qamOpen.peakDb - 2 };
-RECIPES.exit = { ...RECIPES.qamClose, peakDb: RECIPES.qamClose.peakDb - 2 };
+/** Prototype 2: Soft Droplet — organic water-drop pitch-settle and clean acoustic marimba-glass ticks (Dmaj7 / A6). */
+const QUARTZ_PACK: Record<string, Recipe> = {
+  nav: {
+    peakDb: -14.6, diffuse: 0.08,
+    parts: [
+      P(370.0, 1.0, 0, 2, 28, 62, { shape: "droplet", sweep: 0.88, sweepMs: 6 }),
+      P(740.0, 0.22, 0, 2, 16, 36, { shape: "sine" }),
+    ],
+  },
+  select: {
+    peakDb: -5.4, diffuse: 0.18,
+    parts: [
+      P(293.7, 0.86, 0, 4, 125, 280, { shape: "droplet", sweep: 0.91, sweepMs: 7 }),
+      P(440.0, 1.0, 16, 22, 150, 330, { shape: "glass", pan: -0.12 }),
+      P(659.3, 0.68, 34, 42, 165, 360, { shape: "sine", pan: 0.16 }),
+    ],
+  },
+  toggle: {
+    peakDb: -8.6, diffuse: 0.10,
+    parts: [
+      P(440.0, 0.84, 0, 2.5, 38, 86, { shape: "droplet", sweep: 0.9, sweepMs: 6 }),
+      P(587.3, 0.96, 14, 18, 52, 118, { shape: "glass", sweep: 0.94, sweepMs: 5, pan: 0.1 }),
+    ],
+  },
+  back: {
+    peakDb: -6.2, diffuse: 0.15,
+    parts: [
+      P(440.0, 0.72, 0, 4, 88, 195, { shape: "droplet", sweep: 1.05, sweepMs: 8 }),
+      P(293.7, 1.0, 18, 25, 130, 285, { shape: "droplet", sweep: 1.07, sweepMs: 12 }),
+      P(146.8, 0.36, 18, 30, 140, 300, { shape: "sine" }),
+    ],
+  },
+  tab: {
+    peakDb: -12.0, diffuse: 0.16, air: 0.16,
+    parts: [
+      P(554.4, 0.8, 0, 3, 68, 155, { shape: "droplet", sweep: 0.92, sweepMs: 7, pan: -0.14 }),
+      P(880.0, 0.88, 18, 23, 88, 195, { shape: "glass", pan: 0.16 }),
+    ],
+  },
+  launch: {
+    peakDb: -5.4, diffuse: 0.24, sub: 0.24, air: 0.12,
+    parts: [
+      P(146.8, 0.74, 0, 18, 380, 810, { shape: "sine" }),
+      P(293.7, 0.92, 14, 24, 340, 740, { shape: "droplet", sweep: 0.92, sweepMs: 8, pan: -0.12 }),
+      P(440.0, 0.96, 30, 42, 320, 700, { shape: "glass", pan: 0.12 }),
+      P(659.3, 0.78, 48, 60, 290, 640, { shape: "sine", pan: -0.18 }),
+      P(1108.7, 0.32, 66, 78, 230, 510, { shape: "sine", pan: 0.2 }),
+    ],
+  },
+  error: {
+    peakDb: -7.0, diffuse: 0.08,
+    parts: [
+      P(246.9, 0.9, 0, 3, 46, 104, { shape: "droplet", sweep: 1.08, sweepMs: 10 }),
+      P(185.0, 1.0, 70, 76, 62, 138, { shape: "droplet", sweep: 1.08, sweepMs: 12 }),
+    ],
+  },
+  qamOpen: {
+    peakDb: -11.2, diffuse: 0.18,
+    parts: [
+      P(293.7, 0.76, 0, 6, 160, 360, { shape: "droplet", sweep: 0.92, sweepMs: 7, pan: -0.14 }),
+      P(440.0, 0.94, 20, 28, 175, 390, { shape: "glass", pan: 0.08 }),
+      P(659.3, 0.8, 40, 48, 190, 420, { shape: "sine", pan: 0.18 }),
+    ],
+  },
+  qamClose: {
+    peakDb: -11.6, diffuse: 0.14,
+    parts: [
+      P(659.3, 0.62, 0, 6, 125, 280, { shape: "sine", pan: 0.16 }),
+      P(440.0, 0.88, 18, 26, 145, 320, { shape: "glass", pan: -0.08 }),
+      P(293.7, 1.0, 38, 46, 170, 370, { shape: "droplet", sweep: 1.05, sweepMs: 12 }),
+    ],
+  },
+  notify: {
+    peakDb: -11.8, diffuse: 0.20,
+    parts: [
+      P(440.0, 0.82, 0, 6, 185, 410, { shape: "droplet", sweep: 0.93, sweepMs: 6, pan: -0.12 }),
+      P(587.3, 0.94, 52, 58, 205, 450, { shape: "glass", pan: 0.12 }),
+      P(880.0, 0.7, 104, 112, 235, 520, { shape: "sine", pan: 0.18 }),
+    ],
+  },
+  enter: {
+    peakDb: -12.0, diffuse: 0.24, sub: 0.24,
+    parts: [
+      P(146.8, 0.7, 0, 60, 420, 890, { shape: "sine" }),
+      P(293.7, 0.9, 0, 38, 380, 810, { shape: "droplet", sweep: 0.93, sweepMs: 8, pan: -0.14 }),
+      P(440.0, 0.92, 26, 62, 360, 770, { shape: "glass", pan: 0.12 }),
+      P(659.3, 0.7, 54, 88, 330, 710, { shape: "sine", pan: 0.2 }),
+    ],
+  },
+  exit: {
+    peakDb: -12.4, diffuse: 0.18,
+    parts: [
+      P(587.3, 0.62, 0, 24, 260, 560, { shape: "sine", pan: 0.14 }),
+      P(440.0, 0.84, 24, 50, 290, 620, { shape: "glass", pan: -0.1 }),
+      P(293.7, 0.98, 50, 78, 325, 700, { shape: "droplet", sweep: 1.04, sweepMs: 14 }),
+      P(146.8, 0.48, 50, 96, 350, 740, { shape: "sine" }),
+    ],
+  },
+};
 
-/** Two-slope decay that falls 20 dB after d20 seconds and 40 dB after d40. */
+/** Prototype 3: Horizon Prism — deep resonant console glass & warm luminous bloom (Cmaj9 / G6). */
+const HORIZON_PACK: Record<string, Recipe> = {
+  nav: {
+    peakDb: -14.6, diffuse: 0.11, air: 0.14,
+    parts: [
+      P(261.6, 1.0, 0, 3, 40, 86, { shape: "velvet", sweep: 1.05, sweepMs: 7 }),
+      P(523.3, 0.3, 0, 3, 24, 54, { shape: "sine" }),
+    ],
+  },
+  select: {
+    peakDb: -5.4, diffuse: 0.24, sub: 0.16, air: 0.16,
+    parts: [
+      P(261.6, 0.82, 0, 14, 180, 390, { shape: "velvet" }),
+      P(392.0, 0.96, 14, 26, 200, 435, { shape: "velvet", pan: -0.14 }),
+      P(659.3, 0.78, 28, 42, 210, 460, { shape: "glass", pan: 0.16 }),
+      P(1174.7, 0.2, 38, 54, 120, 260, { shape: "sine", pan: 0.22 }),
+    ],
+  },
+  toggle: {
+    peakDb: -8.6, diffuse: 0.12,
+    parts: [
+      P(392.0, 0.84, 0, 3, 50, 112, { shape: "velvet", sweep: 1.04, sweepMs: 6 }),
+      P(587.3, 0.96, 14, 20, 68, 150, { shape: "glass", pan: 0.14 }),
+    ],
+  },
+  back: {
+    peakDb: -6.2, diffuse: 0.18,
+    parts: [
+      P(493.9, 0.68, 0, 10, 120, 260, { shape: "sine", pan: 0.12 }),
+      P(261.6, 1.0, 20, 32, 165, 360, { shape: "velvet", sweep: 0.95, sweepMs: 90, pan: -0.1 }),
+      P(130.8, 0.44, 20, 42, 180, 390, { shape: "sine" }),
+    ],
+  },
+  tab: {
+    peakDb: -12.0, diffuse: 0.22, air: 0.24,
+    parts: [
+      P(392.0, 0.8, 0, 16, 110, 245, { shape: "velvet", pan: -0.16 }),
+      P(587.3, 0.9, 20, 38, 130, 285, { shape: "glass", pan: 0.16 }),
+      P(1174.7, 0.22, 32, 52, 85, 185, { shape: "sine", pan: 0.22 }),
+    ],
+  },
+  launch: {
+    peakDb: -5.4, diffuse: 0.30, sub: 0.3, air: 0.18,
+    parts: [
+      P(130.8, 0.76, 0, 40, 480, 1000, { shape: "sine" }),
+      P(196.0, 0.88, 18, 56, 440, 920, { shape: "velvet", pan: -0.15 }),
+      P(293.7, 0.92, 38, 76, 420, 880, { shape: "velvet", pan: 0.12 }),
+      P(493.9, 0.82, 58, 96, 390, 820, { shape: "glass", pan: -0.18 }),
+      P(784.0, 0.48, 78, 118, 330, 710, { shape: "sine", pan: 0.22 }),
+    ],
+  },
+  error: {
+    peakDb: -7.2, diffuse: 0.10,
+    parts: [
+      P(196.0, 0.9, 0, 6, 66, 148, { shape: "velvet", sweep: 0.95, sweepMs: 42 }),
+      P(164.8, 1.0, 78, 86, 88, 195, { shape: "velvet", sweep: 0.94, sweepMs: 55 }),
+    ],
+  },
+  qamOpen: {
+    peakDb: -11.2, diffuse: 0.24, air: 0.16,
+    parts: [
+      P(261.6, 0.72, 0, 14, 195, 430, { shape: "velvet", pan: -0.16 }),
+      P(392.0, 0.92, 22, 36, 205, 450, { shape: "glass", pan: 0.1 }),
+      P(587.3, 0.76, 44, 60, 215, 470, { shape: "sine", pan: 0.2 }),
+    ],
+  },
+  qamClose: {
+    peakDb: -11.8, diffuse: 0.18,
+    parts: [
+      P(587.3, 0.56, 0, 10, 150, 330, { shape: "sine", pan: 0.18 }),
+      P(392.0, 0.86, 20, 32, 170, 375, { shape: "glass", pan: -0.1 }),
+      P(261.6, 1.0, 42, 56, 195, 425, { shape: "velvet" }),
+    ],
+  },
+  notify: {
+    peakDb: -11.8, diffuse: 0.26,
+    parts: [
+      P(392.0, 0.78, 0, 12, 225, 500, { shape: "velvet", pan: -0.14 }),
+      P(587.3, 0.94, 58, 70, 245, 540, { shape: "glass", pan: 0.14 }),
+      P(880.0, 0.64, 116, 130, 275, 600, { shape: "sine", pan: 0.2 }),
+    ],
+  },
+  enter: {
+    peakDb: -12.0, diffuse: 0.30, sub: 0.28, air: 0.14,
+    parts: [
+      P(130.8, 0.72, 0, 82, 490, 1030, { shape: "sine" }),
+      P(196.0, 0.86, 22, 84, 460, 960, { shape: "velvet", pan: -0.14 }),
+      P(293.7, 0.92, 46, 106, 430, 900, { shape: "velvet", pan: 0.12 }),
+      P(493.9, 0.78, 70, 130, 400, 840, { shape: "glass", pan: 0.2 }),
+      P(784.0, 0.4, 96, 154, 345, 730, { shape: "sine", pan: -0.18 }),
+    ],
+  },
+  exit: {
+    peakDb: -12.4, diffuse: 0.24,
+    parts: [
+      P(493.9, 0.62, 0, 34, 290, 630, { shape: "sine", pan: 0.16 }),
+      P(392.0, 0.82, 28, 62, 320, 690, { shape: "glass", pan: -0.12 }),
+      P(261.6, 0.98, 58, 96, 355, 760, { shape: "velvet" }),
+      P(130.8, 0.5, 58, 114, 380, 810, { shape: "sine" }),
+    ],
+  },
+};
+
+/** Prototype 4: Switch Click — inspired by Nintendo Switch Home (dry, matte hollow-woody low-mid clicks, zero harsh highs). */
+const SWITCH_PACK: Record<string, Recipe> = {
+  nav: {
+    peakDb: -15.4, diffuse: 0.03,
+    parts: [
+      P(261.6, 1.0, 0, 1.6, 15, 32, { shape: "sine", sweep: 1.24, sweepMs: 5 }),
+      P(196.0, 0.55, 0, 2.0, 18, 38, { shape: "sine" }),
+    ],
+  },
+  select: {
+    peakDb: -7.4, diffuse: 0.08,
+    parts: [
+      P(293.7, 0.85, 0, 2.2, 26, 56, { shape: "sine", sweep: 1.14, sweepMs: 5, pan: -0.06 }),
+      P(440.0, 1.0, 26, 30, 68, 145, { shape: "droplet", sweep: 0.92, sweepMs: 6, pan: 0.06 }),
+      P(220.0, 0.42, 26, 32, 72, 150, { shape: "sine" }),
+    ],
+  },
+  back: {
+    peakDb: -8.8, diffuse: 0.06,
+    parts: [
+      P(329.6, 0.78, 0, 2.5, 34, 72, { shape: "sine", sweep: 0.92, sweepMs: 10 }),
+      P(220.0, 0.96, 20, 24, 58, 122, { shape: "velvet", sweep: 0.94, sweepMs: 12 }),
+    ],
+  },
+  tab: {
+    peakDb: -12.8, diffuse: 0.05,
+    parts: [
+      P(293.7, 0.88, 0, 2.0, 20, 42, { shape: "sine", sweep: 1.16, sweepMs: 5, pan: -0.08 }),
+      P(392.0, 0.86, 18, 21, 34, 72, { shape: "droplet", sweep: 0.94, sweepMs: 5, pan: 0.08 }),
+    ],
+  },
+  toggle: {
+    peakDb: -10.4, diffuse: 0.05,
+    parts: [
+      P(329.6, 0.86, 0, 1.8, 18, 38, { shape: "sine", sweep: 1.18, sweepMs: 4 }),
+      P(493.9, 0.82, 20, 23, 38, 80, { shape: "droplet", sweep: 0.94, sweepMs: 5 }),
+    ],
+  },
+  qamOpen: {
+    peakDb: -12.0, diffuse: 0.12,
+    parts: [
+      P(261.6, 0.78, 0, 6, 95, 200, { shape: "velvet", pan: -0.1 }),
+      P(329.6, 0.88, 22, 28, 115, 245, { shape: "droplet", pan: 0.04 }),
+      P(392.0, 0.84, 44, 52, 135, 285, { shape: "sine", pan: 0.12 }),
+    ],
+  },
+  qamClose: {
+    peakDb: -12.6, diffuse: 0.10,
+    parts: [
+      P(392.0, 0.72, 0, 5, 75, 160, { shape: "droplet", pan: 0.1 }),
+      P(261.6, 0.92, 22, 28, 105, 220, { shape: "velvet", pan: -0.08 }),
+    ],
+  },
+  launch: {
+    peakDb: -7.2, diffuse: 0.18, sub: 0.22,
+    parts: [
+      P(196.0, 0.82, 0, 8, 185, 395, { shape: "velvet" }),
+      P(293.7, 0.92, 24, 32, 210, 445, { shape: "droplet", pan: -0.1 }),
+      P(392.0, 0.9, 48, 58, 240, 510, { shape: "velvet", pan: 0.1 }),
+      P(523.3, 0.56, 72, 84, 245, 520, { shape: "sine" }),
+    ],
+  },
+  enter: {
+    peakDb: -12.6, diffuse: 0.18, sub: 0.18,
+    parts: [
+      P(261.6, 0.86, 0, 14, 220, 465, { shape: "velvet", pan: -0.1 }),
+      P(392.0, 0.9, 32, 46, 245, 520, { shape: "droplet", pan: 0.08 }),
+      P(523.3, 0.66, 64, 80, 260, 550, { shape: "sine", pan: 0.14 }),
+    ],
+  },
+  exit: {
+    peakDb: -13.0, diffuse: 0.14,
+    parts: [
+      P(392.0, 0.74, 0, 10, 145, 310, { shape: "droplet", pan: 0.08 }),
+      P(329.6, 0.82, 28, 40, 175, 370, { shape: "velvet", pan: -0.06 }),
+      P(261.6, 0.92, 56, 70, 210, 445, { shape: "sine" }),
+    ],
+  },
+  error: {
+    peakDb: -9.2, diffuse: 0.05,
+    parts: [
+      P(196.0, 0.92, 0, 3, 42, 90, { shape: "sine", sweep: 0.92, sweepMs: 12 }),
+      P(155.6, 0.96, 58, 62, 62, 132, { shape: "velvet", sweep: 0.90, sweepMs: 14 }),
+    ],
+  },
+  notify: {
+    peakDb: -12.2, diffuse: 0.16,
+    parts: [
+      P(392.0, 0.84, 0, 6, 130, 275, { shape: "droplet", pan: -0.08 }),
+      P(523.3, 0.92, 54, 62, 175, 370, { shape: "velvet", pan: 0.08 }),
+    ],
+  },
+};
+
+/** Prototype 5: Wii Warm — inspired by Nintendo Wii / Wii U Home (cozy rounded bubble-marimba taps and warm F major chimes). */
+const WII_PACK: Record<string, Recipe> = {
+  nav: {
+    peakDb: -15.4, diffuse: 0.10,
+    parts: [
+      P(293.7, 1.0, 0, 3.5, 26, 56, { shape: "droplet", sweep: 0.87, sweepMs: 9 }),
+      P(146.8, 0.34, 0, 4, 24, 52, { shape: "sine" }),
+    ],
+  },
+  select: {
+    peakDb: -7.2, diffuse: 0.18,
+    parts: [
+      P(261.6, 0.86, 0, 6, 130, 280, { shape: "droplet", sweep: 0.90, sweepMs: 8, pan: -0.08 }),
+      P(392.0, 0.98, 22, 30, 165, 355, { shape: "velvet", sweep: 0.93, sweepMs: 8, pan: 0.08 }),
+      P(523.3, 0.48, 42, 52, 175, 375, { shape: "sine", pan: 0.12 }),
+    ],
+  },
+  back: {
+    peakDb: -8.6, diffuse: 0.14,
+    parts: [
+      P(349.2, 0.78, 0, 5, 78, 165, { shape: "droplet", sweep: 1.05, sweepMs: 12 }),
+      P(261.6, 0.96, 22, 30, 120, 255, { shape: "velvet", sweep: 1.04, sweepMs: 14 }),
+      P(130.8, 0.34, 22, 34, 130, 275, { shape: "sine" }),
+    ],
+  },
+  tab: {
+    peakDb: -12.6, diffuse: 0.14,
+    parts: [
+      P(293.7, 0.84, 0, 4, 42, 90, { shape: "droplet", sweep: 0.89, sweepMs: 8, pan: -0.1 }),
+      P(349.2, 0.9, 22, 28, 60, 128, { shape: "velvet", sweep: 0.92, sweepMs: 8, pan: 0.1 }),
+    ],
+  },
+  toggle: {
+    peakDb: -10.2, diffuse: 0.12,
+    parts: [
+      P(349.2, 0.86, 0, 3.5, 32, 70, { shape: "droplet", sweep: 0.88, sweepMs: 8 }),
+      P(440.0, 0.88, 24, 30, 54, 118, { shape: "velvet", sweep: 0.92, sweepMs: 7 }),
+    ],
+  },
+  qamOpen: {
+    peakDb: -12.0, diffuse: 0.20,
+    parts: [
+      P(261.6, 0.78, 0, 10, 145, 310, { shape: "velvet", pan: -0.12 }),
+      P(329.6, 0.88, 24, 36, 165, 355, { shape: "droplet", pan: 0.04 }),
+      P(392.0, 0.82, 48, 62, 185, 395, { shape: "sine", pan: 0.14 }),
+    ],
+  },
+  qamClose: {
+    peakDb: -12.4, diffuse: 0.16,
+    parts: [
+      P(392.0, 0.68, 0, 8, 105, 225, { shape: "droplet", pan: 0.1 }),
+      P(329.6, 0.82, 22, 32, 130, 280, { shape: "velvet", pan: -0.06 }),
+      P(261.6, 0.88, 44, 56, 155, 330, { shape: "sine" }),
+    ],
+  },
+  launch: {
+    peakDb: -7.0, diffuse: 0.24, sub: 0.24,
+    parts: [
+      P(174.6, 0.8, 0, 18, 270, 580, { shape: "sine" }),
+      P(261.6, 0.92, 22, 36, 265, 565, { shape: "velvet", pan: -0.12 }),
+      P(329.6, 0.88, 48, 64, 280, 600, { shape: "droplet", pan: 0.1 }),
+      P(392.0, 0.74, 74, 92, 295, 630, { shape: "sine", pan: 0.16 }),
+    ],
+  },
+  enter: {
+    peakDb: -12.6, diffuse: 0.22, sub: 0.2,
+    parts: [
+      P(174.6, 0.78, 0, 24, 290, 620, { shape: "sine" }),
+      P(220.0, 0.86, 28, 50, 280, 600, { shape: "velvet", pan: -0.1 }),
+      P(261.6, 0.9, 58, 82, 290, 620, { shape: "droplet", pan: 0.08 }),
+      P(349.2, 0.72, 88, 114, 305, 650, { shape: "sine", pan: 0.14 }),
+    ],
+  },
+  exit: {
+    peakDb: -13.0, diffuse: 0.18,
+    parts: [
+      P(329.6, 0.72, 0, 14, 175, 375, { shape: "droplet", pan: 0.1 }),
+      P(261.6, 0.84, 30, 46, 205, 440, { shape: "velvet", pan: -0.08 }),
+      P(174.6, 0.92, 62, 82, 245, 520, { shape: "sine" }),
+    ],
+  },
+  error: {
+    peakDb: -9.2, diffuse: 0.10,
+    parts: [
+      P(220.0, 0.88, 0, 5, 65, 140, { shape: "droplet", sweep: 0.92, sweepMs: 14 }),
+      P(174.6, 0.94, 66, 74, 98, 210, { shape: "velvet", sweep: 0.90, sweepMs: 18 }),
+    ],
+  },
+  notify: {
+    peakDb: -12.2, diffuse: 0.20,
+    parts: [
+      P(349.2, 0.84, 0, 8, 145, 310, { shape: "droplet", pan: -0.1 }),
+      P(440.0, 0.88, 54, 66, 175, 375, { shape: "velvet", pan: 0.06 }),
+      P(523.3, 0.68, 108, 122, 205, 440, { shape: "sine", pan: 0.14 }),
+    ],
+  },
+};
+
+/** Prototype 6: PlayStation Calm — inspired by PS4 / PS5 Home (deep matte-velvet low-mid ticks and serene floating fifths). */
+const XMB_PACK: Record<string, Recipe> = {
+  nav: {
+    peakDb: -15.6, diffuse: 0.08,
+    parts: [
+      P(220.0, 1.0, 0, 2.2, 22, 48, { shape: "velvet", sweep: 1.10, sweepMs: 5 }),
+      P(110.0, 0.42, 0, 3.0, 24, 52, { shape: "sine" }),
+    ],
+  },
+  select: {
+    peakDb: -7.4, diffuse: 0.22, sub: 0.16,
+    parts: [
+      P(196.0, 0.86, 0, 10, 180, 385, { shape: "velvet" }),
+      P(293.7, 0.96, 18, 30, 210, 450, { shape: "velvet", pan: -0.12 }),
+      P(440.0, 0.42, 34, 48, 215, 460, { shape: "sine", pan: 0.14 }),
+    ],
+  },
+  back: {
+    peakDb: -8.6, diffuse: 0.16,
+    parts: [
+      P(293.7, 0.72, 0, 8, 105, 225, { shape: "velvet", sweep: 0.96, sweepMs: 32, pan: 0.08 }),
+      P(196.0, 0.96, 22, 34, 155, 330, { shape: "velvet", sweep: 0.95, sweepMs: 42, pan: -0.08 }),
+      P(98.0, 0.4, 22, 40, 165, 355, { shape: "sine" }),
+    ],
+  },
+  tab: {
+    peakDb: -12.8, diffuse: 0.16,
+    parts: [
+      P(246.9, 0.82, 0, 6, 75, 160, { shape: "velvet", pan: -0.12 }),
+      P(329.6, 0.86, 20, 28, 95, 205, { shape: "sine", pan: 0.12 }),
+    ],
+  },
+  toggle: {
+    peakDb: -10.4, diffuse: 0.10,
+    parts: [
+      P(261.6, 0.86, 0, 3, 38, 82, { shape: "velvet", sweep: 1.06, sweepMs: 6 }),
+      P(329.6, 0.82, 18, 24, 56, 120, { shape: "sine" }),
+    ],
+  },
+  qamOpen: {
+    peakDb: -12.0, diffuse: 0.24,
+    parts: [
+      P(196.0, 0.8, 0, 14, 190, 410, { shape: "velvet", pan: -0.14 }),
+      P(246.9, 0.88, 22, 38, 210, 450, { shape: "velvet", pan: 0.06 }),
+      P(329.6, 0.76, 44, 62, 230, 495, { shape: "sine", pan: 0.16 }),
+    ],
+  },
+  qamClose: {
+    peakDb: -12.6, diffuse: 0.18,
+    parts: [
+      P(329.6, 0.66, 0, 10, 130, 280, { shape: "sine", pan: 0.14 }),
+      P(246.9, 0.82, 22, 34, 160, 345, { shape: "velvet", pan: -0.06 }),
+      P(196.0, 0.9, 44, 58, 190, 405, { shape: "velvet" }),
+    ],
+  },
+  launch: {
+    peakDb: -7.0, diffuse: 0.28, sub: 0.26,
+    parts: [
+      P(146.8, 0.82, 0, 24, 340, 730, { shape: "sine" }),
+      P(220.0, 0.9, 24, 50, 355, 760, { shape: "velvet", pan: -0.14 }),
+      P(293.7, 0.92, 50, 78, 370, 790, { shape: "velvet", pan: 0.12 }),
+      P(440.0, 0.52, 76, 108, 360, 770, { shape: "sine" }),
+    ],
+  },
+  enter: {
+    peakDb: -12.6, diffuse: 0.28, sub: 0.24,
+    parts: [
+      P(146.8, 0.78, 0, 36, 360, 770, { shape: "sine" }),
+      P(196.0, 0.88, 30, 66, 350, 750, { shape: "velvet", pan: -0.14 }),
+      P(293.7, 0.86, 62, 98, 360, 770, { shape: "velvet", pan: 0.12 }),
+      P(392.0, 0.56, 94, 130, 350, 750, { shape: "sine", pan: 0.16 }),
+    ],
+  },
+  exit: {
+    peakDb: -13.0, diffuse: 0.22,
+    parts: [
+      P(293.7, 0.72, 0, 18, 210, 450, { shape: "sine", pan: 0.12 }),
+      P(246.9, 0.84, 30, 50, 245, 525, { shape: "velvet", pan: -0.08 }),
+      P(196.0, 0.94, 62, 86, 285, 610, { shape: "velvet" }),
+    ],
+  },
+  error: {
+    peakDb: -9.4, diffuse: 0.10,
+    parts: [
+      P(174.6, 0.88, 0, 5, 68, 145, { shape: "velvet", sweep: 0.94, sweepMs: 20 }),
+      P(146.8, 0.94, 68, 76, 95, 205, { shape: "velvet", sweep: 0.92, sweepMs: 24 }),
+    ],
+  },
+  notify: {
+    peakDb: -12.2, diffuse: 0.22,
+    parts: [
+      P(329.6, 0.84, 0, 10, 175, 375, { shape: "velvet", pan: -0.1 }),
+      P(440.0, 0.88, 56, 70, 215, 460, { shape: "sine", pan: 0.1 }),
+    ],
+  },
+};
+
+export const SOUND_PACKS: Record<BpSoundStyle, Record<string, Recipe>> = {
+  aura: AURA_PACK,
+  quartz: QUARTZ_PACK,
+  horizon: HORIZON_PACK,
+  switch: SWITCH_PACK,
+  wii: WII_PACK,
+  xmb: XMB_PACK,
+};
+
+export const RECIPES: Record<string, Recipe> = AURA_PACK;
+
 function decayShape(d20: number, d40: number): { w: number; t1: number; t2: number } {
   const LN10 = Math.log(10);
   d20 = Math.max(0.01, d20);
   d40 = Math.max(d20 * 1.15, d40);
-  // A single exponential reaching -20 at d20 reaches -40 at 2*d20; a longer d40 needs a tail.
   if (d40 <= 2 * d20) return { w: 0, t1: d40 / (2 * LN10), t2: 1 };
   const t2 = (d40 - d20) / LN10;
   const w = Math.min(0.12, 0.01 * Math.exp(d40 / t2));
-  // Solve (1-w)·e^(-d20/t1) + w·e^(-d20/t2) = 0.1 for t1.
   const rest = Math.max(1e-4, (0.1 - w * Math.exp(-d20 / t2)) / (1 - w));
   const t1 = d20 / -Math.log(rest);
   return { w, t1, t2 };
@@ -258,127 +676,153 @@ export function recipeSeconds(r: Recipe): number {
   const ds = r.decay ?? 1;
   let end = 0;
   for (const p of r.parts) end = Math.max(end, (p.pk * ts + p.d40 * ts * ds * 1.25) / 1000);
-  return Math.min(3.5, end + 0.12 + (r.room ?? 0) * 0.5);
+  return Math.min(3.2, end + 0.08 + (r.diffuse ?? 0) * 0.25);
 }
 
-/** Renders a recipe into a stereo pair of buffers (already sized; see recipeSeconds) at sample rate sr. */
+function sampleShape(phase: number, shape: ToneShape, bright: number): number {
+  const s1 = Math.sin(phase);
+  if (shape === "sine") return s1;
+  if (shape === "droplet") {
+    // Pure liquid body + gentle damped second harmonic.
+    return s1 + bright * 0.08 * Math.sin(phase * 2.0);
+  }
+  if (shape === "velvet") {
+    // Smooth warm body + fast-fading octave warmth (zero harshness).
+    return s1 + bright * (0.14 * Math.sin(phase * 2.0) + 0.025 * Math.sin(phase * 3.0));
+  }
+  // glass: pure octave + soft 12th crystal bloom
+  return s1 + bright * (0.2 * Math.sin(phase * 2.0) + 0.075 * Math.sin(phase * 3.0));
+}
+
+/** Renders a recipe into stereo buffers at sample rate sr without metallic comb ringing. */
 export function renderRecipe(r: Recipe, L: Float32Array, R: Float32Array, sr: number): void {
   const ts = r.time ?? 1;
   const ds = r.decay ?? 1;
   const pitch = HOUSE_TRANSPOSE * (r.pitch ?? 1);
   const parts = [...r.parts];
-  if (r.sub) {
+  if (r.sub && parts.length > 0) {
     const low = parts.reduce((m, p) => (p.f < m.f ? p : m), parts[0]);
-    parts.push({ ...low, f: low.f / 2, a: low.a * r.sub, pk: low.pk * 1.3 });
+    parts.push({ ...low, f: low.f / 2, a: low.a * r.sub, pk: low.pk * 1.15, shape: "sine", sweep: 1, pan: 0 });
   }
   const n = L.length;
-  const phase = (idx: number) => (idx * 1.7) % (2 * Math.PI);
+
+  // Feather-soft band-limited air cushion at attack (warm silk transient, zero hiss).
+  if (r.air && r.air > 0) {
+    const airSamples = Math.min(n, Math.ceil(0.014 * sr));
+    let lp = 0;
+    let seed = Math.round((parts[0]?.f ?? 300) * 13);
+    const cutoff = Math.exp(-2 * Math.PI * (900 / sr));
+    for (let i = 0; i < airSamples; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const white = (seed / 0x80000000) - 1;
+      lp = lp * cutoff + white * (1 - cutoff);
+      const env = rcos(i / Math.max(1, 0.002 * sr)) * Math.exp(-(i / sr) / 0.0038);
+      const v = lp * env * r.air * 0.22;
+      L[i] += v;
+      R[i] += v;
+    }
+  }
+
   parts.forEach((p, idx) => {
     const f = p.f * pitch;
     const on = (p.on * ts) / 1000;
-    const pk = Math.max(on + 0.006, (p.pk * ts) / 1000);
+    const pk = Math.max(on + 0.0015, (p.pk * ts) / 1000);
     const { w, t1, t2 } = decayShape((p.d20 * ts * ds) / 1000, (p.d40 * ts * ds) / 1000);
-    const spread = 0.18 + 0.1 * ((idx % 3) - 1);
-    const pan = idx % 2 === 0 ? -spread : spread;
-    const det = Math.pow(2, (r.det ?? 0) / 1200);
-    const fa = f * det;
-    const fb = f / det;
-    // equal-power pans of the two voices of the pair, mirrored
-    const angA = ((pan + 1) * Math.PI) / 4;
-    const angB = ((-pan * 0.6 + 1) * Math.PI) / 4;
+    const pan = p.pan ?? 0;
+    const ang = ((pan + 1) * Math.PI) / 4;
     const s0 = Math.floor(on * sr);
     const sPk = Math.min(n, Math.max(s0, Math.ceil(pk * sr)));
-    // Same start phase on both voices: with no detune the pair is one clean sine (as fitted). The sines run as rotating
-    // vectors and the decay as two multiplied exponentials, so a long chord renders in a few ms (no sin / exp per sample).
-    const ph0 = p.ph ?? phase(idx);
-    const ph1 = ph0 + (2 * Math.PI * fa * s0) / sr;
-    const ph2 = ph0 + (2 * Math.PI * fb * s0) / sr;
-    let sa = Math.sin(ph1), ca = Math.cos(ph1);
-    let sb = Math.sin(ph2), cb = Math.cos(ph2);
-    const dA = (2 * Math.PI * fa) / sr;
-    const dB = (2 * Math.PI * fb) / sr;
-    const cdA = Math.cos(dA), sdA = Math.sin(dA), cdB = Math.cos(dB), sdB = Math.sin(dB);
-    const amp = p.a * 0.5;
-    const lA = Math.cos(angA) * amp, rA = Math.sin(angA) * amp, lB = Math.cos(angB) * amp, rB = Math.sin(angB) * amp;
+    const amp = p.a * 0.6;
+    const gainL = Math.cos(ang) * amp;
+    const gainR = Math.sin(ang) * amp;
     const rise = Math.max(1, (pk - on) * sr);
     const k1 = Math.exp(-1 / (t1 * sr));
     const k2 = Math.exp(-1 / (t2 * sr));
+    const brightDecay = Math.exp(-1 / (Math.max(0.018, (p.d20 * ts) / 3200) * sr));
+    const sweepRatio = p.sweep ?? 1;
+    const sweepSamples = Math.max(1, Math.round(((p.sweepMs ?? 7) / 1000) * sr));
+    const shape = p.shape ?? "sine";
+
+    let ph = p.ph ?? ((idx * 0.65) % (2 * Math.PI));
     let e1 = 1 - w;
     let e2 = w;
+    let bright = 1;
     for (let i = s0; i < n; i++) {
       let env: number;
-      if (i < sPk) env = rcos((i - s0) / rise);
-      else {
+      if (i < sPk) {
+        env = rcos((i - s0) / rise);
+      } else {
         env = e1 + e2;
         e1 *= k1;
         e2 *= k2;
+        bright *= brightDecay;
         if (env < 1e-4) break;
       }
-      const va = sa * env;
-      const vb = sb * env;
-      L[i] += va * lA + vb * lB;
-      R[i] += va * rA + vb * rB;
-      const na = sa * cdA + ca * sdA;
-      ca = ca * cdA - sa * sdA;
-      sa = na;
-      const nb = sb * cdB + cb * sdB;
-      cb = cb * cdB - sb * sdB;
-      sb = nb;
+      const age = i - s0;
+      const glide = sweepRatio !== 1 && age < sweepSamples
+        ? 1 + (sweepRatio - 1) * Math.pow(1 - age / sweepSamples, 2)
+        : 1;
+      ph += (2 * Math.PI * f * glide) / sr;
+      const v = sampleShape(ph, shape, bright) * env;
+      L[i] += v * gainL;
+      R[i] += v * gainR;
     }
   });
-  room(L, R, sr, r.room ?? 0.2);
+
+  airDiffuse(L, R, sr, r.diffuse ?? 0.14);
   normalize(L, R, r.peakDb);
 }
 
-/** A small, dark room: a few low-passed feedback combs per side plus two early reflections. */
-function room(L: Float32Array, R: Float32Array, sr: number, mix: number): void {
+/** Zero-feedback low-passed stereo micro-reflections: spacious console air without metallic comb ringing. */
+function airDiffuse(L: Float32Array, R: Float32Array, sr: number, mix: number): void {
   if (mix <= 0) return;
   const n = L.length;
-  const make = (ms: number[]) => ms.map((m) => ({ buf: new Float32Array(Math.max(1, Math.round((m * sr) / 1000))), i: 0, lp: 0 }));
-  const cl = make([29.7, 37.1, 41.1, 43.7]);
-  const cr = make([30.9, 35.3, 40.3, 44.9]);
-  const g = 0.72;
-  const damp = 0.42;
-  const e1 = Math.round(0.011 * sr);
-  const e2 = Math.round(0.017 * sr);
-  const outL = new Float32Array(n);
-  const outR = new Float32Array(n);
+  const tapsL = [
+    { d: Math.round(0.0065 * sr), g: 0.32 },
+    { d: Math.round(0.0115 * sr), g: 0.22 },
+    { d: Math.round(0.0185 * sr), g: 0.14 },
+    { d: Math.round(0.0275 * sr), g: 0.08 },
+  ];
+  const tapsR = [
+    { d: Math.round(0.0075 * sr), g: 0.32 },
+    { d: Math.round(0.0130 * sr), g: 0.22 },
+    { d: Math.round(0.0205 * sr), g: 0.14 },
+    { d: Math.round(0.0305 * sr), g: 0.08 },
+  ];
+  const wetL = new Float32Array(n);
+  const wetR = new Float32Array(n);
+  const lpA = Math.exp(-2 * Math.PI * (3400 / sr));
+  let stL = 0;
+  let stR = 0;
   for (let i = 0; i < n; i++) {
-    const x = (L[i] + R[i]) * 0.5;
-    let sl = 0;
-    for (const c of cl) {
-      const y = c.buf[c.i];
-      c.lp = y * (1 - damp) + c.lp * damp;
-      c.buf[c.i] = x + c.lp * g;
-      c.i = (c.i + 1) % c.buf.length;
-      sl += y;
-    }
-    let sr2 = 0;
-    for (const c of cr) {
-      const y = c.buf[c.i];
-      c.lp = y * (1 - damp) + c.lp * damp;
-      c.buf[c.i] = x + c.lp * g;
-      c.i = (c.i + 1) % c.buf.length;
-      sr2 += y;
-    }
-    outL[i] = sl * 0.18 + (i >= e1 ? R[i - e1] * 0.25 : 0);
-    outR[i] = sr2 * 0.18 + (i >= e2 ? L[i - e2] * 0.25 : 0);
+    let accL = 0;
+    let accR = 0;
+    for (const t of tapsL) if (i >= t.d) accL += R[i - t.d] * t.g;
+    for (const t of tapsR) if (i >= t.d) accR += L[i - t.d] * t.g;
+    stL = stL * lpA + accL * (1 - lpA);
+    stR = stR * lpA + accR * (1 - lpA);
+    wetL[i] = stL;
+    wetR[i] = stR;
   }
   for (let i = 0; i < n; i++) {
-    L[i] += outL[i] * mix;
-    R[i] += outR[i] * mix;
+    L[i] += wetL[i] * mix;
+    R[i] += wetR[i] * mix;
   }
 }
 
 function normalize(L: Float32Array, R: Float32Array, peakDb: number): void {
   let m = 0;
   for (let i = 0; i < L.length; i++) m = Math.max(m, Math.abs(L[i]), Math.abs(R[i]));
-  if (m <= 0) return;
+  if (m < 1e-6) return;
   const k = Math.pow(10, peakDb / 20) / m;
-  const fade = Math.min(L.length, 900);
   for (let i = 0; i < L.length; i++) {
-    const f = i >= L.length - fade ? (L.length - i) / fade : 1;
-    L[i] *= k * f;
-    R[i] *= k * f;
+    L[i] *= k;
+    R[i] *= k;
+  }
+  const f0 = Math.max(0, L.length - Math.round(0.012 * 48000));
+  for (let i = f0; i < L.length; i++) {
+    const t = 1 - (i - f0) / (L.length - f0);
+    L[i] *= t;
+    R[i] *= t;
   }
 }

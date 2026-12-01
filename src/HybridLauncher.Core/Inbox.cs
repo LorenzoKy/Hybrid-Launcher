@@ -27,7 +27,7 @@ public sealed class InboxEntry
 public static class Inbox
 {
     public const int Max = 60;
-    public const string Opti = "opti", Ultra = "ultra", App = "app";
+    public const string Opti = "opti", Ultra = "ultra", Mods = "mods", Achievement = "ach", App = "app";
 
     static readonly object Gate = new();
     static List<InboxEntry>? _entries;

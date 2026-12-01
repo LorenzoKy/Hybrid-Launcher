@@ -88,6 +88,7 @@ public static partial class Pcgw
     /// <summary>The page's title and wikitext, or null when the wiki has no page for the game.</summary>
     public static async Task<(string Title, string Wikitext)?> GetPageAsync(string name, string? steamAppId, CancellationToken ct = default)
     {
+        if (!Net.NetworkState.IsOnline) return null;
         var key = Key(name, steamAppId);
         var file = Path.Combine(Dir, $"wiki-{key}.txt");
         var none = file + ".none";

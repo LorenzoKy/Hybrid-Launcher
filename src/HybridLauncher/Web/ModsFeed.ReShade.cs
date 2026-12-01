@@ -80,6 +80,8 @@ internal static partial class ModsFeed
         bool idle = found is { LoadedByOpti: true } && optiLoads != true;
 
         var versions = _rsVersions.Count > 0 ? _rsVersions : Core.Mods.ReShade.Saved().Select(x => x.Release.Version).Distinct().ToList();
+        var latestVersion = versions.FirstOrDefault();
+        var updateAvailable = found is not null && ModUpdates.IsReShadeNewer(found.Version, latestVersion) ? latestVersion : null;
         var vArr = new JsonArray();
         for (int i = 0; i < versions.Count; i++)
             vArr.Add((JsonNode)new JsonObject { ["version"] = versions[i], ["label"] = i == 0 ? L.F("Latest  ({0})", versions[i]) : versions[i] });
@@ -214,6 +216,12 @@ internal static partial class ModsFeed
             ["hasLog"] = dir is not null && File.Exists(Path.Combine(dir, "ReShade.log")),
             ["saved"] = saved,
             ["busy"] = busy,
+            ["updateAvailable"] = updateAvailable,
+            ["notify"] = new JsonObject
+            {
+                ["on"] = s.ModNotify.ReShade,
+                ["text"] = L.F("A Windows notification when a new ReShade version comes out, for {0} only.", g.Title),
+            },
         };
     }
 
@@ -224,6 +232,12 @@ internal static partial class ModsFeed
         switch (action)
         {
             case "setVersion": _rsSelectedVersion = arg; Changed(); break;
+            case "notify":
+                await ModUpdates.SetFollowedAsync(AppState.Settings, g, ModUpdates.ReShadeKind, arg == "on", CancellationToken.None);
+                SettingsStore.Save();
+                App.Window?.ModFollowChanged();
+                Changed();
+                break;
             case "setEdition":
                 s.ReShade.Addon = arg == "addon";
                 SettingsStore.Save();

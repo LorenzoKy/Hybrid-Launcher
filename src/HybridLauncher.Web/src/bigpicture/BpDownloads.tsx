@@ -327,8 +327,7 @@ function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => voi
 }
 
 function GameTile({ g, onOpen }: { g: OwnedItem; onOpen: () => void }) {
-  const runTone = g.run === "great" || g.run === "well" ? "ok" : g.run === "close" ? "warn" : g.run === "below" ? "bad" : "";
-  const runText = g.run === "great" ? tx("Runs great") : g.run === "well" ? tx("Runs well") : g.run === "close" ? tx("Close to minimum") : g.run === "below" ? tx("Below minimum") : "";
+  const showDeck = !!useStore((s) => s.library?.coverTags?.deck);
   return (
     <button
       type="button"
@@ -343,13 +342,12 @@ function GameTile({ g, onOpen }: { g: OwnedItem; onOpen: () => void }) {
     >
       <span className="bp-dl2-tile-art">
         <img src={g.cover} alt="" loading="lazy" decoding="async" />
-        {g.deck === "verified" && <span className="bp-dl2-tile-deck" title={tx("Steam Deck Verified")}><DeckMark size={14} /></span>}
+        {showDeck && g.deck === "verified" && <span className="bp-dl2-tile-deck" title={tx("Steam Deck Verified")}><DeckMark size={14} /></span>}
       </span>
       <span className="bp-dl2-tile-name ellipsis">{g.name}</span>
       <span className="bp-dl2-tile-meta">
         <StoreMark store={g.store} size={12} />
         {g.sizeGb != null && <span>{sizeText(g.sizeGb)}</span>}
-        {runText && <span className={"bp-dl2-run " + runTone}>{runText}</span>}
       </span>
     </button>
   );

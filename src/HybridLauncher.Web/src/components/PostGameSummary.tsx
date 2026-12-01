@@ -215,42 +215,166 @@ export function BpPostGameCard({
 }
 
 /**
- * The last session as one quiet line under the game's hero (3.0.0-rc.9; the side card moved Achievements down): when, how
- * long, and the achievements won as a count with tiny pictures. Hidden once dismissed, until the next session.
+ * Last session recap: dynamic and unobtrusive. Ultra-compact bar (duration + when) when no achievements were unlocked,
+ * slim inline strip for 1-2 unlocks, and a clean multi-chip recap for 3+ unlocks. Never repeats total playtime or
+ * empty achievement boilerplate.
  */
-export function LastSessionLine({ gameId, data, onOpenAch, bp }: { gameId: string; data?: PostGameSummaryData | null; onOpenAch: () => void; bp?: boolean }) {
+export function LastSessionPanel({
+  gameId,
+  data,
+  onOpenAch,
+  bp,
+  sidebar,
+}: {
+  gameId: string;
+  data?: PostGameSummaryData | null;
+  onOpenAch: () => void;
+  bp?: boolean;
+  sidebar?: boolean;
+}) {
   const { hidden, dismiss } = usePostGameDismissed(gameId, data?.key);
   if (!data || hidden) return null;
-  const icons = data.unlocks.slice(0, 4);
+
+  const unlocks = data.unlocks;
+  const count = unlocks.length;
+  const detailed = count >= 3 || (!!sidebar && count >= 2);
+  const shown = unlocks.slice(0, detailed ? 4 : 2);
+  const more = count - shown.length;
+  const rare = unlocks.find((a) => a.percent != null && a.percent <= 10);
+
   return (
-    <div className={"ls-line" + (bp ? " bp" : "")} aria-label={t("pgTitle")}>
-      <span className="ls-dot" aria-hidden />
-      <span className="ls-k">{t("pgTitle")}</span>
-      <span className="ls-v">{data.when}</span>
-      {data.duration && (
-        <>
-          <span className="ls-sep">·</span>
-          <span className="ls-v">{data.duration}</span>
-        </>
-      )}
-      {data.unlocks.length > 0 && (
-        <>
-          <span className="ls-sep">·</span>
-          <button type="button" className="ls-ach" onClick={onOpenAch} title={t("pgAll")}>
-            <span className="ls-icons">
-              {icons.map((a) => (
-                <span key={a.key} className="ls-ic" style={{ boxShadow: `0 0 0 1px ${tierColor(a.tier)}` }}>
-                  {a.icon ? <img src={a.icon} alt="" loading="lazy" draggable={false} /> : <Trophy size={11} tier={a.tier as "Bronze" | "Silver" | "Gold"} />}
+    <section
+      className={
+        "ls-panel"
+        + (bp ? " bp" : "")
+        + (sidebar ? " sidebar" : "")
+        + (count === 0 ? " compact" : detailed ? " detailed" : " inline-ach")
+      }
+      aria-label={t("pgTitle")}
+      {...(bp ? { "data-bp-zone": "last-session", "data-bp-flow": "row" } : {})}
+    >
+      <div className="ls-top">
+        <div className="ls-left">
+          <span className="ls-badge" aria-hidden>
+            <Glyph code="E823" size={bp ? 18 : 15} />
+          </span>
+          <div className="ls-meta">
+            <div className="ls-eyebrow">
+              <span>{t("pgTitle")}</span>
+              <span className="ls-dot" aria-hidden />
+              <span className="ls-when">{data.when}</span>
+            </div>
+            {data.duration && <strong className="ls-dur">{data.duration}</strong>}
+          </div>
+        </div>
+
+        {count > 0 && !detailed && (
+          <button
+            type="button"
+            className="ls-mid"
+            title={t("pgAll")}
+            onClick={() => {
+              if (bp) playBpSound("select");
+              onOpenAch();
+            }}
+          >
+            <div className="ls-unlocks">
+              {shown.map((a) => (
+                <span key={a.key} className="ls-unlock">
+                  <span className="ls-ic" style={{ borderColor: tierColor(a.tier) }}>
+                    {a.icon ? (
+                      <img src={a.icon} alt="" loading="lazy" draggable={false} />
+                    ) : (
+                      <Trophy size={bp ? 17 : 14} tier={a.tier as "Bronze" | "Silver" | "Gold"} />
+                    )}
+                  </span>
+                  <span className="ls-u-text">
+                    <span className="ls-u-name ellipsis">{a.name}</span>
+                    <span className="ls-u-sub">
+                      <span style={{ color: tierColor(a.tier) }}>{a.tier}</span>
+                      {a.percent != null ? ` · ${f("pgRarity", a.percent)}` : ""}
+                    </span>
+                  </span>
                 </span>
               ))}
+            </div>
+            <span className="ls-count-pill">
+              <Trophy size={bp ? 14 : 12} tier="Gold" />
+              <span>{f("pgNew", count)}</span>
+              <Glyph code="E76C" size={bp ? 11 : 10} />
             </span>
-            {f("pgNew", data.unlocks.length)}
           </button>
-        </>
+        )}
+
+        {detailed && (
+          <button
+            type="button"
+            className="ls-summary-btn"
+            title={t("pgAll")}
+            onClick={() => {
+              if (bp) playBpSound("select");
+              onOpenAch();
+            }}
+          >
+            {rare && (
+              <span className="ls-rare-pill">
+                <span style={{ color: tierColor(rare.tier) }}>{rare.tier}</span>
+                <span>{f("pgRarity", rare.percent!)}</span>
+              </span>
+            )}
+            <span className="ls-count-pill">
+              <Trophy size={bp ? 14 : 12} tier="Gold" />
+              <span>{f("pgNew", count)}</span>
+              <Glyph code="E76C" size={bp ? 11 : 10} />
+            </span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="ls-x"
+          title={t("pgHide")}
+          aria-label={t("pgHide")}
+          onClick={() => {
+            if (bp) playBpSound("back");
+            dismiss();
+          }}
+        >
+          <Glyph code="E711" size={bp ? 12 : 10} />
+        </button>
+      </div>
+
+      {detailed && (
+        <button
+          type="button"
+          className="ls-grid-btn"
+          title={t("pgAll")}
+          onClick={() => {
+            if (bp) playBpSound("select");
+            onOpenAch();
+          }}
+        >
+          {shown.map((a) => (
+            <span key={a.key} className="ls-unlock detailed">
+              <span className="ls-ic" style={{ borderColor: tierColor(a.tier) }}>
+                {a.icon ? (
+                  <img src={a.icon} alt="" loading="lazy" draggable={false} />
+                ) : (
+                  <Trophy size={bp ? 18 : 15} tier={a.tier as "Bronze" | "Silver" | "Gold"} />
+                )}
+              </span>
+              <span className="ls-u-text">
+                <span className="ls-u-name ellipsis">{a.name}</span>
+                <span className="ls-u-sub">
+                  <span style={{ color: tierColor(a.tier) }}>{a.tier}</span>
+                  {a.percent != null ? ` · ${f("pgRarity", a.percent)}` : ""}
+                </span>
+              </span>
+            </span>
+          ))}
+          {more > 0 && <span className="ls-more">+{more}</span>}
+        </button>
       )}
-      <button type="button" className="ls-x" title={t("pgHide")} aria-label={t("pgHide")} onClick={dismiss}>
-        <Glyph code="E711" size={9} />
-      </button>
-    </div>
+    </section>
   );
 }

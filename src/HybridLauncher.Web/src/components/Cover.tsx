@@ -77,19 +77,42 @@ export function sized(src: string, width: number) {
 
 function Art({ src, title, light, topShade, bottomShade }: { src: string; title: string; light?: boolean; topShade?: boolean; bottomShade?: boolean }) {
   const [state, setState] = useState<"wait" | "in" | "landscape" | "none">("wait");
+  const mayLoop = useStore((s) => s.shell?.window.mayLoop ?? true);
   const imgRef = useRef<HTMLImageElement>(null);
+  const vidRef = useRef<HTMLVideoElement>(null);
+  const isVideo = /\.webm(\?|&|$)/i.test(src);
+  useEffect(() => {
+    const v = vidRef.current;
+    if (!v) return;
+    if (mayLoop) void v.play().catch(() => {});
+    else v.pause();
+  }, [mayLoop, isVideo, src]);
   useLayoutEffect(() => {
+    if (isVideo) { setState("wait"); return; }
     const img = imgRef.current;
     if (img && img.complete && img.naturalWidth > 0) {
       setState(img.naturalWidth > img.naturalHeight * 1.05 ? "landscape" : "in");
     } else {
       setState("wait");
     }
-  }, [src]);
+  }, [src, isVideo]);
   return (
     <div className="face">
       {state !== "in" && <div className={"placeholder" + (state === "wait" ? " loading" : "")} style={{ opacity: state === "landscape" ? 0 : state === "wait" ? undefined : 0.85 }}>{title}</div>}
-      {state !== "none" && (
+      {state !== "none" && (isVideo ? (
+        <video
+          ref={vidRef}
+          className={"pic" + (state === "in" ? " in" : "")}
+          src={src}
+          autoPlay={mayLoop}
+          loop
+          muted
+          playsInline
+          disablePictureInPicture
+          onLoadedData={() => setState("in")}
+          onError={() => setState("none")}
+        />
+      ) : (
         <img
           ref={imgRef}
           className={"pic" + (state === "in" || state === "landscape" ? " in" : "") + (state === "landscape" ? " landscape" : "")}
@@ -103,7 +126,7 @@ function Art({ src, title, light, topShade, bottomShade }: { src: string; title:
           }}
           onError={() => setState("none")}
         />
-      )}
+      ))}
       {light && <div className="light" />}
       {topShade && <div className="shade-top" />}
       {bottomShade && <div className="shade-bottom" />}

@@ -75,6 +75,7 @@ export interface ShellState {
     maximized: boolean;
     fullscreen?: boolean;
     bigPicture?: boolean;
+    mayLoop?: boolean;
     canGoBack: boolean;
     canGoForward: boolean;
     webUi: boolean;
@@ -211,7 +212,6 @@ export interface HardwareState {
   }[];
   switches: {
     hags: boolean | null;
-    nightLight: boolean | null;
   };
 }
 
@@ -346,7 +346,7 @@ export interface Job {
   state: "waiting" | "downloading" | "paused" | "done" | "failed";
   stateText: string; tone: Tone; barTone: Tone; fraction: number; indeterminate: boolean; percent: string; words: string;
   live: boolean; direct: boolean; queued: boolean; cancelling: boolean; error: boolean; canPlay: boolean; launcherLabel: string;
-  wide?: string | null; wideFallback?: string | null; speed?: string; left?: string; peak?: string;
+  wide?: string | null; wideFallback?: string | null; speed?: string; net?: string; left?: string; peak?: string;
   history?: number[]; peakValue?: number; span?: number;
 }
 
@@ -419,6 +419,7 @@ export interface SettingsState {
     startWithWindows: boolean;
     startOpensWindow: boolean;
     startInBigPicture: boolean;
+    xboxFseMode: boolean;
     tabs: { id: string; name: string; info: string; glyph: string; tint: string; on: boolean }[];
     showCoverOverlays: boolean;
     coverTags: { key: string; label: string; on: boolean }[];
@@ -517,6 +518,10 @@ export interface SettingsState {
     optiFollowText: string;
     optiInbox: boolean;
     optiPopup: boolean;
+    modsFollowCount?: number;
+    modsFollowText?: string;
+    modsInbox?: boolean;
+    modsPopup?: boolean;
     ultraInbox: boolean;
     ultraPopup: boolean;
     appInbox: boolean;
@@ -636,7 +641,7 @@ export interface GameState {
 }
 
 export interface RichRun { t: string; b: boolean; i: boolean; c: boolean; l: string | null }
-export interface RichLineData { runs: RichRun[]; level: number; heading: boolean; image: string | null }
+export interface RichLineData { runs: RichRun[]; level: number; heading: boolean; image: string | null; video?: string | null; videoAlt?: string | null }
 
 // ---------- windows over the page (Web/WebDialogs.cs, TourFeed.cs) ----------
 
@@ -780,6 +785,8 @@ export interface ModsState {
     hasIni: boolean; hasShaders: boolean; hasLog: boolean;
     saved: { path: string; version: string; addon: boolean; title: string; detail: string }[];
     busy: boolean;
+    updateAvailable?: string | null;
+    notify?: { on: boolean; text: string } | null;
   };
   renodx: {
     loaded: boolean; failed: boolean; wikiUrl: string; engine: string | null;
@@ -789,12 +796,15 @@ export interface ModsState {
     installed: { path: string; name: string; detail: string }[];
     catalog: string[];
     busy: boolean;
+    notify?: { on: boolean; text: string } | null;
   };
   luma: {
     loaded: boolean; failed: boolean; wikiUrl?: string; compactReason?: string | null;
     checks: { ok: boolean | null; title: string; detail: string | null }[];
     cards: { name: string; status: string; tone: string; moreComing: boolean; engine: string | null; reason: string; notes: string | null; features: string[]; testedNote: string | null; versions: { url: string; label: string; hint: string }[]; mine: boolean; installLabel: string; nexus: string | null; otherLabel: string | null; otherUrl: string | null }[];
     hidden: number; catalog: string[]; busy: boolean;
+    updateAvailable?: string | null;
+    notify?: { on: boolean; text: string } | null;
   };
   dxvk: DxvkSectionState;
   vkd3d: DxvkSectionState;
@@ -833,6 +843,8 @@ export interface DxvkSectionState {
   releases: { version: string; label: string }[]; version: string;
   hint: string; canInstall: boolean; canUninstall: boolean; installedSame: boolean;
   options: null | { showAsync: boolean; async: boolean; hdr: boolean; fps: number };
+  updateAvailable?: string | null;
+  notify?: { on: boolean; text: string } | null;
 }
 export interface Dlss5SetupState {
   method: string; ready: boolean; done: number; total: number;

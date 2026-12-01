@@ -341,6 +341,9 @@ internal static class DownloadsFeed
             o["wide"] = Wide(j);
             o["wideFallback"] = WideFallback(j);
             o["speed"] = j.State == DownloadState.Downloading && j.Speed > 0 ? $"{DiskUsage.Format((long)j.Speed)}/s" : "—";
+            o["net"] = j.State == DownloadState.Downloading && j.NetSpeed > 1024
+                ? $"{DiskUsage.Format((long)j.NetSpeed)}/s · {j.NetSpeed * 8 / 1_000_000:0.#} Mb/s"
+                : "—";
             o["left"] = j.Remaining is { } left ? Time(left) : "—";
             o["peak"] = j.Peak > 0 ? $"{DiskUsage.Format((long)j.Peak)}/s" : "—";
             double[] samples;

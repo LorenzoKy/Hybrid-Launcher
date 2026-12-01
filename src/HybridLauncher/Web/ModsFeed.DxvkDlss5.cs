@@ -175,6 +175,7 @@ internal static partial class ModsFeed
             ];
         foreach (var line in tipLines) tips.Add((JsonNode)JsonValue.Create(L.T(line))!);
 
+        var updateAvailable = mine is not null && rels.Count > 0 && ModUpdates.IsDxvkNewer(mine.Version, rels[0].Version) ? rels[0].Version : null;
         return new JsonObject
         {
             ["github"] = Dxvk.Page(flavor),
@@ -192,6 +193,12 @@ internal static partial class ModsFeed
             ["canUninstall"] = !busy && dir is not null && mine is not null,
             ["installedSame"] = mine is not null,
             ["options"] = options,
+            ["updateAvailable"] = updateAvailable,
+            ["notify"] = new JsonObject
+            {
+                ["on"] = s.ModNotify.Dxvk,
+                ["text"] = L.F("A Windows notification when a new {0} version comes out, for {1} only.", Dxvk.Name(flavor), g.Title),
+            },
         };
     }
 
@@ -203,6 +210,12 @@ internal static partial class ModsFeed
         var dir = Target;
         switch (action)
         {
+            case "notify":
+                await ModUpdates.SetFollowedAsync(AppState.Settings, g, ModUpdates.DxvkKind, WebBridge.Str(a, "value") == "on", CancellationToken.None);
+                SettingsStore.Save();
+                App.Window?.ModFollowChanged();
+                Changed();
+                break;
             case "setFlavor":
                 if (Enum.TryParse<DxvkFlavor>(WebBridge.Str(a, "value"), out var fl))
                 {

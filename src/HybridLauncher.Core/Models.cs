@@ -364,8 +364,20 @@ public sealed class GameSettings
     /// <summary>RenoDX add-on files Hybrid Launcher put next to the game exe: file name -> where it came from.</summary>
     public Dictionary<string, string> RenoDxFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Per-game mod update notification switches (ReShade, RenoDX, Luma, DXVK / VKD3D-Proton).</summary>
+    public ModNotifySettings ModNotify { get; set; } = new();
+
     /// <summary>When Hybrid Launcher first listed this game (the library's "Date added" order).</summary>
     public DateTime? AddedAt { get; set; }
+}
+
+/// <summary>Per-game update notification switches for game-specific mods.</summary>
+public sealed class ModNotifySettings
+{
+    public bool ReShade { get; set; }
+    public bool RenoDx { get; set; }
+    public bool Luma { get; set; }
+    public bool Dxvk { get; set; }
 }
 
 /// <summary>An OptiScaler fork the user added: a GitHub repository ("owner/name") that publishes releases.</summary>
@@ -896,6 +908,9 @@ public sealed class AppSettings
     /// <summary>The newest release already seen per followed source (its tag): a different one notifies.</summary>
     public Dictionary<string, string> OptiSeen { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Latest seen version/stamp per per-game mod notification ("rs:&lt;id&gt;", "luma:&lt;id&gt;", "rdx:&lt;id&gt;", "dxvk:&lt;id&gt;").</summary>
+    public Dictionary<string, string> ModSeen { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Put the stored DLSS NR model file (<see cref="Opti.DlssNr"/>) in every OptiScaler install that needs it.</summary>
     public bool UseDlssNr { get; set; }
 
@@ -931,6 +946,9 @@ public sealed class AppSettings
 
     /// <summary>Open straight into fullscreen controller-first Big Picture Mode instead of the standard desktop layout.</summary>
     public bool StartInBigPicture { get; set; }
+
+    /// <summary>Windows 11 Xbox Full Screen Experience (FSE) mode: enables Raw HID Xbox fallback, FSE shell host handling, and overlay focus recovery.</summary>
+    public bool XboxFseMode { get; set; }
 
     /// <summary>Displays whose HDR Hybrid Launcher turned on for a running game: turned back off when it closes, or at the next start.</summary>
     public List<HdrRestore> HdrRestore { get; set; } = [];
@@ -1111,19 +1129,23 @@ public sealed class AppSettings
     /// <summary>Single cover tags turned off (keys in <see cref="CoverTagKinds"/>); the upscaler tags keep <see cref="ShowCoverTags"/>.</summary>
     public HashSet<string> HiddenCoverTags { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Opt-in Steam Deck Verified badge on game covers (off by default).</summary>
+    public bool ShowDeckCoverBadge { get; set; }
+
     /// <summary>Every kind of tag a library cover can show, in the order of Settings → Library and the library's Filters.</summary>
     public static readonly (string Key, string Label)[] CoverTagKinds =
     [
         ("pin", "Favorites"), ("time", "Play time"), ("opti", "OptiScaler"), ("rs", "ReShade"), ("rdx", "RenoDX"), ("uplus", "Ultra+"), ("dxvk", "DXVK"),
-        ("tech", "Upscalers (DLSS, FSR, XeSS)"), ("ach", "Achievements"),
+        ("tech", "Upscalers (DLSS, FSR, XeSS)"), ("ach", "Achievements"), ("deck", "Steam Deck Verified"),
     ];
 
     /// <summary>Whether a cover shows the tag <paramref name="key"/> (all of them off with <see cref="ShowCoverOverlays"/>).</summary>
-    public bool CoverTag(string key) => ShowCoverOverlays && (key == "tech" ? ShowCoverTags : !HiddenCoverTags.Contains(key));
+    public bool CoverTag(string key) => ShowCoverOverlays && (key == "tech" ? ShowCoverTags : key == "deck" ? ShowDeckCoverBadge : !HiddenCoverTags.Contains(key));
 
     public void SetCoverTag(string key, bool on)
     {
         if (key == "tech") ShowCoverTags = on;
+        else if (key == "deck") ShowDeckCoverBadge = on;
         else if (on) HiddenCoverTags.Remove(key);
         else HiddenCoverTags.Add(key);
     }

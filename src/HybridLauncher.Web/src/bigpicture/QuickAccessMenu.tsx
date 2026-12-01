@@ -1,7 +1,7 @@
 // Big Picture's Hub (Menu / Home on the controller, Ctrl+2): the drawer on the right with what a player wants from the
 // sofa without leaving the screen they are on. Same look as Settings: flat on a dark glass, thin lines, light type.
 // - Top: the time and date large, the controller and the battery.
-// - Four switches always in sight (HDR, Night light, menu sounds, button guide): one press each.
+// - Switches always in sight (HDR when supported, menu sounds, button guide): one press each.
 // - Below, one part at a time (Alerts, Friends, Display, Theme, PC, Power) chosen from a row of icons.
 // The drawer keeps the class bp-qam / bp-qam-body: pad.ts and bpPad.ts find the open layer and its scroller by them.
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -220,7 +220,6 @@ export function QuickAccessMenu({
   // The date in the app's language (Settings → Language), not the system's: "auto" follows Windows.
   const appLang = settings?.appearance.language;
   const dateLocale = appLang && appLang !== "auto" ? appLang : [];
-  const nightLight = hw?.switches.nightLight;
   const friendsOnline = shell?.sidebar.friendsOnline ?? 0;
 
   const setDisplayMode = async (w: number, h: number, hz: number) => {
@@ -282,19 +281,6 @@ export function QuickAccessMenu({
               onClick={() => {
                 playBpSound("toggle");
                 void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn });
-              }}
-            />
-          )}
-          {nightLight !== null && nightLight !== undefined && (
-            <HubSwitch
-              icon={<Glyph code="E708" size={22} />}
-              label={tx("Night light")}
-              state={nightLight ? tx("On") : tx("Off")}
-              on={nightLight}
-              pressed={nightLight}
-              onClick={() => {
-                playBpSound("toggle");
-                fire("hw.setNightLight", { on: !nightLight });
               }}
             />
           )}
@@ -398,45 +384,87 @@ export function QuickAccessMenu({
                 ) : sysNotes.length === 0 && inbox.length === 0 ? (
                   <HubEmpty glyph="EA8F" title={t("caughtUp")} sub={tx("No notifications from Windows or your apps.")} />
                 ) : (
-                  mergeAlerts(inbox, sysNotes).slice(0, 40).map((row) =>
-                    row.kind === "sys" ? (
-                      <HubRow
-                        key={"w" + row.n.id}
-                        icon={<span className="bp-hub-sys-ic">{row.n.app.slice(0, 1).toUpperCase()}</span>}
-                        label={row.n.title}
-                        sub={<><span className="bp-hub-src">{row.n.app}</span>{row.n.text ? " · " + row.n.text : ""} · {row.n.when}</>}
-                      />
-                    ) : (
-                      <HubRow
-                        key={row.item.key}
-                        unread={!row.item.read}
-                        icon={<span style={{ color: row.item.color }}><Glyph code={row.item.glyph.charCodeAt(0).toString(16)} size={20} /></span>}
-                        label={row.item.title}
-                        sub={<><span className="bp-hub-src">Hybrid Launcher</span>{row.item.text ? " · " + row.item.text : ""} · {row.item.when}</>}
-                      />
-                    ),
-                  )
+                  <div className="bp-hub-alert-list">
+                    {mergeAlerts(inbox, sysNotes).slice(0, 40).map((row) =>
+                      row.kind === "sys" ? (
+                        <div key={"w" + row.n.id} className="bp-hub-alert-card">
+                          <span className="bp-hub-sys-ic">{row.n.app.slice(0, 1).toUpperCase()}</span>
+                          <div className="bp-hub-alert-copy">
+                            <div className="bp-hub-alert-top">
+                              <span className="bp-hub-alert-title">{row.n.title}</span>
+                              <span className="bp-hub-alert-when">{row.n.when}</span>
+                            </div>
+                            {row.n.text && <div className="bp-hub-alert-body">{row.n.text}</div>}
+                            <div className="bp-hub-alert-meta"><span>{row.n.app}</span></div>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          key={row.item.key}
+                          type="button"
+                          className={"bp-hub-alert-card" + (!row.item.read ? " unread" : "")}
+                          onClick={() => {
+                            if (row.item.clickable) {
+                              onClose();
+                              fire("shell.bigPicture", { on: false });
+                              fire("shell.inbox", { action: "open", key: row.item.key });
+                            }
+                          }}
+                        >
+                          <span className={"bp-hub-alert-ic" + (row.item.kind === "ach" ? " ach" : "")} style={row.item.kind === "ach" ? undefined : { color: row.item.color }}>
+                            <Glyph code={row.item.kind === "ach" ? "trophy" : row.item.glyph.charCodeAt(0).toString(16)} size={18} />
+                          </span>
+                          <div className="bp-hub-alert-copy">
+                            <div className="bp-hub-alert-top">
+                              <span className="bp-hub-alert-title">{row.item.title}</span>
+                              <span className="bp-hub-alert-when">{row.item.when}</span>
+                            </div>
+                            {row.item.text && <div className="bp-hub-alert-body">{row.item.text}</div>}
+                            <div className="bp-hub-alert-meta">
+                              {!row.item.read && <span className="bp-hub-alert-dot" />}
+                              <span>{row.item.kind === "ach" ? tx("Achievement") : "Hybrid Launcher"}</span>
+                            </div>
+                          </div>
+                        </button>
+                      ),
+                    )}
+                  </div>
                 )
               )}
               {alertScope === "launcher" && (inbox.length === 0 ? (
                 <HubEmpty glyph="EA8F" title={t("caughtUp")} sub={t("caughtUpBody")} />
               ) : (
-                inbox.slice(0, 25).map((item) => (
-                  <HubRow
-                    key={item.key}
-                    unread={!item.read}
-                    icon={<span style={{ color: item.color }}><Glyph code={item.glyph.charCodeAt(0).toString(16)} size={20} /></span>}
-                    label={item.title}
-                    sub={(item.text ? item.text + " · " : "") + item.when}
-                    onClick={() => {
-                      if (item.clickable) {
-                        onClose();
-                        fire("shell.bigPicture", { on: false });
-                        fire("shell.inbox", { action: "open", key: item.key });
-                      }
-                    }}
-                  />
-                ))
+                <div className="bp-hub-alert-list">
+                  {inbox.slice(0, 25).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className={"bp-hub-alert-card" + (!item.read ? " unread" : "")}
+                      onClick={() => {
+                        if (item.clickable) {
+                          onClose();
+                          fire("shell.bigPicture", { on: false });
+                          fire("shell.inbox", { action: "open", key: item.key });
+                        }
+                      }}
+                    >
+                      <span className={"bp-hub-alert-ic" + (item.kind === "ach" ? " ach" : "")} style={item.kind === "ach" ? undefined : { color: item.color }}>
+                        <Glyph code={item.kind === "ach" ? "trophy" : item.glyph.charCodeAt(0).toString(16)} size={18} />
+                      </span>
+                      <div className="bp-hub-alert-copy">
+                        <div className="bp-hub-alert-top">
+                          <span className="bp-hub-alert-title">{item.title}</span>
+                          <span className="bp-hub-alert-when">{item.when}</span>
+                        </div>
+                        {item.text && <div className="bp-hub-alert-body">{item.text}</div>}
+                        <div className="bp-hub-alert-meta">
+                          {!item.read && <span className="bp-hub-alert-dot" />}
+                          <span>{item.kind === "ach" ? tx("Achievement") : "Hybrid Launcher"}</span>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               ))}
             </>
           )}
@@ -579,18 +607,6 @@ export function QuickAccessMenu({
                       onClick={() => {
                         playBpSound("toggle");
                         void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn });
-                      }}
-                    />
-                  )}
-                  {nightLight !== null && nightLight !== undefined && (
-                    <HubRow
-                      glyph="E708"
-                      label={tx("Night light")}
-                      sub={tx("Warmer colours, easier on the eyes at night")}
-                      value={<span className={"bp-hub-switch-dot" + (nightLight ? " on" : "")}>{nightLight ? tx("On") : tx("Off")}</span>}
-                      onClick={() => {
-                        playBpSound("toggle");
-                        fire("hw.setNightLight", { on: !nightLight });
                       }}
                     />
                   )}

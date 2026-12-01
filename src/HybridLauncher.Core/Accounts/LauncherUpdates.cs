@@ -51,7 +51,7 @@ public static class LauncherUpdates
                 try { state = VdfNode.Parse(File.ReadAllText(acf)).Child("AppState"); } catch { continue; }
                 if (state?["appid"] is not { Length: > 0 } appId || state["installdir"] is not { Length: > 0 } dir) continue;
                 var folder = Path.Combine(steamapps, "common", dir);
-                if (!Directory.Exists(folder)) continue;
+                if (!GameUpdates.HasGameFiles(folder)) continue;
                 int.TryParse(state["StateFlags"], out var flags);
                 var depots = new Dictionary<uint, ulong>();
                 foreach (var (k, node) in state.Child("InstalledDepots")?.Children ?? [])
@@ -77,7 +77,7 @@ public static class LauncherUpdates
             var app = Str(r, "AppName");
             var main = Str(r, "MainGameAppName");
             if (app is null || !string.IsNullOrWhiteSpace(main) && !main.Equals(app, StringComparison.OrdinalIgnoreCase)) continue;
-            if (Str(r, "InstallLocation") is not { Length: > 0 } folder || !Directory.Exists(folder)) continue;
+            if (Str(r, "InstallLocation") is not { Length: > 0 } folder || !GameUpdates.HasGameFiles(folder)) continue;
             list.Add(new LauncherInstall(GameStore.Epic, "epic:" + app, Str(r, "DisplayName") ?? app, folder, Str(r, "AppVersionString"), item, new Dictionary<uint, ulong>(), false));
         }
         return list;
@@ -94,7 +94,7 @@ public static class LauncherUpdates
         {
             using var g = key.OpenSubKey(id);
             if (g is null || g.GetValue("dependsOn") is string dep && dep.Length > 0) continue;
-            if (g.GetValue("path") is not string folder || !Directory.Exists(folder)) continue;
+            if (g.GetValue("path") is not string folder || !GameUpdates.HasGameFiles(folder)) continue;
             var gameId = g.GetValue("gameID") as string ?? id;
             list.Add(new LauncherInstall(GameStore.Gog, "gog:" + gameId, g.GetValue("gameName") as string ?? Path.GetFileName(folder), folder, g.GetValue("ver") as string, g.Name, new Dictionary<uint, ulong>(), false));
         }

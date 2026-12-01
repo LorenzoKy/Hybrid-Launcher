@@ -22,7 +22,7 @@ internal static class PropsFeed
         WebBridge.On("props.pageSearch", async a => await PageSearchAsync(WebBridge.Str(a, "q")));
         WebBridge.On("props.pageSave", a => { PageSave(WebBridge.Str(a, "id"), WebBridge.Str(a, "appId"), WebBridge.Str(a, "name")); return Task.FromResult<JsonNode?>(new JsonObject { ["ok"] = true }); });
         WebBridge.On("art.state", async a => await ArtStateAsync(WebBridge.Str(a, "id")));
-        WebBridge.On("art.assets", async a => await AssetsAsync(WebBridge.Str(a, "id"), WebBridge.Str(a, "kind"), (int)WebBridge.Num(a, "page")));
+        WebBridge.On("art.assets", async a => await AssetsAsync(WebBridge.Str(a, "id"), WebBridge.Str(a, "kind"), (int)WebBridge.Num(a, "page"), WebBridge.Str(a, "types")));
         WebBridge.On("art.search", async a => await SearchAsync(WebBridge.Str(a, "text")));
         WebBridge.On("art.do", async a => await ArtDoAsync(WebBridge.Str(a, "id"), WebBridge.Str(a, "action"), WebBridge.Str(a, "kind"), a["files"] is JsonArray { Count: > 0 } dropped ? (string?)dropped[0] ?? "" : WebBridge.Str(a, "arg")));
         ArtOverrides.Changed += (id, _) => WebHost.Post("artChanged", new JsonObject { ["id"] = id });
@@ -280,7 +280,10 @@ internal static class PropsFeed
         long v = DateTime.UtcNow.Ticks;
         foreach (var (kind, name, hint, glyph) in Kinds)
         {
-            bool mine = ArtOverrides.Get(game.Id, kind) is not null;
+            var over = ArtOverrides.Get(game.Id, kind);
+            bool mine = over is not null;
+            string srcUrl = WebFiles.CoverVideoUrl(over)
+                ?? $"https://{WebHost.FilesHost}/art/{Uri.EscapeDataString(game.Id)}?k={kind}&v={v}";
             kinds.Add((JsonNode)new JsonObject
             {
                 ["kind"] = kind.ToString(),
@@ -290,7 +293,7 @@ internal static class PropsFeed
                 ["mine"] = mine,
                 ["source"] = mine ? L.T("Your pick") : L.T("From the store"),
                 ["pick"] = mine && SettingsOf(game)?.SgdbPicks.TryGetValue(kind.ToString(), out var pickId) == true ? pickId : null,
-                ["src"] = $"https://{WebHost.FilesHost}/art/{Uri.EscapeDataString(game.Id)}?k={kind}&v={v}",
+                ["src"] = srcUrl,
             });
         }
         string match = "";
@@ -339,7 +342,7 @@ internal static class PropsFeed
         return m;
     }
 
-    static async Task<JsonNode?> AssetsAsync(string id, string kind, int page)
+    static async Task<JsonNode?> AssetsAsync(string id, string kind, int page, string types = "static")
     {
         if (Find(id) is not { } game || !Enum.TryParse<ArtKind>(kind, out var k)) return null;
         try
@@ -347,7 +350,7 @@ internal static class PropsFeed
             if (!SteamGridDb.HasKey) return new JsonObject { ["needKey"] = true };
             var m = await MatchAsync(game);
             if (m is null) return new JsonObject { ["noMatch"] = true, ["status"] = L.T("SteamGridDB has no game by this name. Search for it.") };
-            var assets = await SteamGridDb.AssetsAsync(m.Id, k, page);
+            var assets = await SteamGridDb.AssetsAsync(m.Id, k, page, types: string.IsNullOrEmpty(types) ? "static" : types);
             var list = new JsonArray();
             foreach (var a in assets)
                 list.Add((JsonNode)new JsonObject
@@ -360,6 +363,7 @@ internal static class PropsFeed
                     ["tip"] = a.Author is { } by ? L.F("{0} × {1}, by {2}", a.Width, a.Height, by) : $"{a.Width} × {a.Height}",
                     ["author"] = a.Author is { } au ? L.F("by {0}", au) : null,
                     ["animated"] = a.Animated,
+                    ["isVideo"] = a.Thumb.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) || a.Url.EndsWith(".webm", StringComparison.OrdinalIgnoreCase),
                 });
             return new JsonObject
             {
@@ -404,6 +408,22 @@ internal static class PropsFeed
                     ArtOverrides.Set(game.Id, k, file);
                     SetPick(game, k, assetId);
                     Log.Info($"Artwork for {game.Name}: SteamGridDB {k}");
+                    break;
+                }
+                case "saveWebm":
+                {
+                    // arg: "assetId|base64Webm" (full-resolution WebM transcoded client-side via WebCodecs)
+                    var bar = arg.IndexOf('|');
+                    long? assetId = bar > 0 && long.TryParse(arg[..bar], out var aid) ? aid : null;
+                    var b64 = bar > 0 ? arg[(bar + 1)..] : arg;
+                    var bytes = Convert.FromBase64String(b64);
+                    if (bytes.Length > 24 * 1024 * 1024) throw new InvalidDataException(L.T("This file is too large (max 24 MB)."));
+                    if (!SteamGridDb.IsPicture(bytes)) throw new InvalidDataException(L.T("The download is not a picture."));
+                    var target = ArtOverrides.NewFile(game.Id, k, ".webm");
+                    await File.WriteAllBytesAsync(target, bytes);
+                    ArtOverrides.Set(game.Id, k, target);
+                    SetPick(game, k, assetId);
+                    Log.Info($"Artwork for {game.Name}: SteamGridDB {k} (GPU WebM, {bytes.Length / 1024} KB)");
                     break;
                 }
                 case "reset":

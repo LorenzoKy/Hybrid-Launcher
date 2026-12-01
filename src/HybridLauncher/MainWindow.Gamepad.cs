@@ -39,24 +39,55 @@ public sealed partial class MainWindow
     /// <summary>Settings → Features → Controller navigation was switched: the controller is read again, or left alone.</summary>
     public void GamepadSettingChanged() => _padApply?.Invoke();
 
+    /// <summary>Stops the 350 ms gamepad scan timer while hidden in tray (Home button has its own hook) and resumes on show.</summary>
+    internal void SetPadTrayPaused(bool paused)
+    {
+        if (paused)
+        {
+            _padScanTimer?.Stop();
+            StopPad();
+            _padHeld.Clear();
+            _padDir = null;
+        }
+        else if (!_closed)
+        {
+            _padScanTimer?.Start();
+            _padApply?.Invoke();
+        }
+    }
+
     Action? _padApply;
 
     /// <summary>The controller is being read (the self-test checks it stops when Controller navigation is off).</summary>
     bool PadReading => _padClock is not null;
     DispatcherQueueTimer? _padScanTimer;
     long _lastFocusReclaimTick;
+    long _strandedSinceTick;
+    bool _reclaimedThisLoss;
+    string _lastFgStateKey = "";
+    const long OverlayGoneDwellMs = 2200;
+    const long ReclaimCooldownMs = 4000;
+    const long MidNavQuietMs = 1500;
+
+    static bool HasLivePadActivity() =>
+        Helpers.XInputPad.HasAnyInput()
+        || (Helpers.DualSensePad.TryRead(out var ds) && ds.HasActivity)
+        || (AppState.Settings.XboxFseMode && Helpers.XboxHidPad.TryRead(out var xh) && xh.HasActivity);
 
     void StartGamepad()
     {
         // The controller is read at each refresh of the display (vsync), so right-stick scrolling moves once per frame shown, but
         // only while one is connected and the window is in front: behind another app (a game) it is never read anyway, so the
         // clock stops instead of waking the process for nothing.
-        bool front = IsForeground();
         bool? lastConnected = null;
         void Apply()
         {
+            bool fse = AppState.Settings.XboxFseMode;
             Helpers.DualSensePad.Refresh();
-            bool connected = Helpers.XInputPad.AnyConnected() || Helpers.DualSensePad.AnyConnected() || Gamepad.Gamepads.Count > 0;
+            if (fse) Helpers.XboxHidPad.Refresh();
+            else if (Helpers.XboxHidPad.AnyConnected()) Helpers.XboxHidPad.Stop();
+
+            bool connected = Helpers.XInputPad.AnyConnected() || Helpers.DualSensePad.AnyConnected() || (fse && Helpers.XboxHidPad.AnyConnected()) || Gamepad.Gamepads.Count > 0;
             PadConnected = connected;
             if (lastConnected != connected)
             {
@@ -66,25 +97,81 @@ public sealed partial class MainWindow
                 SettingsFeed.Changed();
             }
 
-            // Recover foreground cleanly when Big Picture is open and visible, and Windows left focus stranded
-            // on a closed/cloaked Game Bar or handheld overlay (with no game session running).
-            if (ShellFeed.IsBigPicture && !_hidden && Win32Host.Visible && !Win32Host.Minimized
-                && !IsForeground() && Helpers.FocusGuard.IsForegroundStranded())
+            bool isFg = IsForeground();
+
+            // Re-assert WebView2 keyboard focus when our window is foreground but the page lost focus (e.g., after Game Bar).
+            if (!_hidden && Win32Host.Visible && !Win32Host.Minimized && isFg && !Win32Host.HasWebFocus)
+                Win32Host.EnsureWebFocus(750, idle: true);
+
+            if (fse)
             {
+                var fgSnap = Helpers.FocusGuard.InspectForeground();
                 long nowTick = Environment.TickCount64;
-                if (nowTick - _lastFocusReclaimTick >= 1500)
+
+                string fgStateKey = isFg
+                    ? "ours"
+                    : fgSnap.IsOverlay
+                        ? $"overlay:{fgSnap.Process}:{fgSnap.Class}"
+                        : fgSnap.IsStranded
+                            ? $"stranded:{fgSnap.Process}:{fgSnap.Class}:{fgSnap.Visible}"
+                            : fgSnap.IsPassiveShell
+                                ? $"shell:{fgSnap.Process}:{fgSnap.Class}"
+                                : $"app:{fgSnap.Process}";
+                if (fgStateKey != _lastFgStateKey)
                 {
-                    _lastFocusReclaimTick = nowTick;
-                    Helpers.FocusGuard.Allow(1500);
-                    ToFront(Win32Host.Hwnd);
-                    Win32Host.Focus();
-                    Log.Info("Big Picture: reclaimed foreground after overlay closed");
+                    bool hadPrev = _lastFgStateKey.Length > 0;
+                    _lastFgStateKey = fgStateKey;
+                    if (isFg)
+                    {
+                        if (hadPrev) Log.Info("Foreground: HybridLauncher.exe (owner)");
+                    }
+                    else if (fgSnap.IsOverlay)
+                        Log.Info($"Foreground: yielded to shell overlay {fgSnap.Process} (class={fgSnap.Class})");
+                    else if (fgSnap.IsStranded)
+                        Log.Info($"Foreground: stranded on {fgSnap.Process} (class={fgSnap.Class}, visible={fgSnap.Visible}); waiting {OverlayGoneDwellMs} ms before reclaim");
+                    else if (fgSnap.IsPassiveShell)
+                        Log.Info($"Foreground: passive shell {fgSnap.Process} (class={fgSnap.Class})");
+                    else
+                        Log.Info($"Foreground: yielded to {fgSnap.Process} (class={fgSnap.Class})");
                 }
+
+                if (isFg || fgSnap.IsOverlay || !fgSnap.IsStranded)
+                {
+                    _strandedSinceTick = 0;
+                    _reclaimedThisLoss = false;
+                }
+                else
+                {
+                    if (_strandedSinceTick == 0) _strandedSinceTick = nowTick;
+                    if (ShellFeed.IsBigPicture && !_hidden && Win32Host.Visible && !Win32Host.Minimized && !_reclaimedThisLoss
+                        && nowTick - _strandedSinceTick >= OverlayGoneDwellMs
+                        && nowTick - _lastFocusReclaimTick >= ReclaimCooldownMs
+                        && Helpers.FocusGuard.MsSinceInput() >= MidNavQuietMs
+                        && !HasLivePadActivity())
+                    {
+                        _lastFocusReclaimTick = nowTick;
+                        _reclaimedThisLoss = true;
+                        _strandedSinceTick = 0;
+                        Helpers.FocusGuard.Allow(1500);
+                        ToFront(Win32Host.Hwnd);
+                        Win32Host.Focus();
+                        Log.Info($"Big Picture: reclaimed foreground after overlay closed (was {fgSnap.Process}, class={fgSnap.Class})");
+                    }
+                }
+
+                _padShellFront = ShellHoldsFront(fgSnap, nowTick);
+                Helpers.MediaPolicy.SetShellFront(!_hidden && Win32Host.Visible && !Win32Host.Minimized && (_padShellFront || fgSnap.IsOverlay || fgSnap.IsPassiveShell));
+            }
+            else
+            {
+                _strandedSinceTick = 0;
+                _reclaimedThisLoss = false;
+                _lastFgStateKey = "";
+                _padShellFront = false;
+                Helpers.MediaPolicy.SetShellFront(false);
             }
 
-            // Xbox Full Screen Experience: the window is shown full screen but Windows leaves the foreground on its shell.
-            _padShellFront = ShellHoldsFront();
-            bool active = front || IsForeground() || _padShellFront;
+            bool active = isFg || _padShellFront;
             // Turned off in Settings: never read, so a tool that maps the controller to the mouse is the only one acting on it.
             if (PadConnected && active && !_hidden && AppState.Settings.GamepadInput)
                 _padClock ??= Helpers.FrameClock.Subscribe(DispatcherQueue, ms => { _padMs = Math.Clamp(ms, 1, 50); PollPad(); });
@@ -96,8 +183,7 @@ public sealed partial class MainWindow
         Gamepad.GamepadRemoved += (_, _) => Changed();
         Win32Host.ActiveChanged += isFront =>
         {
-            front = isFront || IsForeground();
-            if (isFront) Win32Host.Focus();
+            if (isFront) Win32Host.EnsureWebFocus(250, idle: false);
             Apply();
         };
         Win32Host.StateChanged += Apply;
@@ -108,9 +194,9 @@ public sealed partial class MainWindow
         _padScanTimer.IsRepeating = true;
         _padScanTimer.Tick += (_, _) =>
         {
-            if (!_closed) Apply();
+            if (!_closed && !_hidden) Apply();
         };
-        _padScanTimer.Start();
+        if (!_hidden) _padScanTimer.Start();
         Changed();
     }
 
@@ -139,6 +225,17 @@ public sealed partial class MainWindow
         // alongside XInput (preferring whichever has active input so both Xbox and PlayStation pads can coexist seamlessly).
         bool hasDs = Helpers.DualSensePad.TryRead(out var ds);
         bool hasXs = Helpers.XInputPad.TryReadMerged(out var xs);
+        bool fse = AppState.Settings.XboxFseMode;
+        Helpers.XboxHidPad.State xh = default;
+        long xhActiveTick = 0;
+        bool hasHid = fse && Helpers.XboxHidPad.TryRead(out xh, out xhActiveTick);
+
+        bool xsAllZero = hasXs
+            && xs.Buttons == 0
+            && xs.LeftTrigger == 0 && xs.RightTrigger == 0
+            && xs.LX == 0 && xs.LY == 0 && xs.RX == 0 && xs.RY == 0;
+        bool useHid = fse && xsAllZero && hasHid
+            && (xh.HasActivity || (xhActiveTick > 0 && Environment.TickCount64 - xhActiveTick <= 500));
 
         if (hasDs && (!hasXs || ds.HasActivity))
         {
@@ -162,6 +259,32 @@ public sealed partial class MainWindow
             btnView = ds.Create;
             btnL3 = ds.L3;
             btnR3 = ds.R3;
+        }
+        else if (useHid)
+        {
+            // Fallback when XInput reports a connected pad with all-zero buttons/sticks/triggers in Windows 11 FSE
+            // while direct Raw HID has seen activity in the last 500 ms. XInput remains authoritative whenever it reports input.
+            ushort hb = xh.Buttons;
+            dUp = (hb & Helpers.XInputPad.DPadUp) != 0;
+            dDown = (hb & Helpers.XInputPad.DPadDown) != 0;
+            dLeft = (hb & Helpers.XInputPad.DPadLeft) != 0;
+            dRight = (hb & Helpers.XInputPad.DPadRight) != 0;
+            lx = xh.LX;
+            ly = xh.LY;
+            rx = xh.RX;
+            ry = xh.RY;
+            lt = xh.LT;
+            rt = xh.RT;
+            btnA = (hb & Helpers.XInputPad.A) != 0;
+            btnB = (hb & Helpers.XInputPad.B) != 0;
+            btnX = (hb & Helpers.XInputPad.X) != 0;
+            btnY = (hb & Helpers.XInputPad.Y) != 0;
+            btnLB = (hb & Helpers.XInputPad.LeftShoulder) != 0;
+            btnRB = (hb & Helpers.XInputPad.RightShoulder) != 0;
+            btnMenu = (hb & Helpers.XInputPad.Start) != 0;
+            btnView = (hb & Helpers.XInputPad.Back) != 0;
+            btnL3 = (hb & Helpers.XInputPad.LeftThumb) != 0;
+            btnR3 = (hb & Helpers.XInputPad.RightThumb) != 0;
         }
         else if (hasXs)
         {
@@ -266,6 +389,23 @@ public sealed partial class MainWindow
             });
         }
 
+        // During the controller test (Settings → Controller), the pad feeds the tester only: no navigation, actions, or scroll.
+        if (_padTester)
+        {
+            _padDir = null;
+            _padScrollKey = null;
+            if (_padDriving) DriveVertical(0);
+            if (_padDrivingX) DriveHorizontal(0);
+            if (now.Count > 0 || Math.Abs(rx) > StickDead || Math.Abs(ry) > StickDead)
+            {
+                Helpers.FocusGuard.NoteControllerInput();
+                if (!fg) ReclaimFromShell();
+            }
+            _padHeld.Clear();
+            _padHeld.UnionWith(now);
+            return;
+        }
+
         // Buttons act once per press. On a copy: a press can run a poll again inside Pad (2.3-rc.6, seen as "Collection was
         // modified" when A was pressed on the pop-up settings), which refills the shared list mid-loop.
         foreach (var k in now.ToArray())
@@ -286,6 +426,7 @@ public sealed partial class MainWindow
         {
             Helpers.FocusGuard.NoteControllerInput();
             if (!fg) ReclaimFromShell();
+            else if (!Win32Host.HasWebFocus) Win32Host.EnsureWebFocus(750, idle: false);
         }
         _padHeld.Clear();
         _padHeld.UnionWith(now);
@@ -339,26 +480,31 @@ public sealed partial class MainWindow
     bool _padShellLogged;
     long _padShellReclaimTick;
 
-    bool ShellHoldsFront()
+    bool ShellHoldsFront(Helpers.FocusGuard.ForegroundSnapshot fgSnap, long nowTick)
     {
+        if (!AppState.Settings.XboxFseMode) return false;
         if (_closed || _hidden || !Win32Host.Visible || Win32Host.Minimized) return false;
         if (!ShellFeed.IsBigPicture && !Win32Host.Maximized && !Helpers.FocusGuard.FullScreen(Win32Host.Hwnd)) return false;
-        if (!Helpers.FocusGuard.ShellHoldsForeground(out var name)) return false;
-        _padShellName = name;
+        if (fgSnap.IsOverlay || !fgSnap.IsPassiveShell) return false;
+        if (fgSnap.IsStranded && (_strandedSinceTick == 0 || nowTick - _strandedSinceTick < OverlayGoneDwellMs)) return false;
+        _padShellName = fgSnap.Process;
         return true;
     }
 
-    /// <summary>Controller input while the shell holds the foreground: the window asks for it (at most every 1.5 s), so the
-    /// keyboard and the page's focus follow too. Reading goes on either way.</summary>
+    /// <summary>Controller input while a passive shell holds the foreground in FSE mode: never reclaim while a real shell overlay is on screen or before dwell expires.</summary>
     void ReclaimFromShell()
     {
+        if (!AppState.Settings.XboxFseMode) return;
+        var snap = Helpers.FocusGuard.InspectForeground();
+        if (snap.IsOverlay || !snap.IsPassiveShell) return;
+        long nowTick = Environment.TickCount64;
+        if (snap.IsStranded && (_strandedSinceTick == 0 || nowTick - _strandedSinceTick < OverlayGoneDwellMs)) return;
         if (!_padShellLogged)
         {
             _padShellLogged = true;
-            Log.Info($"Controller: read while {_padShellName} holds the foreground (Xbox Full Screen Experience or shell)");
+            Log.Info($"Controller: read while {snap.Process} holds the foreground (passive shell)");
         }
-        long nowTick = Environment.TickCount64;
-        if (nowTick - _padShellReclaimTick < 1500) return;
+        if (nowTick - _padShellReclaimTick < ReclaimCooldownMs) return;
         _padShellReclaimTick = nowTick;
         Helpers.FocusGuard.Allow(1500);
         ToFront(Win32Host.Hwnd);

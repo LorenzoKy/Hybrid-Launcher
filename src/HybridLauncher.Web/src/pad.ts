@@ -3,8 +3,8 @@
 // console does), presses, closes, steps through tabs and scrolls with the same glide as the mouse wheel. While the
 // controller is in use the focused control wears a ring (body.pad-focus); the mouse takes it away again.
 import { closeTopLayer, fire } from "./bridge";
-import { playBpSound } from "./bigpicture/bpAudio";
-import { bpCancelScroll } from "./bigpicture/bpPad";
+import { noteBpPadInput, playBpSound } from "./bigpicture/bpAudio";
+import { bpCancelScroll, bpPadCaptured } from "./bigpicture/bpPad";
 
 type PadEvent = {
   move?: "up" | "down" | "left" | "right";
@@ -142,12 +142,30 @@ function move(dir: NonNullable<PadEvent["move"]>) {
         if (hit) { playBpSound("nav"); focusEl(hit); return; }
       }
     }
-    if (cur.closest(".settings-rail")) {
-      const body = document.querySelector<HTMLElement>(".settings-body");
+    if (cur.closest(".settings-nav, .settings-rail")) {
+      const body = document.querySelector<HTMLElement>(".page:not(.hidden) .settings-body");
       if (body) {
         const bodyItems = Array.from(body.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(visible);
         const hit = nearest(rect, "right", bodyItems, cur) ?? bodyItems[0];
         if (hit) { playBpSound("nav"); focusEl(hit); return; }
+      }
+    }
+  }
+
+  // Keep Up/Down inside the current vertically scrollable pane (e.g. .settings-body, .sidebar) while it still has
+  // content in that direction, instead of jumping sideways into another column's rail.
+  if (dir === "up" || dir === "down") {
+    const pane = scrollableAncestor(cur);
+    if (pane) {
+      const paneItems = Array.from(pane.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(visible);
+      const hit = nearest(rect, dir, paneItems, cur);
+      if (hit) { playBpSound("nav"); focusEl(hit); return; }
+      const canScroll = dir === "down"
+        ? pane.scrollTop + pane.clientHeight < pane.scrollHeight - 4
+        : pane.scrollTop > 4;
+      if (canScroll) {
+        pane.scrollBy({ top: dir === "down" ? 260 : -260, behavior: "smooth" });
+        return;
       }
     }
   }
@@ -201,12 +219,42 @@ function isVertScrollable(el: HTMLElement): boolean {
   return el.scrollHeight > el.clientHeight + 8;
 }
 
+function scrollableAncestor(el: HTMLElement | null): HTMLElement | null {
+  const layer = scope() as HTMLElement;
+  for (let p: HTMLElement | null = el; p && p !== layer.parentElement; p = p.parentElement) {
+    if (isVertScrollable(p)) return p;
+  }
+  return null;
+}
+
+function activePageScroller(layer: HTMLElement): HTMLElement | null {
+  const activePage = layer.querySelector<HTMLElement>(".page:not(.hidden)")
+    ?? document.querySelector<HTMLElement>(".page:not(.hidden)");
+  if (!activePage) return null;
+  for (const sel of [".settings-body", ".page-scroll"]) {
+    const el = activePage.querySelector<HTMLElement>(sel);
+    if (el && isVertScrollable(el)) return el;
+  }
+  if (isVertScrollable(activePage)) return activePage;
+  let best: HTMLElement | null = null;
+  let bestArea = 0;
+  for (const el of activePage.querySelectorAll<HTMLElement>("*")) {
+    if (el.closest(".settings-nav, .settings-rail") || !isVertScrollable(el)) continue;
+    const r = el.getBoundingClientRect();
+    const area = r.width * r.height;
+    if (area > bestArea) { bestArea = area; best = el; }
+  }
+  return best;
+}
+
 function scroller(): HTMLElement | null {
   const layer = scope() as HTMLElement;
   const cur = current();
   const start = cur && layer.contains(cur) ? cur : null;
-  for (let el: HTMLElement | null = start; el && el !== layer.parentElement; el = el.parentElement) {
-    if (isVertScrollable(el)) return el;
+  // When focused on Settings' left navigation rail, right-stick / LT / RT scroll the Settings content pane.
+  if (start && !start.closest(".settings-nav, .settings-rail")) {
+    const anc = scrollableAncestor(start);
+    if (anc) return anc;
   }
   if (layer.classList.contains("bp-qam")) {
     const q = layer.querySelector<HTMLElement>(".bp-qam-body");
@@ -220,9 +268,9 @@ function scroller(): HTMLElement | null {
   if (layer.classList.contains("bp-root")) {
     return layer.querySelector<HTMLElement>(".bp-main");
   }
-  const pageEl = layer.querySelector<HTMLElement>(".page:not(.hidden) .page-scroll, .page:not(.hidden)");
-  if (pageEl && isVertScrollable(pageEl)) return pageEl;
-  return document.querySelector<HTMLElement>(".bp-main, .page:not(.hidden) .page-scroll, .page:not(.hidden)");
+  const pageScroller = activePageScroller(layer);
+  if (pageScroller) return pageScroller;
+  return document.querySelector<HTMLElement>(".bp-main, .page:not(.hidden) .settings-body, .page:not(.hidden) .page-scroll, .page:not(.hidden)");
 }
 
 let driveRate = 0;
@@ -314,7 +362,13 @@ function page(share: number) {
 }
 
 export function onPad(e: PadEvent) {
+  if (bpPadCaptured()) {
+    drive(0);
+    driveX(0);
+    return;
+  }
   document.body.classList.add("pad-focus");
+  noteBpPadInput();
   const inBp = !!document.querySelector(".bp-root");
   if (e.qam && inBp) {
     window.dispatchEvent(new CustomEvent("bp-pad", { detail: { qam: true } }));

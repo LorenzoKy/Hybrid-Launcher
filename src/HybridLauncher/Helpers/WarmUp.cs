@@ -54,8 +54,9 @@ public static class WarmUp
         foreach (var game in games)
         {
             if (App.ShuttingDown) return done;
-            // Nothing while a game is being played.
-            while (MediaPolicy.GameRunning && !App.ShuttingDown) await Task.Delay(TimeSpan.FromSeconds(10));
+            // Nothing while a game is being played, while hidden in tray, or while offline.
+            while ((MediaPolicy.GameRunning || MediaPolicy.WindowHidden || !Core.Net.NetworkState.IsOnline) && !App.ShuttingDown)
+                await Task.Delay(TimeSpan.FromSeconds(10));
             await gate.WaitAsync();
             tasks.Add(Task.Run(async () =>
             {

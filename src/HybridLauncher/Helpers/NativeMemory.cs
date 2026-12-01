@@ -27,7 +27,18 @@ static class NativeMemory
     public static void Start()
     {
         _baseline = Private();
-        _timer = new System.Threading.Timer(_ => Tick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(3));
+        _timer = new System.Threading.Timer(_ => Tick(), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30));
+        MediaPolicy.Changed += UpdateTimer;
+        UpdateTimer();
+    }
+
+    static void UpdateTimer()
+    {
+        if (_timer is null) return;
+        if (MediaPolicy.WindowHidden)
+            _timer.Change(Timeout.Infinite, Timeout.Infinite);
+        else
+            _timer.Change(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
     static long Private()

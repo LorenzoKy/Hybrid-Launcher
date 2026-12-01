@@ -14,6 +14,8 @@ public static class MediaPolicy
     static DispatcherQueue? _ui;
     static bool _windowHidden;
     static bool _background;
+    static bool _windowActive = true;
+    static bool _shellFront;
 
     /// <summary>Raised on the UI thread whenever <see cref="MayAutoplay"/> or <see cref="Effects"/> may have changed.</summary>
     public static event Action? Changed;
@@ -41,10 +43,16 @@ public static class MediaPolicy
     public static bool MayLoop => Effects && !GameRunning && !_windowHidden && !InBackground;
 
     /// <summary>
+    /// True while Xbox FSE mode is enabled and a shell surface holds the foreground over our visible window (no game running):
+    /// treated as foreground so EcoQoS and background rest never throttle Big Picture audio while navigating.
+    /// </summary>
+    static bool IsShellFrontEffective() => !_windowHidden && !GameRunning && AppState.Settings.XboxFseMode && _shellFront;
+
+    /// <summary>
     /// The window is on screen but another app is in front, and the background saver is on (Settings → Graphics): the moving clips
     /// and muted trailers pause and nothing polls, until it is in front again.
     /// </summary>
-    public static bool InBackground => _background && !_windowHidden && AppState.Settings.BackgroundSaver;
+    public static bool InBackground => _background && !IsShellFrontEffective() && !_windowHidden && AppState.Settings.BackgroundSaver;
 
     /// <summary>Nobody is working with the window (hidden, minimized or behind another app): timers that refresh what it shows can rest.</summary>
     public static bool Quiet => _windowHidden || InBackground;
@@ -64,7 +72,11 @@ public static class MediaPolicy
         _ui = DispatcherQueue.Main;
         _windowHidden = hidden;
         // Shown, hidden, minimized: MainWindow says so (SetWindowHidden) from the window's own state.
-        Web.Win32Host.ActiveChanged += front => SetBackground(!front);
+        Web.Win32Host.ActiveChanged += front =>
+        {
+            _windowActive = front;
+            SetBackground(!front && !IsShellFrontEffective());
+        };
         Downloads.Changed += () => Post(UpdateEfficiency);
         // 2.3.1: in front but nobody using the PC for a minute: the pages not touched go back to Windows once per idle stretch.
         _idleTimer = _ui.CreateTimer();
@@ -81,7 +93,7 @@ public static class MediaPolicy
             if (idle > ReleaseAfter.TotalMilliseconds && !releasedThisStretch) { releasedThisStretch = trimmedThisStretch = true; App.Window?.ReleaseIdle(); Efficiency.TrimWorkingSet(); }
             else if (idle > 120000 && !trimmedThisStretch) { trimmedThisStretch = true; Efficiency.TrimWorkingSet(); }
         };
-        idleTimer.Start();
+        if (!hidden) idleTimer.Start();
         GameSessions.Changed += _ => Post(() =>
         {
             bool running = GameSessions.Active().Count > 0;
@@ -113,6 +125,46 @@ public static class MediaPolicy
     /// a window that was never shown (a start with Windows) raises no visibility event when it first opens.</summary>
     public static void SetWindowHidden(bool hidden) => SetHidden(hidden);
 
+    /// <summary>
+    /// A game window is open and Hybrid Launcher stepped to the tray: turn on Efficiency Mode immediately, then release WebView
+    /// memory and trim the working set shortly after so the launcher takes almost nothing while playing.
+    /// </summary>
+    public static void EnterGameEfficiency() => Post(() =>
+    {
+        if (!_windowHidden)
+        {
+            _windowHidden = true;
+            _idleTimer?.Stop();
+            Log.Info("Media policy: game window ready, entering efficiency mode");
+        }
+        int token = ++_hiddenToken;
+        UpdateEfficiency();
+        Raise();
+        if (_ui is not null)
+        {
+            Later.Run(_ui, TimeSpan.FromSeconds(2.5), () =>
+            {
+                if (_windowHidden && token == _hiddenToken && Downloads.ActiveCount == 0 && _awake == 0)
+                {
+                    App.Window?.ReleaseIdle();
+                    Efficiency.TrimWorkingSet();
+                }
+            });
+        }
+    });
+
+    /// <summary>Shell / FSE holds the foreground while our window stays visible: keep foreground audio/QoS policy active.</summary>
+    public static void SetShellFront(bool shellFront) => Post(() =>
+    {
+        bool effective = shellFront && AppState.Settings.XboxFseMode;
+        if (effective == _shellFront) return;
+        _shellFront = effective;
+        if (effective) SetBackground(false);
+        else if (!_windowActive) SetBackground(true);
+        UpdateEfficiency();
+        Raise();
+    });
+
     static int _hiddenToken;
 
     static void SetHidden(bool hidden)
@@ -120,6 +172,8 @@ public static class MediaPolicy
         if (hidden == _windowHidden) return;
         Log.Info($"Media policy: window {(hidden ? "hidden" : "shown")}");
         _windowHidden = hidden;
+        if (hidden) _idleTimer?.Stop();
+        else _idleTimer?.Start();
         int token = ++_hiddenToken;
         if (!hidden) Post(() => App.Window?.ResumeAfterIdle());
         UpdateEfficiency();
@@ -140,7 +194,10 @@ public static class MediaPolicy
         int token = ++_bgToken;
         if (background && _ui is not null)
         {
-            Later.Run(_ui, TimeSpan.FromMilliseconds(1500), () => { if (token == _bgToken) ApplyBackground(true); });
+            Later.Run(_ui, TimeSpan.FromMilliseconds(1500), () =>
+            {
+                if (token == _bgToken && !IsShellFrontEffective()) ApplyBackground(true);
+            });
             return;
         }
         ApplyBackground(background);
@@ -148,6 +205,7 @@ public static class MediaPolicy
 
     static void ApplyBackground(bool background)
     {
+        if (background && IsShellFrontEffective()) return;
         if (background == _background) return;
         _background = background;
         if (!background) Post(() => App.Window?.ResumeAfterIdle());

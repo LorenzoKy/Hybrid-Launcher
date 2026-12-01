@@ -175,7 +175,7 @@ internal static class SettingsFeed
         var coverTags = new JsonArray();
         foreach (var (key, label) in AppSettings.CoverTagKinds)
         {
-            bool on = key == "tech" ? S.ShowCoverTags : !S.HiddenCoverTags.Contains(key);
+            bool on = key == "tech" ? S.ShowCoverTags : key == "deck" ? S.ShowDeckCoverBadge : !S.HiddenCoverTags.Contains(key);
             coverTags.Add((JsonNode)new JsonObject { ["key"] = key, ["label"] = L.T(label), ["on"] = on });
         }
 
@@ -327,6 +327,7 @@ internal static class SettingsFeed
 
         // ---- Notifications ----
         var follow = S.OptiFollow.Select(k => OptiUpdates.Name(k, S)).ToList();
+        int modFollowCount = Core.Mods.ModUpdates.FollowedGameCount(S);
 
         // ---- Cloud ----
         var cs = CloudSaves.Settings;
@@ -381,6 +382,7 @@ internal static class SettingsFeed
                 ["startWithWindows"] = S.StartWithWindows,
                 ["startOpensWindow"] = S.StartOpensWindow,
                 ["startInBigPicture"] = S.StartInBigPicture,
+                ["xboxFseMode"] = S.XboxFseMode,
                 ["tabs"] = tabsArr,
                 ["showCoverOverlays"] = S.ShowCoverOverlays,
                 ["coverTags"] = coverTags,
@@ -490,6 +492,12 @@ internal static class SettingsFeed
                     : L.F("New versions of the builds you follow: {0}. Following is chosen in a game's OptiScaler tab.", string.Join(", ", follow)),
                 ["optiInbox"] = !S.InboxOff.Contains(Inbox.Opti),
                 ["optiPopup"] = !S.PopupOff.Contains(Inbox.Opti),
+                ["modsFollowCount"] = modFollowCount,
+                ["modsFollowText"] = modFollowCount == 0
+                    ? L.T("You follow no per-game mods. Turn on Notifications on ReShade, RenoDX, Luma or DXVK in a game's Mods tab.")
+                    : L.N(modFollowCount, "Checking ReShade, RenoDX, Luma and DXVK updates for {0} game.", "Checking ReShade, RenoDX, Luma and DXVK updates for {0} games."),
+                ["modsInbox"] = !S.InboxOff.Contains(Inbox.Mods),
+                ["modsPopup"] = !S.PopupOff.Contains(Inbox.Mods),
                 ["ultraInbox"] = !S.InboxOff.Contains(Inbox.Ultra),
                 ["ultraPopup"] = S.UltraPlusNotify,
                 ["appInbox"] = !S.InboxOff.Contains(Inbox.App),
@@ -618,6 +626,10 @@ internal static class SettingsFeed
                 break;
             case "startOpensWindow": S.StartOpensWindow = on; break;
             case "startInBigPicture": S.StartInBigPicture = on; break;
+            case "xboxFseMode":
+                S.XboxFseMode = on;
+                App.Window?.GamepadSettingChanged();
+                break;
             case "tabToggle":
                 if (on) S.HiddenTabs.Remove(sub); else S.HiddenTabs.Add(sub);
                 if (GameTabs.All.All(x => S.HiddenTabs.Contains(x.Id))) S.HiddenTabs.Remove("overview");
@@ -926,6 +938,11 @@ internal static class SettingsFeed
                 S.OptiFollow.Clear();
                 SettingsStore.Save();
                 w?.OptiFollowChanged();
+                break;
+            case "stopModsFollow":
+                Core.Mods.ModUpdates.ClearAll(S);
+                SettingsStore.Save();
+                w?.ModFollowChanged();
                 break;
             case "oneDriveSetup":
                 if (OneDrive.AppPath() is { } odExe) Ui.Open(odExe);

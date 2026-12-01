@@ -61,7 +61,7 @@ public static class GameUpdater
     public static async Task<int> CheckNowAsync(bool evenIfOff = false, bool? start = null)
     {
         var settings = AppState.Settings;
-        if (_checking || !evenIfOff && !settings.AutoUpdateGames || !AnyStore(settings)) return 0;
+        if (_checking || !Core.Net.NetworkState.IsOnline || !AnyStore(settings)) return 0;
         _checking = true;
         RaiseChanged();
         try
@@ -71,7 +71,7 @@ public static class GameUpdater
             var launcher = await Task.Run(() => LauncherUpdates.CheckAsync(OwnedLibrary.Find, CancellationToken.None));
             _lastFull = DateTime.UtcNow;
             _checking = false;
-            // A manual "Check now" in Settings starts what it finds, like the timer with automatic updates on.
+            // Always populate Available; AutoUpdateGames controls only whether downloads start automatically.
             return Take(direct, launcher, start: start ?? (settings.AutoUpdateGames || evenIfOff), replace: true);
         }
         catch (Exception ex)
@@ -88,7 +88,7 @@ public static class GameUpdater
     /// <summary>Downloads opened: a check when the last one is more than a few minutes old (updates start if automatic updates are on).</summary>
     public static async Task CheckIfStaleAsync()
     {
-        if (_checking || DateTime.UtcNow - _lastFull < PageAge || !AnyStore(AppState.Settings)) return;
+        if (_checking || !Core.Net.NetworkState.IsOnline || DateTime.UtcNow - _lastFull < PageAge || !AnyStore(AppState.Settings)) return;
         var settings = AppState.Settings;
         _checking = true;
         RaiseChanged();
@@ -111,6 +111,7 @@ public static class GameUpdater
     /// <summary>A game's page opened: that game alone is checked (at most every few minutes per game).</summary>
     public static async Task CheckGameAsync(string id)
     {
+        if (!Core.Net.NetworkState.IsOnline) return;
         if (!id.StartsWith("steam:", StringComparison.OrdinalIgnoreCase) && !id.StartsWith("epic:", StringComparison.OrdinalIgnoreCase) && !id.StartsWith("gog:", StringComparison.OrdinalIgnoreCase)) return;
         var settings = AppState.Settings;
         if (!AnyStore(settings)) return;

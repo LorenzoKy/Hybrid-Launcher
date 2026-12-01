@@ -28,6 +28,10 @@ public static class GameSessions
         public GameRunState State;
         public DateTime StartedAt;
         public DateTime? RunningSince;
+        /// <summary>First time a non-helper process under the game's folder was seen during Starting.</summary>
+        public DateTime? ProcessSeenAt;
+        /// <summary>First time a real game window (not a splash/helper) was seen open during Starting.</summary>
+        public DateTime? WindowSeenAt;
         /// <summary>When the game was first seen running (UTC); RunningSince moves on as the minutes are counted.</summary>
         public DateTime? FirstRunning;
         public double PendingMinutes;
@@ -303,6 +307,81 @@ public static class GameSessions
             || name.Contains("redist", StringComparison.OrdinalIgnoreCase);
     }
 
+    static bool IsSplashOrWrapper(string exe)
+    {
+        var name = Path.GetFileNameWithoutExtension(exe);
+        return IsHelperExe(exe) || name.Contains("easyanticheat", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("start_protected_game", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("battleye", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("beclient", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("beservice", StringComparison.OrdinalIgnoreCase);
+    }
+
+    delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsWindowVisible(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsIconic(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(nint hwnd, out uint lpdwProcessId);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetWindowRect(nint hwnd, out RECT rect);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetClassName(nint hwnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern nint GetWindowLongPtr(nint hwnd, int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct RECT { public int Left, Top, Right, Bottom; }
+
+    /// <summary>
+    /// True when a real game process under <paramref name="dir"/> owns a visible, non-tiny top-level window (excludes tiny splashes,
+    /// anti-cheat popups, console windows, and cloaked helpers), so Hybrid Launcher stays open until the game window appears.
+    /// </summary>
+    static bool HasOpenGameWindow(string dir)
+    {
+        var pids = new HashSet<uint>();
+        foreach (var p in Under(dir, helpers: false))
+        {
+            using (p)
+            {
+                if (PathOf(p) is { } path && !IsSplashOrWrapper(path)) pids.Add((uint)p.Id);
+            }
+        }
+        if (pids.Count == 0) return false;
+
+        bool found = false;
+        EnumWindows((hwnd, lParam) =>
+        {
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
+            _ = GetWindowThreadProcessId(hwnd, out uint pid);
+            if (!pids.Contains(pid)) return true;
+            if (DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            if (!GetWindowRect(hwnd, out var rect)) return true;
+            int w = rect.Right - rect.Left, h = rect.Bottom - rect.Top;
+            if (w < 360 || h < 220) return true;
+            long exStyle = GetWindowLongPtr(hwnd, -20).ToInt64();
+            if ((exStyle & 0x00000080L) != 0 && (w < 640 || h < 400)) return true; // WS_EX_TOOLWINDOW small splash
+            var cls = new System.Text.StringBuilder(64);
+            if (GetClassName(hwnd, cls, cls.Capacity) > 0 && cls.ToString().Equals("ConsoleWindowClass", StringComparison.Ordinal)) return true;
+            found = true;
+            return false;
+        }, 0);
+        return found;
+    }
+
     /// <summary>A folder that can be one game's: not the top of a drive and not a library root like "D:\Games".</summary>
     static bool IsGameFolder(string dir) => dir.Length > 3 && dir.Count(c => c == '\\') >= 2;
 
@@ -457,7 +536,7 @@ public static class GameSessions
 
     static void EnsureTimer()
     {
-        lock (Sessions) _timer ??= new Timer(_ => Tick(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+        lock (Sessions) _timer ??= new Timer(_ => Tick(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }
 
     /// <summary>One look at every watched game: started, still running, or gone.</summary>
@@ -476,10 +555,18 @@ public static class GameSessions
                 switch (s.State)
                 {
                     case GameRunState.Starting when running is not null:
+                        s.ProcessSeenAt ??= now;
+                        bool windowOpen = AppInfo.AgentTest || HasOpenGameWindow(s.Dir);
+                        if (windowOpen) s.WindowSeenAt ??= now;
+                        else s.WindowSeenAt = null;
+                        bool ready = windowOpen && (AppInfo.AgentTest || (now - s.WindowSeenAt!.Value) >= TimeSpan.FromMilliseconds(850));
+                        bool fallback = (now - s.ProcessSeenAt.Value) >= TimeSpan.FromSeconds(30);
+                        if (!ready && !fallback) break;
+
                         s.State = GameRunState.Running;
                         s.RunningSince = s.FirstRunning = now;
                         s.Process = running;
-                        Log.Info($"Session: {s.Game.Name} is running ({running})");
+                        Log.Info($"Session: {s.Game.Name} is running ({running}, {(ready ? "window open" : "process timeout fallback")})");
                         // Last played for every store (Steam's own date comes late); the time stays Steam's to count.
                         OnUi(() =>
                         {
@@ -492,6 +579,8 @@ public static class GameSessions
                         break;
 
                     case GameRunState.Starting:
+                        s.ProcessSeenAt = null;
+                        s.WindowSeenAt = null;
                         // Launchers (Steam, Epic, GOG Galaxy) can take a while to start the game itself; past 5 minutes it did not start.
                         if (now - s.StartedAt > TimeSpan.FromMinutes(5)) End(s, "never started");
                         break;

@@ -48,17 +48,17 @@ internal static class RunInfo
     /// <summary>The card: { verdict, title, sub, rows[{kind,label,have,delta,tone}] }, or null without requirements.</summary>
     public static JsonObject? Card(StoreDetails? store, bool installed, string? folder)
     {
-        if (store is null || store.Minimum.Count == 0) return null;
+        if (store is null || (store.Minimum.Count == 0 && store.Recommended.Count == 0)) return null;
         var space = installed ? null : FreeSpace(folder);
         var r = RunCheck.Check(store.Minimum, store.Recommended, RunCheck.ThisPc(), space?.Gb, installed);
         if (r.Rows.Count == 0) return null;
         var below = r.Rows.Where(x => x.Tone == RunTone.Bad && x.Kind != "disk").Select(x => PartName(x.Kind)).ToList();
         var (title, sub) = r.Verdict switch
         {
-            RunVerdict.Great => (L.T("Runs great on this PC"), L.T("Above the recommended specs")),
-            RunVerdict.Well => (L.T("Runs well on this PC"), L.T("Above the minimum on graphics and processor")),
-            RunVerdict.Close => (L.T("Close to the minimum"), L.T("It should start; lower settings may be needed")),
-            RunVerdict.Below => (L.T("Below the minimum"), below.Count > 0 ? L.F("{0} under what the game asks for", string.Join(", ", below)) : L.T("Some parts are under what the game asks for")),
+            RunVerdict.Great => (L.T("Meets recommended specs"), L.T("Above the recommended specs")),
+            RunVerdict.Well => (L.T("Meets minimum specs"), r.UsedRecommended ? L.T("Meets minimum specs, below recommended") : L.T("Above the minimum on graphics and processor")),
+            RunVerdict.Close => (L.T("Near minimum specs"), L.T("Lower settings may be needed")),
+            RunVerdict.Below => (L.T("Below minimum specs"), below.Count > 0 ? L.F("{0} under what the game asks for", string.Join(", ", below)) : L.T("Some parts are under what the game asks for")),
             _ => (L.T("Can't tell yet"), L.T("The store lists parts Hybrid Launcher does not know")),
         };
         var rows = new JsonArray();
@@ -71,6 +71,7 @@ internal static class RunInfo
             {
                 "enough" => L.T("Enough"),
                 "fits" => L.T("Fits"),
+                var s when s.StartsWith("minok:") => L.F("Min ok · {0} rec", s[6..]),
                 var s when s.StartsWith("short:") => L.F("{0} short", s[6..]),
                 var s when s.StartsWith("more:") => L.F("Needs {0} more", s[5..]),
                 var s => s,
@@ -85,7 +86,7 @@ internal static class RunInfo
         return new JsonObject
         {
             ["verdict"] = Verdict(r.Verdict), ["title"] = title, ["sub"] = sub, ["rows"] = rows,
-            ["aside"] = r.AboveRecommended ? L.T("This PC vs recommended") : L.T("This PC vs minimum"),
+            ["aside"] = r.UsedRecommended ? L.T("This PC vs recommended") : L.T("This PC vs minimum"),
         };
     }
 
