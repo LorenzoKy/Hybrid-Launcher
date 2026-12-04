@@ -299,6 +299,29 @@ function TextValue({ e, c }: { e: Setting; c: Extract<Ctl, { t: "text" }> }) {
 
 // ---------- Quick Panel ----------
 
+/** Crisp 2×2 command-bento Quick Panel icon with top-right spark tile. */
+export function QuickPanelIcon({ size = 26, color }: { size?: number; color?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color ?? "currentColor"}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ display: "block", flexShrink: 0, overflow: "visible" }}
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="8" height="8" rx="2.2" />
+      <rect x="3" y="13" width="8" height="8" rx="2.2" />
+      <rect x="13" y="13" width="8" height="8" rx="2.2" />
+      <path d="M17.5 2.8l-1.9 3.6h3.2l-1.9 3.6" fill="none" strokeWidth={2} />
+    </svg>
+  );
+}
+
 function QuickPanel({ gameId, d }: { gameId: string; d: IniData }) {
   const q = d.quick;
   const [custom, setCustom] = useState(false);
@@ -314,10 +337,9 @@ function QuickPanel({ gameId, d }: { gameId: string; d: IniData }) {
   return (
     <section id="sec-opti-quickpanel" className="gp-card">
       <div className="ini-head" style={{ padding: 0 }}>
-        <span className="ini-tile" style={{ color: tint("Gold") }}><GI code="E945" size={23} /></span>
+        <span className="ini-tile qp-tile" style={{ color: tint("Gold") }}><QuickPanelIcon size={28} /></span>
         <div className="grow">
           <div className="gp-h">{t("qpTitle")}</div>
-          <div className="settings-row-desc">{t("qpHint")}</div>
         </div>
         {q.entries && (
           <span style={{ position: "relative" }}>

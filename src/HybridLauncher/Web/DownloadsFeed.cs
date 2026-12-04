@@ -32,6 +32,7 @@ internal static class DownloadsFeed
         WebBridge.On("dl.startNow", a => Job(a, Downloads.StartNow));
         WebBridge.On("dl.remove", a => Job(a, Downloads.Remove));
         WebBridge.On("dl.cancel", a => { if (Downloads.Find(WebBridge.Str(a, "id")) is { } j) _ = CancelAsync(j); });
+        WebBridge.On("dl.retry", a => { if (OwnedLibrary.Find(WebBridge.Str(a, "id")) is { } g) OwnedLibrary.Install(g, Changed); });
         WebBridge.On("dl.clear", _ => Downloads.ClearFinished());
         WebBridge.On("dl.updateAll", _ => GameUpdater.StartAll());
         WebBridge.On("dl.update", a =>
@@ -307,6 +308,8 @@ internal static class DownloadsFeed
             {
                 if (j.State == DownloadState.Waiting) w.Add(L.T("confirm the install in the launcher"));
                 if (j.State == DownloadState.Paused) w.Add(L.T("paused or waiting its turn in the launcher"));
+                if (j.State == DownloadState.Failed && j.NotConfirmed) w.Add(L.T("install was not confirmed or was cancelled in the launcher"));
+                else if (j.State == DownloadState.Failed && j.CancelRequested) w.Add(L.T("cancelled in the launcher"));
             }
             if (!forHero) w.Insert(0, StoreLogos.Label(j.Store));
             return w;
@@ -334,6 +337,7 @@ internal static class DownloadsFeed
             ["cancelling"] = j.CancelRequested,
             ["error"] = j.Error is not null,
             ["canPlay"] = j.State == DownloadState.Done && AppState.Find(j.Id) is { Installing: false },
+            ["canRetry"] = j.State == DownloadState.Failed && OwnedLibrary.Find(j.Id) is not null,
             ["launcherLabel"] = L.F("Open in {0}", StoreLogos.Label(j.Store)),
         };
         if (hero)

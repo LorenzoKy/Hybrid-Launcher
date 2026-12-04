@@ -53,8 +53,11 @@ internal static class ProfileFeed
         {
             var id = WebBridge.Str(a, "id");
             var name = WebBridge.Str(a, "name").Trim();
+            var titleColor = WebBridge.Str(a, "titleColor").Trim();
             var croppedDataUrl = a["croppedDataUrl"] is JsonValue cv && cv.TryGetValue<string>(out var cs) ? cs : null;
             if (string.IsNullOrEmpty(name)) return new JsonObject { ["ok"] = false };
+            if (titleColor.StartsWith('#') && (titleColor.Length == 7 || titleColor.Length == 4))
+                AppState.Settings.ProfileTitleColor = titleColor;
 
             var existing = string.IsNullOrEmpty(id) ? null : AppState.Settings.Profiles.FirstOrDefault(p => p.Id == id);
             var profile = existing ?? new UserProfile();
@@ -216,7 +219,9 @@ internal static class ProfileFeed
         int weekGames = rows.Count(r => r.Stats.LastPlayed is { } lp && (DateTime.Now - lp).TotalDays < 7);
 
         var topGame = rows.Where(r => !IsHidden(r.Game)).OrderByDescending(r => r.Stats.Minutes).FirstOrDefault();
-        string? heroUrl = topGame.Game is { } tg && topGame.Stats?.Minutes > 0 ? WebFiles.Url("hero", tg.Id) : null;
+        string? heroUrl = topGame.Game is { } tg && topGame.Stats?.Minutes > 0
+            ? WebFiles.HeroOrVideoUrl("hero", tg.Id, ArtOverrides.Get(tg.Id, ArtKind.Banner))
+            : null;
 
         var facts = new List<string>();
         if (profile is not null) facts.Add(L.F("Member since {0}", profile.Created.ToLocalTime().ToString("MMMM yyyy")));
@@ -380,6 +385,7 @@ internal static class ProfileFeed
                 ["avatar"] = activeAvatar,
             },
             ["profiles"] = allProfiles,
+            ["titleColor"] = string.IsNullOrWhiteSpace(AppState.Settings.ProfileTitleColor) ? "#FFFFFF" : AppState.Settings.ProfileTitleColor,
             ["hero"] = heroUrl,
             ["facts"] = string.Join("  ·  ", facts),
             ["stats"] = new JsonObject

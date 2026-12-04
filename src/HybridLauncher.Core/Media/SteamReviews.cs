@@ -103,14 +103,14 @@ public static partial class SteamReviews
                 }
             }
             var html = await Http.GetCachedAsync(
-                $"https://steamcommunity.com/app/{appId}/homecontent/?userreviewsoffset=0&p=1&numperpage=12&browsefilter=toprated&appHubSubSection=10&l=english&filterLanguage=default&searchText=&maxInappropriateScore=50",
-                Path.Combine("reviews", $"top-v2-{appId}.html"), TimeSpan.FromDays(1), ct: ct);
-            var top = html is null ? [] : ParseCards(html, 12);
+                $"https://steamcommunity.com/app/{appId}/homecontent/?userreviewsoffset=0&p=1&numperpage=24&browsefilter=toprated&appHubSubSection=10&l=english&filterLanguage=default&searchText=&maxInappropriateScore=50",
+                Path.Combine("reviews", $"top-v3-{appId}.html"), TimeSpan.FromDays(1), ct: ct);
+            var top = html is null ? [] : ParseCards(html, 24);
             // Steam's "Recently posted" column.
             var newest = await Http.GetCachedAsync(
-                $"https://steamcommunity.com/app/{appId}/homecontent/?userreviewsoffset=0&p=1&numperpage=12&browsefilter=mostrecent&appHubSubSection=10&l=english&filterLanguage=default&searchText=&maxInappropriateScore=50",
-                Path.Combine("reviews", $"new-v2-{appId}.html"), TimeSpan.FromHours(6), ct: ct);
-            var recentCards = newest is null ? [] : ParseCards(newest, 12);
+                $"https://steamcommunity.com/app/{appId}/homecontent/?userreviewsoffset=0&p=1&numperpage=24&browsefilter=mostrecent&appHubSubSection=10&l=english&filterLanguage=default&searchText=&maxInappropriateScore=50",
+                Path.Combine("reviews", $"new-v3-{appId}.html"), TimeSpan.FromHours(6), ct: ct);
+            var recentCards = newest is null ? [] : ParseCards(newest, 24);
             if (up + down == 0 && top.Count == 0 && recentCards.Count == 0) return null;
             return new SteamReviewSet { AppId = appId, Up = up, Down = down, RecentUp = rUp, RecentDown = rDown, Top = top, Recent = recentCards, Months = months };
         }
@@ -131,50 +131,41 @@ public static partial class SteamReviews
         {
             if (filter is "positive" or "negative")
             {
-                var cur = string.IsNullOrEmpty(cursor) ? "*" : cursor;
-                var url = $"https://store.steampowered.com/appreviews/{appId}?json=1&filter=all&language=english&day_range=365&review_type={filter}&purchase_type=all&num_per_page=15&cursor={Uri.EscapeDataString(cur)}";
-                var safeCur = cur == "*" ? "p1" : Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(cur)))[..8].ToLowerInvariant();
-                var json = await Http.GetCachedAsync(url, Path.Combine("reviews", $"q-{appId}-{filter}-{safeCur}.json"), TimeSpan.FromHours(6), ct: ct);
-                if (json is null) return ([], "", false);
-                using var doc = JsonDocument.Parse(json);
-                var items = new List<SteamReview>();
-                if (doc.RootElement.TryGetProperty("reviews", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                // steamcommunity.com/{positivereviews|negativereviews}/ returns HTTP 200 without store.steampowered.com's 302 agegate.
+                // Fetch two pages (20 cards) per batch so the user immediately gets ~20 full reviews on screen.
+                var seg = filter == "negative" ? "negativereviews" : "positivereviews";
+                int p1 = Math.Max(1, (page - 1) * 2 + 1);
+                int p2 = p1 + 1;
+                var t1 = Http.GetCachedAsync(
+                    $"https://steamcommunity.com/app/{appId}/{seg}/?p={p1}&browsefilter=toprated&l=english",
+                    Path.Combine("reviews", $"q4-{appId}-{seg}-p{p1}.html"), TimeSpan.FromHours(6), ct: ct);
+                var t2 = Http.GetCachedAsync(
+                    $"https://steamcommunity.com/app/{appId}/{seg}/?p={p2}&browsefilter=toprated&l=english",
+                    Path.Combine("reviews", $"q4-{appId}-{seg}-p{p2}.html"), TimeSpan.FromHours(6), ct: ct);
+                await Task.WhenAll(t1, t2);
+                var combined = new List<SteamReview>();
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var h in new[] { t1.Result, t2.Result })
                 {
-                    foreach (var el in arr.EnumerateArray())
+                    if (string.IsNullOrEmpty(h)) continue;
+                    foreach (var card in ParseCards(h, 20))
                     {
-                        var text = CleanBbCode(el.TryGetProperty("review", out var rv) ? rv.GetString() ?? "" : "");
-                        if (text.Length == 0) continue;
-                        bool rec = el.TryGetProperty("voted_up", out var vu) && vu.ValueKind == JsonValueKind.True;
-                        long votes = el.TryGetProperty("votes_up", out var vup) && vup.TryGetInt64(out var vn) ? vn : 0;
-                        bool ea = el.TryGetProperty("written_during_early_access", out var eap) && eap.ValueKind == JsonValueKind.True;
-                        long ts = el.TryGetProperty("timestamp_created", out var tsp) && tsp.TryGetInt64(out var tsn) ? tsn : 0;
-                        string steamId = "", hoursText = "";
-                        if (el.TryGetProperty("author", out var au))
-                        {
-                            if (au.TryGetProperty("steamid", out var sid)) steamId = sid.GetString() ?? "";
-                            long mins = au.TryGetProperty("playtime_forever", out var pt) && pt.TryGetInt64(out var ptn) ? ptn : 0;
-                            if (mins > 0) hoursText = mins >= 60 ? $"{mins / 60.0:0.1} hrs on record" : $"{mins} min on record";
-                        }
-                        var posted = ts > 0 ? DateTimeOffset.FromUnixTimeSeconds(ts).ToLocalTime().ToString("d MMM yyyy") : "";
-                        var urlItem = steamId.Length > 0 ? $"https://steamcommunity.com/profiles/{steamId}/recommended/{appId}/" : $"https://store.steampowered.com/app/{appId}/#app_reviews_hash";
-                        var helpfulText = votes > 0 ? $"{votes:N0} found helpful" : "";
-                        items.Add(new SteamReview(
-                            steamId.Length >= 4 ? $"Steam #{steamId[^4..]}" : "Steam Player",
-                            rec, hoursText, posted, text, helpfulText, urlItem, null, (int)Math.Min(votes, int.MaxValue), ea));
+                        if (filter == "positive" && !card.Recommended) continue;
+                        if (filter == "negative" && card.Recommended) continue;
+                        var key = $"{card.Url}|{card.Author}|{card.Posted}";
+                        if (seen.Add(key)) combined.Add(card);
                     }
                 }
-                var next = doc.RootElement.TryGetProperty("cursor", out var cp) ? cp.GetString() ?? "" : "";
-                bool hasMore = next.Length > 0 && next != cur && items.Count >= 10;
-                return (items, next, hasMore);
+                return (combined, "", combined.Count >= 10);
             }
             var bf = filter == "recent" ? "mostrecent" : "toprated";
             int p = Math.Max(1, page);
-            int offset = (p - 1) * 12;
+            int offset = (p - 1) * 24;
             var html = await Http.GetCachedAsync(
-                $"https://steamcommunity.com/app/{appId}/homecontent/?userreviewsoffset={offset}&p={p}&numperpage=12&browsefilter={bf}&appHubSubSection=10&l=english&filterLanguage=default&searchText=&maxInappropriateScore=50",
-                Path.Combine("reviews", $"q-{appId}-{bf}-p{p}.html"), TimeSpan.FromHours(6), ct: ct);
-            var list = html is null ? [] : ParseCards(html, 12);
-            return (list, "", list.Count >= 10);
+                $"https://steamcommunity.com/app/{appId}/homecontent/?userreviewsoffset={offset}&p={p}&numperpage=24&browsefilter={bf}&appHubSubSection=10&l=english&filterLanguage=default&searchText=&maxInappropriateScore=50",
+                Path.Combine("reviews", $"q3-{appId}-{bf}-p{p}.html"), TimeSpan.FromHours(6), ct: ct);
+            var list = html is null ? [] : ParseCards(html, 24);
+            return (list, "", list.Count >= 12);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

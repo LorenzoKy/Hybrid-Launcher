@@ -73,7 +73,7 @@ export const Tip = ({ text, children }: { text: string; children: React.ReactEle
   </TooltipPrimitive.Root>
 );
 
-// Menus, drop-downs and pickers are not here: the app has one, components/Flyout.tsx (AGENTS.md).
+// Menus, drop-downs and pickers live in components/Flyout.tsx so every menu shares one implementation.
 
 // Switch, as shadcn writes it.
 export const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitive.Root>, React.ComponentProps<typeof SwitchPrimitive.Root>>(({ className, ...p }, ref) => (

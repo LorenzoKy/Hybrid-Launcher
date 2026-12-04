@@ -347,16 +347,25 @@ export function QuickAccessMenu({
             <>
               <HubHead
                 action={
-                  inbox.length > 0 && (
-                    <span className="bp-hub-head-acts">
-                      <button type="button" className="bp-hub-link" disabled={unread === 0} onClick={() => fire("shell.inbox", { action: "readAll" })}>
-                        {t("markAllRead")}
-                      </button>
-                      <button type="button" className="bp-hub-link" onClick={() => fire("shell.inbox", { action: "clear" })}>
-                        {t("clear")}
-                      </button>
-                    </span>
-                  )
+                  <span className="bp-hub-head-acts">
+                    <button
+                      type="button"
+                      className="bp-hub-link"
+                      onClick={() => window.dispatchEvent(new CustomEvent("hl-bp-test-toast"))}
+                    >
+                      {tx("Test notification")}
+                    </button>
+                    {inbox.length > 0 && (
+                      <>
+                        <button type="button" className="bp-hub-link" disabled={unread === 0} onClick={() => fire("shell.inbox", { action: "readAll" })}>
+                          {t("markAllRead")}
+                        </button>
+                        <button type="button" className="bp-hub-link" onClick={() => fire("shell.inbox", { action: "clear" })}>
+                          {t("clear")}
+                        </button>
+                      </>
+                    )}
+                  </span>
                 }
               >
                 {t("notifications")}

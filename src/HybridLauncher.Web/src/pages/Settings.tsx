@@ -210,6 +210,7 @@ export function Settings({ active }: { active: boolean }) {
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-theme", title: t("myColours"), subtitle: `${t("accent")}, ${t("tint")}, ${t("background")}` },
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-theme", title: t("materialLabel") },
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-theme", title: t("shadingLabel") },
+      { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-theme", title: t("xBannerMirror") },
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-theme", title: t("interfaceSize") },
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-theme", title: t("scrollBarsLabel") },
       { tab: "appearance", tabLabel: t("tabAppearance"), sectionId: "set-chrome", title: t("tabIconsStyle") },
@@ -592,6 +593,19 @@ function AppearanceTab({ s }: { s: SettingsState }) {
           </div>
           <SwitchRow title={t("xMaterial")} desc={t("xMaterialD")} checked={a.material} onChange={(on) => setVal("material", on)} />
           <SwitchRow title={t("xShading")} desc={t("xShadingD")} checked={a.shading} onChange={(on) => setVal("shading", on)} />
+          <SwitchRow title={t("xBannerMirror")} desc={t("xBannerMirrorD")} checked={a.bannerMirror !== false} onChange={(on) => setVal("bannerMirror", on)} />
+          <SwitchRow
+            title="3D game cases"
+            desc="Give desktop library covers a physical 3D retail box with a real side spine on hover."
+            checked={!!a.cover3d}
+            onChange={(on) => setVal("cover3d", on)}
+          />
+          <SwitchRow
+            title="Animate covers on hover / focus"
+            desc="Show the static cover at rest and play the animated cover on mouse hover (Desktop) or focus (Big Picture)."
+            checked={a.animateOnHover !== false}
+            onChange={(on) => setVal("animateOnHover", on)}
+          />
           <SettingRow title={t("interfaceSize")} desc={t("xUiSizeD")}>
             <Combo
               className="narrow"
@@ -816,6 +830,29 @@ function FeaturesTab({ s }: { s: SettingsState }) {
       <section id="set-perf" className="settings-section">
         <h2 className="eyebrow">{t("xGraphicsH")}</h2>
         <div className="settings-card-list">
+          <SwitchRow
+            title="Auto SDR brightness (all games)"
+            desc="Automatically sets your monitor's SDR brightness (DDC/CI or built-in panel) when any game launches and restores it on exit. Skipped in HDR; individual games can override in Properties."
+            checked={!!ftr.autoBrightness}
+            onChange={(on) => setVal("autoBrightness", on)}
+          />
+          {ftr.autoBrightness && (
+            <SettingRow title="Default game SDR brightness" desc="Applied to every SDR game unless overridden in that game's Properties.">
+              <div className="props-slider-ctl">
+                <Glyph code="E706" size={14} style={{ opacity: 0.75, color: "var(--accentText)" }} />
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={ftr.gameBrightness ?? 100}
+                  style={{ "--pct": `${ftr.gameBrightness ?? 100}%` } as CSSProperties}
+                  onChange={(e) => setVal("gameBrightness", Number(e.target.value))}
+                />
+                <span className="props-slider-val">{ftr.gameBrightness ?? 100}%</span>
+              </div>
+            </SettingRow>
+          )}
           <SwitchRow title={t("xHwAccel")} desc={t("xHwAccelD")} checked={ftr.hardwareAccel} onChange={(on) => setVal("hardwareAccel", on)} />
           <SwitchRow title={t("xPauseInGame")} desc={t("xPauseInGameD")} checked={ftr.pauseInGame} onChange={(on) => setVal("pauseInGame", on)} />
           <SwitchRow title={t("xSaver")} desc={t("xSaverD")} checked={ftr.backgroundSaver} onChange={(on) => setVal("backgroundSaver", on)} />

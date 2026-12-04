@@ -60,7 +60,7 @@ internal static partial class OptiFeed
                 {
                     ["file"] = name,
                     ["name"] = renamed ? custom : name,
-                    ["detail"] = (renamed ? name + "  ·  " : "") + $"{size / 1024.0:0.#} KB",
+                    ["detail"] = (renamed ? name + "  ·  " : "") + $"{size / (1024.0 * 1024.0):0.##} MB",
                     ["on"] = on.Contains(name),
                 });
             }

@@ -38,7 +38,7 @@ public static class ConfigSync
     /// <summary>Top-level settings that describe this PC, not the user: never sent, never taken.</summary>
     static readonly HashSet<string> MachineKeys = new(StringComparer.Ordinal)
     {
-        "Version", "SidebarWidth", "WindowWidth", "WindowHeight", "WindowMaximized", "LastGameId", "CacheWarmed", "HdrRestore", "LauncherUpdates", "GameTab",
+        "Version", "SidebarWidth", "WindowWidth", "WindowHeight", "WindowMaximized", "LastGameId", "CacheWarmed", "HdrRestore", "BrightnessRestore", "LauncherUpdates", "GameTab",
         "SettingsTab", "Accounts", "SteamGridDbKey", "GameLibraries", "CustomGames", "DirectInstalls", "InstallRoot", "InstallRoots", "Cloud",
         "CustomBuildsDir", "ModBackups", "BackupGameFiles", "LocalAchievementFolders", "AchScreenshotDir", "StartWithWindows", "HardwareAcceleration",
         "ModsPathDefaultApplied", "TourSeen", "LastVersionSeen", "FeaturesChosen", "OptiSeen", "UltraPlusSeen", "ModSeen", "SkippedAppUpdate",

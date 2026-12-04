@@ -18,7 +18,6 @@ const MIN_ZOOM = 120, MAX_ZOOM = 480, ZOOM_STEP = 1.08;
 // The name and the launcher under the art (8 + 20 + 19 + 2).
 const TILE_EXTRA = 49;
 
-const colsFor = (avail: number, size: number) => Math.max(1, Math.round((avail + GAP) / (size + GAP)));
 const toPercent = (size: number) => Math.round(((size - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)) * 100);
 const fromPercent = (p: number) => MIN_ZOOM + ((MAX_ZOOM - MIN_ZOOM) * Math.min(100, Math.max(0, p))) / 100;
 
@@ -101,10 +100,9 @@ function ZoomBar({ size, auto, onZoom, onStep }: { size: number; auto: boolean; 
 
 // ---------- the covers ----------
 
-const Grid = memo(function Grid({ ids, cols, tile }: { ids: string[]; cols: number; tile: number }) {
-  const usedCols = Math.min(cols, Math.max(1, ids.length));
+const Grid = memo(function Grid({ ids, tile }: { ids: string[]; cols: number; tile: number }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `repeat(${usedCols}, ${tile}px)`, columnGap: GAP, rowGap: GAP, justifyContent: "center" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", columnGap: GAP, rowGap: GAP, width: "100%" }}>
       {ids.map((id) => <GameCover key={id} id={id} width={tile} />)}
     </div>
   );
@@ -295,12 +293,12 @@ function LibraryBody({ lib, width, height, page }: { lib: LibraryState; width: n
   const avail = Math.max(MIN_TILE, width - 48);
   const [cols, tile] = useMemo(() => {
     if (zoom > 0) {
-      const c = colsFor(avail, zoom);
-      return [c, Math.floor((avail - GAP * (c - 1)) / c)];
+      const t = Math.max(MIN_ZOOM, Math.min(avail, Math.round(zoom)));
+      const c = Math.max(1, Math.floor((avail + GAP) / (t + GAP)));
+      return [c, t];
     }
     return autoSize(avail, height, lib.sections, folded);
   }, [zoom, avail, height, lib.sections, folded]);
-  const left = Math.floor((width - avail) / 2);
 
   const applyZoom = (size: number, anchorY = 0) => {
     size = size <= 0 ? 0 : Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, size)) * 10) / 10;
@@ -317,13 +315,8 @@ function LibraryBody({ lib, width, height, page }: { lib: LibraryState; width: n
   };
   const current = zoom > 0 ? zoom : Math.max(MIN_ZOOM, tile);
   const step = (dir: number) => {
-    let size = current;
-    const c = colsFor(avail, size);
-    for (let i = 0; i < 80; i++) {
-      size = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, dir > 0 ? size * 1.03 : size / 1.03));
-      if (colsFor(avail, size) !== c || size === MIN_ZOOM || size === MAX_ZOOM) break;
-    }
-    applyZoom(size);
+    const next = dir > 0 ? Math.min(MAX_ZOOM, Math.round(current * 1.15)) : Math.max(MIN_ZOOM, Math.round(current / 1.15));
+    applyZoom(next);
   };
 
   // Ctrl + wheel: bigger covers up, smaller down; the page does not scroll meanwhile.
@@ -351,7 +344,7 @@ function LibraryBody({ lib, width, height, page }: { lib: LibraryState; width: n
   const owned = lib.sections.find((s) => s.kind === "owned");
 
   return (
-    <div style={{ width: avail, marginLeft: left, padding: "8px 0 32px", display: "flex", flexDirection: "column", gap: 18 }}>
+    <div style={{ width: avail, margin: "0 auto", padding: "8px 0 32px", display: "flex", flexDirection: "column", gap: 18 }}>
       <div className="lib-head">
         <h1 className="title">{t("library")}</h1>
         {lib.summary && <div className="lib-summary">{lib.summary}</div>}

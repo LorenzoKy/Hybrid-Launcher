@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../bridge";
 import { Glyph } from "../icons";
 import { open, type Review, type Reviews } from "../pages/game/tabs";
@@ -18,17 +18,19 @@ export function ReviewsSection({ gameId, reviews }: { gameId: string; reviews: R
   const [sort, setSort] = useState<RevSort>("default");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [shownCount, setShownCount] = useState(6);
+  const [shownCount, setShownCount] = useState(20);
   const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
 
   const [pages, setPages] = useState<Partial<Record<RevFilter, { items: Review[]; page: number; cursor: string; hasMore: boolean; loading?: boolean }>>>({});
+  const gameIdRef = useRef(gameId);
+  gameIdRef.current = gameId;
 
   useEffect(() => {
     setFilter("top");
     setSort("default");
     setQuery("");
     setExpanded({});
-    setShownCount(6);
+    setShownCount(20);
     setHoveredMonth(null);
     setPages({});
   }, [gameId]);
@@ -42,6 +44,7 @@ export function ReviewsSection({ gameId, reviews }: { gameId: string; reviews: R
   }, [filter, pages, reviews]);
 
   const fetchBatch = async (target: RevFilter, nextPage: number, cursor: string, append: boolean) => {
+    const reqGameId = gameId;
     setPages((prev) => ({
       ...prev,
       [target]: {
@@ -58,6 +61,7 @@ export function ReviewsSection({ gameId, reviews }: { gameId: string; reviews: R
         page: nextPage,
         cursor,
       });
+      if (gameIdRef.current !== reqGameId) return;
       setPages((prev) => {
         const base = append ? (prev[target]?.items ?? []) : [];
         const seen = new Set(base.map((x) => `${x.url}|${x.author}|${x.posted}`));
@@ -81,6 +85,7 @@ export function ReviewsSection({ gameId, reviews }: { gameId: string; reviews: R
         };
       });
     } catch {
+      if (gameIdRef.current !== reqGameId) return;
       setPages((prev) => ({
         ...prev,
         [target]: {
@@ -96,7 +101,7 @@ export function ReviewsSection({ gameId, reviews }: { gameId: string; reviews: R
 
   const pickFilter = (next: RevFilter) => {
     setFilter(next);
-    setShownCount(6);
+    setShownCount(20);
     if ((next === "positive" || next === "negative") && !pages[next]) {
       void fetchBatch(next, 1, "", false);
     }
@@ -120,84 +125,147 @@ export function ReviewsSection({ gameId, reviews }: { gameId: string; reviews: R
   const allPct = Math.round(reviews.share * 100);
   const recentTotal = (reviews.recentUp ?? 0) + (reviews.recentDown ?? 0);
   const recentPct = recentTotal > 0 ? Math.round(((reviews.recentUp ?? 0) * 100) / recentTotal) : null;
+  const recentShare = recentTotal > 0 ? (reviews.recentUp ?? 0) / recentTotal : reviews.share;
+  const toneCls = (s: number) => (s >= 0.7 ? "pos" : s >= 0.4 ? "mix" : "neg");
   const months = reviews.months ?? [];
   const activeMonth = hoveredMonth !== null ? months[hoveredMonth] : null;
+  const recentList = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return reviews.recent.filter((r) => !q || r.text.toLowerCase().includes(q) || r.author.toLowerCase().includes(q));
+  }, [reviews.recent, query]);
 
   const canRevealMoreLocal = filtered.length > shownCount;
   const canLoadRemote = bucket.hasMore && !bucket.loading && !query.trim();
 
   const onLoadMore = () => {
     if (canRevealMoreLocal) {
-      setShownCount((n) => n + 6);
+      setShownCount((n) => n + 12);
       return;
     }
     if (canLoadRemote) {
-      setShownCount((n) => n + 6);
+      setShownCount((n) => n + 12);
       void fetchBatch(filter, (bucket.page || 1) + 1, bucket.cursor, true);
     }
   };
 
-  return (
-    <div className="rev-wrap">
-      <div className="rev-summary">
-        <div className="rev-scores">
-          <div className="rev-score-block">
-            <div className="rev-score-top">
-              <span className="rev-score-title">{reviews.label}</span>
-              <span className="rev-pct good">{allPct}%</span>
-            </div>
-            <div className="rev-score-sub">{t("gpAllReviews")} · {(reviews.up + reviews.down).toLocaleString()}</div>
+  const renderCard = (r: Review, key: string, compact = false) => {
+    const isLong = r.text.length > 520 || r.text.split("\n").length > 9;
+    const isOpen = !!expanded[key];
+    return (
+      <article key={key} className={"rev-card" + (compact ? " compact" : "")}>
+        {!compact && (
+          <div className="rev-card-left">
+            <span className="rev-avatar" aria-hidden>
+              {r.avatar ? <img src={r.avatar} alt="" decoding="async" loading="lazy" /> : (r.author || "S").slice(0, 1).toUpperCase()}
+            </span>
+            <span className="rev-left-name ellipsis" title={r.author}>{r.author || "Steam"}</span>
           </div>
-          {reviews.recentLabel && (
-            <div className="rev-score-block">
-              <div className="rev-score-top">
-                <span className="rev-score-subTitle">{reviews.recentLabel}</span>
-                {recentPct !== null && <span className="rev-pct">{recentPct}%</span>}
+        )}
+        <div className="rev-card-main">
+          <div className={"rev-banner" + (r.up ? "" : " down")}>
+            <span className={"rev-thumb " + (r.up ? "up" : "down")} title={r.up ? t("gpRecommends") : t("gpNotRecommended")}>
+              <Glyph code={r.up ? "E8E1" : "E8E0"} size={15} />
+            </span>
+            <div className="min-0 grow">
+              <div className="row" style={{ gap: 6 }}>
+                <span className="rev-verdict">{r.up ? t("gpRecommends") : t("gpNotRecommended")}</span>
+                {r.earlyAccess && <span className="rev-ea-pill">{t("revEarlyAccess")}</span>}
               </div>
-              <div className="rev-score-sub">
-                {t("gpRecentReviews")}
-                {recentTotal > 0 ? ` · ${recentTotal.toLocaleString()}` : ""}
-              </div>
+              {r.hours && <div className="rev-hours">{r.hours}</div>}
+            </div>
+            <button type="button" className="rev-ext" title={t("gpOpenReviews")} onClick={() => open(r.url || reviews.url)}>
+              <Glyph code="E8A7" size={11} />
+            </button>
+          </div>
+
+          {compact && <div className="rev-compact-author ellipsis">{r.author || "Steam"}</div>}
+          {r.posted && <div className="rev-posted">POSTED: {r.posted}</div>}
+
+          <div
+            className={"rev-body selectable" + (!isOpen && isLong ? " clamp" : "")}
+            onClick={() => { if (isLong && !window.getSelection()?.toString()) setExpanded((e) => ({ ...e, [key]: !e[key] })); }}
+          >
+            {r.text}
+          </div>
+
+          {(isLong || r.helpful) && (
+            <div className="rev-card-foot">
+              {isLong && (
+                <button type="button" className="rev-more-btn" onClick={() => setExpanded((e) => ({ ...e, [key]: !e[key] }))}>
+                  {isOpen ? t("showFewer") : t("gpReadMore")}
+                </button>
+              )}
+              {r.helpful && <span className="rev-helpful">{r.helpful}</span>}
             </div>
           )}
         </div>
+      </article>
+    );
+  };
 
-        {months.length > 1 && (
-          <div className="rev-trend" onMouseLeave={() => setHoveredMonth(null)}>
-            <div className="rev-trend-head">
-              <span>{t("revMonthlyTrend")}</span>
-              <span className="rev-trend-val">
-                {activeMonth
-                  ? `${activeMonth.label}: ${Math.round(activeMonth.share * 100)}% (+${activeMonth.up.toLocaleString()} / -${activeMonth.down.toLocaleString()})`
-                  : t("revHoverMonth")}
+  return (
+    <div className="rev-wrap">
+      <div className="rev-summary-cols">
+        <div className="rev-sum-col">
+          <div className="rev-sum-cap">OVERALL REVIEWS</div>
+          <div className="rev-sum-line">
+            <span className={"rev-sum-label " + toneCls(reviews.share)}>{reviews.label}</span>
+            <span className="rev-sum-count">{(reviews.up + reviews.down).toLocaleString()} reviews</span>
+          </div>
+          <div className={"rev-thin-bar " + toneCls(reviews.share)} aria-label={`${allPct}%`}>
+            <div style={{ width: `${allPct}%` }} />
+          </div>
+        </div>
+
+        {reviews.recentLabel && (
+          <div className="rev-sum-col">
+            <div className="rev-sum-cap">RECENT REVIEWS</div>
+            <div className="rev-sum-line">
+              <span className={"rev-sum-label " + toneCls(recentShare)}>{reviews.recentLabel}</span>
+              <span className="rev-sum-count">
+                {recentPct !== null && recentTotal > 0
+                  ? `${recentPct}% of ${recentTotal.toLocaleString()} in the last 30 days`
+                  : t("gpRecentReviews")}
               </span>
             </div>
-            <div className="rev-trend-bars" role="list" aria-label={t("revMonthlyTrend")}>
-              {months.map((m, idx) => {
-                const h = Math.max(18, Math.round(m.share * 100));
-                const tone = m.share >= 0.7 ? "var(--good)" : m.share >= 0.4 ? "var(--partial)" : "var(--bad)";
-                return (
-                  <button
-                    key={m.label + idx}
-                    type="button"
-                    className={"rev-trend-bar" + (hoveredMonth === idx ? " on" : "")}
-                    title={`${m.label}: ${Math.round(m.share * 100)}% (+${m.up.toLocaleString()} / -${m.down.toLocaleString()})`}
-                    onMouseEnter={() => setHoveredMonth(idx)}
-                    onFocus={() => setHoveredMonth(idx)}
-                    onClick={() => open(reviews.url)}
-                  >
-                    <span className="rev-trend-fill" style={{ height: `${h}%`, background: tone }} />
-                  </button>
-                );
-              })}
+            <div className={"rev-thin-bar " + toneCls(recentShare)}>
+              <div style={{ width: `${recentPct ?? allPct}%` }} />
             </div>
           </div>
         )}
       </div>
 
-      <div className="rev-bar" aria-label={`${allPct}%`}>
-        <div style={{ width: `${allPct}%` }} />
-      </div>
+      {months.length > 1 && (
+        <div className="rev-trend" onMouseLeave={() => setHoveredMonth(null)}>
+          <div className="rev-trend-head">
+            <span>{t("revMonthlyTrend")}</span>
+            <span className="rev-trend-val">
+              {activeMonth
+                ? `${activeMonth.label}: ${Math.round(activeMonth.share * 100)}% (+${activeMonth.up.toLocaleString()} / -${activeMonth.down.toLocaleString()})`
+                : t("revHoverMonth")}
+            </span>
+          </div>
+          <div className="rev-trend-bars" role="list" aria-label={t("revMonthlyTrend")}>
+            {months.map((m, idx) => {
+              const h = Math.max(18, Math.round(m.share * 100));
+              const tone = m.share >= 0.7 ? "#66C0F4" : m.share >= 0.4 ? "#B9A074" : "#C95B5B";
+              return (
+                <button
+                  key={m.label + idx}
+                  type="button"
+                  className={"rev-trend-bar" + (hoveredMonth === idx ? " on" : "")}
+                  title={`${m.label}: ${Math.round(m.share * 100)}% (+${m.up.toLocaleString()} / -${m.down.toLocaleString()})`}
+                  onMouseEnter={() => setHoveredMonth(idx)}
+                  onFocus={() => setHoveredMonth(idx)}
+                  onClick={() => open(reviews.url)}
+                >
+                  <span className="rev-trend-fill" style={{ height: `${h}%`, background: tone }} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="rev-toolbar">
         <div className="rev-filters" role="tablist" aria-label={t("gpReviews")}>
@@ -254,76 +322,37 @@ export function ReviewsSection({ gameId, reviews }: { gameId: string; reviews: R
         <div className="rev-empty">{t("gpLoading")}</div>
       ) : visible.length === 0 ? (
         <div className="rev-empty">{t("revEmptyFilter")}</div>
+      ) : filter === "top" && recentList.length > 0 ? (
+        <div className="rev-split">
+          <div className="rev-col-stack">
+            <div className="rev-col-cap">MOST HELPFUL REVIEWS</div>
+            <div className="rev-grid">
+              {visible.map((r, i) => renderCard(r, `top|${r.url}|${r.author}|${i}`, false))}
+            </div>
+          </div>
+          <div className="rev-col-stack">
+            <div className="rev-col-cap">RECENTLY POSTED</div>
+            <div className="rev-grid">
+              {recentList.slice(0, 6).map((r, i) => renderCard(r, `rec|${r.url}|${r.author}|${i}`, true))}
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="rev-grid">
-          {visible.map((r, i) => {
-            const key = `${r.url}|${r.author}|${i}`;
-            const isLong = r.text.length > 260 || r.text.split("\n").length > 4;
-            const isOpen = !!expanded[key];
-            return (
-              <article key={key} className={"rev-card" + (r.up ? " up" : " down")}>
-                <div className="rev-card-head">
-                  <span className={"rev-thumb " + (r.up ? "up" : "down")} title={r.up ? t("gpRecommends") : t("gpNotRecommended")}>
-                    <Glyph code={r.up ? "E8E1" : "E8E0"} size={13} />
-                  </span>
-                  <div className="rev-author-meta">
-                    <div className="rev-author-row">
-                      <b className="rev-author ellipsis">{r.author || "Steam"}</b>
-                      {r.earlyAccess && <span className="rev-ea-pill">{t("revEarlyAccess")}</span>}
-                    </div>
-                    <div className="rev-sub-meta">
-                      {r.hours && <span>{r.hours}</span>}
-                      {r.hours && r.posted && <span> · </span>}
-                      {r.posted && <span>{r.posted}</span>}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="rev-ext"
-                    title={t("gpOpenReviews")}
-                    onClick={() => open(r.url || reviews.url)}
-                  >
-                    <Glyph code="E8A7" size={12} />
-                  </button>
-                </div>
-
-                <div
-                  className={"rev-body selectable" + (!isOpen && isLong ? " clamp" : "")}
-                  onClick={() => { if (isLong && !window.getSelection()?.toString()) setExpanded((e) => ({ ...e, [key]: !e[key] })); }}
-                >
-                  {r.text}
-                </div>
-
-                {(isLong || r.helpful) && (
-                  <div className="rev-card-foot">
-                    <span className="rev-helpful">{r.helpful}</span>
-                    {isLong && (
-                      <button
-                        type="button"
-                        className="rev-more-btn"
-                        onClick={() => setExpanded((e) => ({ ...e, [key]: !e[key] }))}
-                      >
-                        {isOpen ? t("showFewer") : t("gpReadMore")}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+          {visible.map((r, i) => renderCard(r, `${filter}|${r.url}|${r.author}|${i}`, false))}
         </div>
       )}
 
-      {(canRevealMoreLocal || canLoadRemote || shownCount > 6) && (
+      {(canRevealMoreLocal || canLoadRemote || shownCount > 20) && (
         <div className="rev-footer">
           {(canRevealMoreLocal || canLoadRemote) && (
             <button type="button" className="rev-load-btn" disabled={!!bucket.loading} onClick={onLoadMore}>
               <Glyph code={bucket.loading ? "E895" : "E710"} size={12} />
-              <span>{bucket.loading ? t("gpLoading") : f("revLoadMore", filtered.length > shownCount ? Math.min(6, filtered.length - shownCount) : 12)}</span>
+              <span>{bucket.loading ? t("gpLoading") : f("revLoadMore", filtered.length > shownCount ? Math.min(12, filtered.length - shownCount) : 20)}</span>
             </button>
           )}
-          {shownCount > 6 && (
-            <button type="button" className="rev-collapse-btn" onClick={() => setShownCount(6)}>
+          {shownCount > 20 && (
+            <button type="button" className="rev-collapse-btn" onClick={() => setShownCount(20)}>
               {t("showFewer")}
             </button>
           )}

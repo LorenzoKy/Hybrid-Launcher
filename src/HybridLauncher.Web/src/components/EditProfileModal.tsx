@@ -6,10 +6,12 @@ import { fs, toPage } from "../scale";
 export function EditProfileModal({ mode }: { mode: "create" | "edit" | null }) {
   const open = useStore((s) => s.editProfileOpen);
   const active = useStore((s) => s.profile?.profile);
+  const savedColor = useStore((s) => s.profile?.titleColor ?? "#FFFFFF");
   const accent = useStore((s) => s.shell?.sidebar.profile.accent ?? "var(--accent)");
   const editing = mode === "create" ? null : active;
 
   const [name, setName] = useState("");
+  const [titleColor, setTitleColor] = useState("#FFFFFF");
   const [picSrc, setPicSrc] = useState<string | null>(null);
   const [changedPic, setChangedPic] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -21,11 +23,12 @@ export function EditProfileModal({ mode }: { mode: "create" | "edit" | null }) {
   useEffect(() => {
     if (!open) return;
     setName(editing?.name ?? "");
+    setTitleColor(savedColor || "#FFFFFF");
     setPicSrc(editing?.avatar ?? null);
     setChangedPic(false);
     setZoom(1);
     setOffset({ x: 0, y: 0 });
-  }, [open, editing?.id, editing?.name, editing?.avatar]);
+  }, [open, editing?.id, editing?.name, editing?.avatar, savedColor]);
 
   useEffect(() => {
     if (!picSrc) { imgRef.current = null; return; }
@@ -93,7 +96,7 @@ export function EditProfileModal({ mode }: { mode: "create" | "edit" | null }) {
       if (picSrc && changedPic && canvasRef.current) {
         croppedDataUrl = canvasRef.current.toDataURL("image/png");
       }
-      await call("profile.save", { id: editing?.id ?? "", name: trimmed, croppedDataUrl });
+      await call("profile.save", { id: editing?.id ?? "", name: trimmed, titleColor, croppedDataUrl });
       setEditProfileOpen(false);
     } finally {
       setSaving(false);
@@ -178,6 +181,42 @@ export function EditProfileModal({ mode }: { mode: "create" | "edit" | null }) {
             onKeyDown={(e) => { if (e.key === "Enter") save(); }}
           />
         </label>
+
+        <div style={{ marginTop: 14 }}>
+          <div style={{ fontSize: fs(13), fontWeight: 600, marginBottom: 8 }}>{t("textColour")}</div>
+          <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+            {["#FFFFFF", "#E8234A", "#5AB8FF", "#5EE0A0", "#F2B82E", "#C084FC"].map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                aria-label={hex}
+                onClick={() => setTitleColor(hex)}
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 999,
+                  background: hex,
+                  border: titleColor.toUpperCase() === hex ? "2px solid var(--accentText)" : "1px solid rgba(255,255,255,0.22)",
+                  boxShadow: titleColor.toUpperCase() === hex ? "0 0 0 2px rgba(0,0,0,0.65) inset" : undefined,
+                  cursor: "pointer",
+                }}
+              />
+            ))}
+            <label
+              className="btn small"
+              style={{ cursor: "pointer", position: "relative", overflow: "hidden" }}
+            >
+              <span style={{ width: 12, height: 12, borderRadius: 6, background: titleColor, border: "1px solid rgba(255,255,255,0.35)" }} />
+              <span>{titleColor.toUpperCase()}</span>
+              <input
+                type="color"
+                value={/^#[0-9a-fA-F]{6}$/.test(titleColor) ? titleColor : "#FFFFFF"}
+                onChange={(e) => setTitleColor(e.target.value)}
+                style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
+              />
+            </label>
+          </div>
+        </div>
 
         <div className="row" style={{ justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
           <button className="btn accent" disabled={!name.trim() || saving} onClick={save}>

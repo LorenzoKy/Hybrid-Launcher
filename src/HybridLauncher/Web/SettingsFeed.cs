@@ -269,9 +269,9 @@ internal static class SettingsFeed
         foreach (var (tier, name, range) in new[]
         {
             ("All", "Every achievement", "Plays for a rarity that has no sound of its own."),
-            ("Bronze", "Bronze", "Common: 30% of players or more, or the rarity is not known."),
-            ("Silver", "Silver", "Uncommon: 10% to 30% of players."),
-            ("Gold", "Gold", "Rare: under 10% of players."),
+            ("Bronze", "Bronze", "Common: over 50% of players, or the rarity is not known."),
+            ("Silver", "Silver", "Uncommon: 30% to 50% of players."),
+            ("Gold", "Gold", "Rare: 30% of players or fewer."),
             ("Platinum", "Platinum", "The game's own platinum: its achievement for unlocking all the others (most games have one)."),
         })
         {
@@ -363,6 +363,9 @@ internal static class SettingsFeed
                 },
                 ["material"] = S.Material,
                 ["shading"] = S.Shading,
+                ["bannerMirror"] = S.BannerMirror,
+                ["cover3d"] = S.Cover3DCases,
+                ["animateOnHover"] = S.AnimateCoversOnHover,
                 ["interfaceSize"] = S.InterfaceSize,
                 ["interfaceSizes"] = uiSizes,
                 ["scrollBarsShown"] = !S.HideScrollBars,
@@ -376,6 +379,8 @@ internal static class SettingsFeed
                 ["hardwareAccel"] = S.HardwareAcceleration,
                 ["pauseInGame"] = S.PauseEffectsInGame,
                 ["backgroundSaver"] = S.BackgroundSaver,
+                ["autoBrightness"] = S.AutoBrightness,
+                ["gameBrightness"] = Math.Clamp(S.GameBrightness, 0, 100),
                 ["featuresSummary"] = featuresSummary,
                 ["closeToTray"] = S.CloseToTray,
                 ["hideWhilePlaying"] = S.HideWhilePlaying,
@@ -494,7 +499,7 @@ internal static class SettingsFeed
                 ["optiPopup"] = !S.PopupOff.Contains(Inbox.Opti),
                 ["modsFollowCount"] = modFollowCount,
                 ["modsFollowText"] = modFollowCount == 0
-                    ? L.T("You follow no per-game mods. Turn on Notifications on ReShade, RenoDX, Luma or DXVK in a game's Mods tab.")
+                    ? L.T("You follow no per-game mods. Turn on Update alerts on ReShade, RenoDX, Luma or DXVK in a game's Mods tab.")
                     : L.N(modFollowCount, "Checking ReShade, RenoDX, Luma and DXVK updates for {0} game.", "Checking ReShade, RenoDX, Luma and DXVK updates for {0} games."),
                 ["modsInbox"] = !S.InboxOff.Contains(Inbox.Mods),
                 ["modsPopup"] = !S.PopupOff.Contains(Inbox.Mods),
@@ -603,6 +608,11 @@ internal static class SettingsFeed
                 break;
             case "material": S.Material = on; App.Window?.ApplyTheme(S.Theme); break;
             case "shading": S.Shading = on; App.Window?.ApplyTheme(S.Theme); break;
+            case "bannerMirror": S.BannerMirror = on; break;
+            case "cover3d": S.Cover3DCases = on; LibraryFeed.Changed(); break;
+            case "animateOnHover": S.AnimateCoversOnHover = on; LibraryFeed.Changed(); break;
+            case "autoBrightness": S.AutoBrightness = on; break;
+            case "gameBrightness": S.GameBrightness = Math.Clamp((int)Math.Round(num), 0, 100); break;
             case "interfaceSize":
                 S.InterfaceSize = (int)num;
                 UiScale.Set(S.InterfaceSize);
@@ -1100,6 +1110,7 @@ internal static class SettingsFeed
                 S.Palette = d.Palette;
                 S.Material = d.Material;
                 S.Shading = d.Shading;
+                S.BannerMirror = d.BannerMirror;
                 S.TabIcons = d.TabIcons;
                 S.CustomAccent = d.CustomAccent;
                 S.CustomTint = d.CustomTint;
@@ -1136,7 +1147,7 @@ internal static class SettingsFeed
 
     internal static string SavedVersionsSummary(List<SavedVersion> list) => list.Count == 0
         ? L.T("None yet. Versions are saved here when you install them, and custom builds when you import them.")
-        : L.N(list.Count, "{0} version", "{0} versions") + "  ·  " + L.F("{0} in total. Deleting one never breaks a game: installs don't depend on it.", DiskUsage.Format(list.Sum(v => v.Bytes)));
+        : L.N(list.Count, "{0} version", "{0} versions") + "  ·  " + L.F("{0} in total", DiskUsage.Format(list.Sum(v => v.Bytes)));
 
     internal static JsonArray BuildSavedVersions(AppSettings s, List<SavedVersion> list)
     {

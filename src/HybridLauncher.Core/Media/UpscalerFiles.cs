@@ -52,6 +52,11 @@ public static class UpscalerFiles
     static void Walk(string root, string dir, int depth, List<UpscalerFile> found)
     {
         bool opti = File.Exists(Path.Combine(dir, "OptiScaler.ini"));
+        // Modern OptiScaler (0.9+) stores its own payload DLLs inside the OptiScaler\ subfolder (already in SkipDirs),
+        // so DLLs sitting directly beside OptiScaler.ini belong to the game itself (e.g. 007: First Light's Retail\amd_fidelityfx_framegeneration_dx12.dll).
+        bool optiFlatPayload = opti
+            && !Directory.Exists(Path.Combine(dir, "OptiScaler"))
+            && !Directory.Exists(Path.Combine(dir, "D3D12_Optiscaler"));
         // NVIDIA's NGX core (nvngx.dll) comes with the driver; games ship only nvngx_dlss.dll. A folder carrying the core without
         // OptiScaler.ini is a mod's own runtime (3.0.0-rc.1: a DLSS-on-AMD mod's d4r folder in Shadow of Mordor read as "DLSS 4.5"
         // although the game has no DLSS), so it and its subfolders are left out.
@@ -59,7 +64,7 @@ public static class UpscalerFiles
         foreach (var file in Directory.EnumerateFiles(dir, "*.dll", Shallow))
         {
             var name = Path.GetFileName(file);
-            if (opti && OptiPayload.Contains(name)) continue;
+            if (optiFlatPayload && OptiPayload.Contains(name)) continue;
             if (Read(file, name) is { } f) found.Add(f with { RelativePath = Path.GetRelativePath(root, file) });
         }
         if (depth >= 6) return;
@@ -75,8 +80,12 @@ public static class UpscalerFiles
     internal static UpscalerFile? Read(string path, string name)
     {
         var lower = name.ToLowerInvariant();
-        bool known = lower is "nvngx_dlss.dll" or "nvngx_dlssg.dll" or "libxess.dll" or "libxess_fg.dll" or "amd_fidelityfx_upscaler_dx12.dll"
-            or "amd_fidelityfx_framegeneration_dx12.dll" or "amd_fidelityfx_dx12.dll" || lower.StartsWith("ffx_fsr2_api") || lower.StartsWith("ffx_fsr3");
+        bool known = lower is "nvngx_dlss.dll" or "nvngx_dlssg.dll" or "libxess.dll" or "libxess_fg.dll"
+            or "amd_fidelityfx_upscaler_dx12.dll" or "amd_fidelityfx_upscaler_vk.dll"
+            or "amd_fidelityfx_framegeneration_dx12.dll" or "amd_fidelityfx_framegeneration_vk.dll"
+            or "amd_fidelityfx_dx12.dll" or "amd_fidelityfx_vk.dll"
+            or "ffx_frameinterpolation_x64.dll"
+            || lower.StartsWith("ffx_fsr2_api") || lower.StartsWith("ffx_fsr3");
         if (!known) return null;
         FileVersionInfo info;
         try { info = FileVersionInfo.GetVersionInfo(path); }
@@ -93,10 +102,10 @@ public static class UpscalerFiles
             "libxess.dll" when major >= 1 => Make("XeSS", Short("XeSS", major, minor), major + minor / 10.0),
             "libxess_fg.dll" => Make("XeSS", "XeSS FG", major, true),
             // FidelityFX SDK 2: one library per effect, its version is the effect's (4.0.3, 4.1.1).
-            "amd_fidelityfx_upscaler_dx12.dll" when major >= 3 => Make("FSR", Short("FSR", major, minor), major + minor / 10.0),
-            "amd_fidelityfx_framegeneration_dx12.dll" => Make("FSR", "FSR FG", major, true),
+            "amd_fidelityfx_upscaler_dx12.dll" or "amd_fidelityfx_upscaler_vk.dll" when major >= 3 => Make("FSR", Short("FSR", major, minor), major + minor / 10.0),
+            "amd_fidelityfx_framegeneration_dx12.dll" or "amd_fidelityfx_framegeneration_vk.dll" or "ffx_frameinterpolation_x64.dll" => Make("FSR", "FSR FG", major, true),
             // FidelityFX SDK 1.x: FSR 3.1 in one library (SDK 2's loader shares the name: its version says nothing about FSR).
-            "amd_fidelityfx_dx12.dll" when !desc.Contains("Loader", StringComparison.OrdinalIgnoreCase) && major <= 1 => Make("FSR", "FSR 3.1", 3.1),
+            "amd_fidelityfx_dx12.dll" or "amd_fidelityfx_vk.dll" when !desc.Contains("Loader", StringComparison.OrdinalIgnoreCase) && major <= 1 => Make("FSR", "FSR 3.1", 3.1),
             _ when lower.StartsWith("ffx_fsr2_api") => Make("FSR", "FSR 2", 2),
             _ when lower.StartsWith("ffx_fsr3") => Make("FSR", "FSR 3", 3),
             _ => null,
@@ -152,7 +161,9 @@ public static class UpscalerFiles
     // Libraries whose file version is the technology's own (the others carry an SDK number, and their tag is fixed).
     static readonly HashSet<string> VersionedLibs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "nvngx_dlss.dll", "nvngx_dlssg.dll", "libxess.dll", "libxess_fg.dll", "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll",
+        "nvngx_dlss.dll", "nvngx_dlssg.dll", "libxess.dll", "libxess_fg.dll",
+        "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_upscaler_vk.dll",
+        "amd_fidelityfx_framegeneration_dx12.dll", "amd_fidelityfx_framegeneration_vk.dll",
     };
 
     static string FamilyOf(string tag) => tag.Split(' ')[0];

@@ -229,12 +229,20 @@ internal static partial class OptiFeed
         return i >= 0 ? i : 0;
     }
 
-    static List<OptiRelease> Releases => _channel switch
+    static List<OptiRelease> RemoteReleases => _channel switch
     {
         OptiChannel.Nightly => _nightly,
         OptiChannel.Fork => _forkLoaded is { } loaded && loaded.Equals(AppState.Settings.SelectedFork, StringComparison.OrdinalIgnoreCase) ? _fork : [],
         _ => _stable,
     };
+
+    static bool IsOfflineFallback => _channel != OptiChannel.Custom
+        && RemoteReleases.Count == 0
+        && (_channel == OptiChannel.Fork ? _forkFailed : _releasesFailed);
+
+    static List<OptiRelease> Releases => IsOfflineFallback
+        ? SavedVersions.ListCachedReleases(_channel, AppState.Settings.SelectedFork)
+        : RemoteReleases;
 
     static CustomBuild? SelectedCustom => _channel == OptiChannel.Custom && _version >= 0 && _version < _custom.Count ? _custom[_version] : null;
 
@@ -396,14 +404,17 @@ internal static partial class OptiFeed
             });
 
         var cb = SelectedCustom;
-        string hint = _channel switch
-        {
-            OptiChannel.Fork => "",
-            OptiChannel.Stable => L.T("Tested releases, published less often than nightly builds."),
-            OptiChannel.Nightly => L.T("The newest features and fixes, built every day. If a game misbehaves, go back to Stable."),
-            _ when cb is not null => $"OptiScaler {cb.PrettyVersion}" + (cb.IsComplete ? "" : ". " + L.F("No {0} in this build: taken from the latest nightly at install.", string.Join(L.T(" or "), cb.Missing))),
-            _ => L.T("Builds you imported, e.g. test builds shared on the OptiScaler Discord. Import a folder or a .zip / .7z / .rar."),
-        };
+        bool offlineSaved = IsOfflineFallback;
+        string hint = offlineSaved
+            ? L.T("Offline: only locally saved versions can be installed right now.")
+            : _channel switch
+            {
+                OptiChannel.Fork => "",
+                OptiChannel.Stable => "",
+                OptiChannel.Nightly => "",
+                _ when cb is not null => $"OptiScaler {cb.PrettyVersion}" + (cb.IsComplete ? "" : ". " + L.F("No {0} in this build: taken from the latest nightly at install.", string.Join(L.T(" or "), cb.Missing))),
+                _ => L.T("Builds you imported, e.g. test builds shared on the OptiScaler Discord. Import a folder or a .zip / .7z / .rar."),
+            };
 
         var key = ShownSource;
         var o = s.Setup;
@@ -442,12 +453,14 @@ internal static partial class OptiFeed
                 ? L.F("{0} is out ({1:yyyy-MM-dd}). Click to install it in place of {2}: your settings are applied again.", up.Tag, up.Published.ToLocalTime(), m.DisplayVersion) : null,
             ["swap"] = swap,
             ["channel"] = _channel.ToString(),
+            ["installedChannel"] = installed ? m!.Channel.ToString() : null,
             ["versions"] = versions,
             ["version"] = _channel == OptiChannel.Custom ? (_custom.Count == 0 ? -1 : _version) : (Releases.Count == 0 ? -1 : _version),
             ["placeholder"] = placeholder,
             ["forks"] = forks,
             ["fork"] = AppState.Settings.SelectedFork,
             ["hint"] = hint,
+            ["offlineSaved"] = offlineSaved,
             ["customTip"] = cb is not null ? $"{cb.Name}\n{cb.Version}\n{cb.PayloadRoot}" : null,
             ["notify"] = key.Length == 0 ? null : new JsonObject
             {
@@ -623,6 +636,14 @@ internal static partial class OptiFeed
                 case "setup": Setup(arg); break;
                 case "swap": await SwapDllAsync(arg); break;
                 case "install": await StartInstallAsync(manual: false); break;
+                case "installSaved":
+                {
+                    var saved = await Task.Run(() => SavedVersions.ListAsync(AppState.Settings, ct), ct);
+                    var hit = saved.FirstOrDefault(v => v.Folder.Equals(arg, StringComparison.OrdinalIgnoreCase));
+                    if (hit is not null && SavedVersions.ToLocalRelease(hit) is { } localRel)
+                        await InstallAsync(localRel, manual: false);
+                    break;
+                }
                 case "bat": await StartInstallAsync(manual: true); break;
                 case "update": await UpdateAsync(ct); break;
                 case "uninstall": await UninstallAsync(); break;

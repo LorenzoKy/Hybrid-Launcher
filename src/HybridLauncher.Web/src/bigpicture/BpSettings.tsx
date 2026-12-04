@@ -18,7 +18,7 @@ import { Head, Note, RowAction, RowChoice, RowInfo, RowToggle } from "./BpRows";
 import { bpPopupPrefs } from "./BpPopups";
 import { ControllerIcon, PadLogo, type ControllerVisualKind, type PadLayout } from "./GamepadGlyphs";
 
-export type SettingsCat = "quick" | "display" | "sound" | "controller" | "cloud" | "system" | "power";
+export type SettingsCat = "quick" | "display" | "sound" | "achievements" | "controller" | "cloud" | "system" | "power";
 
 export interface ConfirmModeState {
   gdi: string;
@@ -31,6 +31,7 @@ const CATS: { id: SettingsCat; glyph: string; label: () => string }[] = [
   { id: "quick", glyph: "E945", label: () => tx("Quick settings") },
   { id: "display", glyph: "E7F4", label: () => tx("Screen and video") },
   { id: "sound", glyph: "E767", label: () => tx("Sound and theme") },
+  { id: "achievements", glyph: "E734", label: () => t("tabAchievements") },
   { id: "controller", glyph: "E7FC", label: () => tx("Controller") },
   { id: "cloud", glyph: "E753", label: () => tx("Cloud saves") },
   { id: "system", glyph: "E950", label: () => tx("System") },
@@ -333,7 +334,209 @@ export function BpSettings(p: {
           },
         }));
         if (out.length === 0) out.push({ name: tx("Screen"), body: () => <Note>{tx("Reading the screens…")}</Note> });
+        if (settings?.features) {
+          const f = settings.features;
+          out.push({
+            name: tx("In-game brightness"),
+            body: () => (
+              <>
+                <RowToggle
+                  label={tx("Auto SDR brightness (all games)")}
+                  desc={tx("Apply a fixed SDR brightness level when any game starts and restore it on exit. Games can override this in Properties.")}
+                  on={!!f.autoBrightness}
+                  onChange={(on) => fire("settings.set", { key: "autoBrightness", value: on })}
+                />
+                {f.autoBrightness && (
+                  <RowChoice
+                    label={tx("Default game brightness")}
+                    value={String(Math.round((f.gameBrightness ?? 100) / 10) * 10)}
+                    options={Array.from({ length: 10 }, (_, i) => ({ value: String((i + 1) * 10), label: `${(i + 1) * 10}%` }))}
+                    onChange={(v) => fire("settings.set", { key: "gameBrightness", value: Number(v) })}
+                  />
+                )}
+              </>
+            ),
+          });
+        }
         return out;
+      }
+
+      case "achievements": {
+        const a = settings?.achievements;
+        if (!a) return [{ name: t("tabAchievements"), body: () => <Note>{tx("Reading the settings…")}</Note> }];
+        const setVal = (key: string, value: string | number | boolean, sub?: string) =>
+          fire("settings.set", { key, value, ...(sub !== undefined ? { sub } : {}) });
+        return [
+          {
+            name: t("aPopupsH"),
+            body: () => (
+              <>
+                <RowToggle
+                  label={t("aPopups")}
+                  desc={t("aPopupsD")}
+                  on={a.popupsOn}
+                  onChange={(on) => setVal("popupsOn", on)}
+                />
+                <RowAction
+                  label={t("aTryIt")}
+                  desc={tx("Show a sample achievement popup right now")}
+                  glyph="E768"
+                  onClick={() => fire("settings.action", { action: "testPopup", arg: "" })}
+                />
+                <RowChoice
+                  label={t("aLook")}
+                  desc={t("aLookD")}
+                  disabled={!a.popupsOn}
+                  value={a.look}
+                  options={[
+                    { value: "Hybrid", label: t("aLookHybrid") },
+                    { value: "PlayStation", label: t("aLookPs5") },
+                    { value: "PlayStation4", label: t("aLookPs4") },
+                    { value: "PlayStation4Black", label: t("aLookPs4Black") },
+                    { value: "Xbox", label: t("aLookXbox") },
+                    { value: "Steam", label: t("aLookSteam") },
+                    { value: "Gog", label: t("aLookGog") },
+                    { value: "Epic", label: t("aLookEpic") },
+                    { value: "Minimal", label: t("aLookMinimal") },
+                    { value: "Auto", label: t("aLookAuto") },
+                  ]}
+                  onChange={(v) => setVal("popupLook", v)}
+                />
+                <RowChoice
+                  label={t("aPosition")}
+                  disabled={!a.popupsOn}
+                  value={a.corner}
+                  options={[
+                    { value: "Native", label: t("aPosNative") },
+                    { value: "BottomRight", label: t("aPosBR") },
+                    { value: "BottomLeft", label: t("aPosBL") },
+                    { value: "TopRight", label: t("aPosTR") },
+                    { value: "TopLeft", label: t("aPosTL") },
+                    { value: "TopCenter", label: t("aPosTC") },
+                    { value: "BottomCenter", label: t("aPosBC") },
+                  ]}
+                  onChange={(v) => setVal("popupCorner", v)}
+                />
+                <RowChoice
+                  label={t("aScreen")}
+                  disabled={!a.popupsOn}
+                  value={a.screen}
+                  options={[
+                    { value: "Game", label: t("aScreenGame") },
+                    { value: "Primary", label: t("aScreenMain") },
+                  ]}
+                  onChange={(v) => setVal("popupScreen", v)}
+                />
+                <RowChoice
+                  label={t("aSize")}
+                  disabled={!a.popupsOn}
+                  value={a.size}
+                  options={[
+                    { value: "Normal", label: t("aSizeNormal") },
+                    { value: "Large", label: t("aSizeLarge") },
+                  ]}
+                  onChange={(v) => setVal("popupSize", v)}
+                />
+                <RowChoice
+                  label={t("aColour")}
+                  disabled={!a.popupsOn}
+                  value={a.style}
+                  options={[
+                    { value: "Accent", label: t("aStyleAccent") },
+                    { value: "Gold", label: t("aStyleGold") },
+                    { value: "Steam", label: t("aStyleSteam") },
+                    { value: "Custom", label: t("aStyleMine") },
+                  ]}
+                  onChange={(v) => setVal("popupStyle", v)}
+                />
+                <RowChoice
+                  label={t("aSeconds")}
+                  disabled={!a.popupsOn}
+                  value={String(Math.round(a.seconds))}
+                  options={[3, 4, 5, 6, 8, 10, 12, 15].map((n) => ({ value: String(n), label: `${n} s` }))}
+                  onChange={(v) => setVal("popupSeconds", Number(v))}
+                />
+                <RowChoice
+                  label={t("aOpacity")}
+                  disabled={!a.popupsOn}
+                  value={String(Math.round(a.opacity / 5) * 5)}
+                  options={[60, 70, 75, 80, 85, 90, 95, 100].map((n) => ({ value: String(n), label: `${n}%` }))}
+                  onChange={(v) => setVal("popupOpacity", Number(v))}
+                />
+                <RowToggle
+                  label={t("aRarity")}
+                  desc={t("aRarityHint")}
+                  disabled={!a.popupsOn}
+                  on={a.showRarity}
+                  onChange={(on) => setVal("popupRarity", on)}
+                />
+              </>
+            ),
+          },
+          {
+            name: t("aSoundsH"),
+            body: () => (
+              <>
+                <RowChoice
+                  label={t("aSound")}
+                  desc={t("aSoundD")}
+                  value={a.soundMode}
+                  options={[
+                    { value: "Windows", label: t("aSoundWindows") },
+                    { value: "File", label: t("aSoundFile") },
+                    { value: "None", label: t("aSoundNone") },
+                  ]}
+                  onChange={(v) => setVal("soundMode", v)}
+                />
+                <RowChoice
+                  label={t("aVolume")}
+                  desc={t("aVolumeD")}
+                  disabled={a.soundMode === "None"}
+                  value={String(Math.round(a.soundVolume / 10) * 10)}
+                  options={Array.from({ length: 11 }, (_, i) => ({ value: String(i * 10), label: `${i * 10}%` }))}
+                  onChange={(v) => setVal("soundVolume", Number(v))}
+                />
+              </>
+            ),
+          },
+          {
+            name: t("aOnUnlockH"),
+            body: () => (
+              <>
+                <RowToggle
+                  label={t("aScreenshot")}
+                  on={a.extras.screenshot}
+                  onChange={(on) => setVal("achScreenshot", on)}
+                />
+                {a.extras.screenshot && (
+                  <RowToggle
+                    label={t("aWithPopup")}
+                    desc={t("aWithPopupD")}
+                    on={a.extras.screenshotWithPopup}
+                    onChange={(on) => setVal("achScreenshotPopup", on)}
+                  />
+                )}
+                <RowToggle
+                  label={t("aProgressPopups")}
+                  desc={t("aProgressPopupsD")}
+                  on={a.extras.progressOn}
+                  onChange={(on) => setVal("achProgressOn", on)}
+                />
+                <RowToggle
+                  label={t("aRumble")}
+                  desc={t("aRumbleD")}
+                  on={a.extras.rumble}
+                  onChange={(on) => setVal("achRumble", on)}
+                />
+                <RowToggle
+                  label={t("aHistory")}
+                  on={a.extras.historyOn}
+                  onChange={(on) => setVal("achHistoryOn", on)}
+                />
+              </>
+            ),
+          },
+        ];
       }
 
       case "sound":
@@ -433,7 +636,30 @@ export function BpSettings(p: {
               </>
             ),
           },
-          { name: tx("Theme"), body: () => <BpThemePicker settings={settings} /> },
+          {
+            name: tx("Theme"),
+            body: () => (
+              <>
+                <BpThemePicker settings={settings} />
+                {settings?.appearance && (
+                  <>
+                    <RowToggle
+                      label={tx("Animate covers on focus")}
+                      desc={tx("Show the static cover at rest and play the animated cover only when focused or hovered.")}
+                      on={settings.appearance.animateOnHover ?? true}
+                      onChange={(on) => fire("settings.set", { key: "animateOnHover", value: on })}
+                    />
+                    <RowToggle
+                      label={tx("3D game cases (Desktop)")}
+                      desc={tx("Render Desktop library covers as physical 3D game cases with a real spine on hover.")}
+                      on={!!settings.appearance.cover3d}
+                      onChange={(on) => fire("settings.set", { key: "cover3d", value: on })}
+                    />
+                  </>
+                )}
+              </>
+            ),
+          },
         ];
 
       case "controller": {

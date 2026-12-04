@@ -57,6 +57,22 @@ export function BpPopups() {
     window.setTimeout(() => setPops((cur) => cur.filter((x) => x.id !== p.id)), 5500);
   };
 
+  useEffect(() => {
+    const onTest = () => {
+      show({
+        id: "test:" + Date.now(),
+        src: "Hybrid Launcher",
+        title: "Test Notification",
+        text: "This is how alerts appear in Big Picture Mode.",
+        glyph: "\uEA8F",
+        color: "var(--accentText)",
+        sys: false,
+      });
+    };
+    window.addEventListener("hl-bp-test-toast", onTest);
+    return () => window.removeEventListener("hl-bp-test-toast", onTest);
+  }, []);
+
   // New launcher alerts: the ones present when Big Picture opened are not news.
   useEffect(() => {
     if (!inbox) return;

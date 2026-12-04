@@ -32,14 +32,28 @@ internal static class LiveFeed
         foreach (var j in Downloads.All)
         {
             if (j.State is not (DownloadState.Downloading or DownloadState.Waiting or DownloadState.Paused)) continue;
+            var speed = j.Speed > 0 ? j.Speed : j.NetSpeed;
+            string eta = "";
+            if (j.State == DownloadState.Downloading && j.Total > j.Done && speed > 1024)
+            {
+                var secs = (j.Total - j.Done) / speed;
+                if (secs < 60) eta = $"{Math.Max(1, (int)Math.Ceiling(secs))}s";
+                else if (secs < 3600) eta = $"{(int)Math.Floor(secs / 60)}m {(int)(secs % 60)}s";
+                else eta = $"{(int)Math.Floor(secs / 3600)}h {(int)((secs % 3600) / 60)}m";
+            }
+            string speedText = speed > 1024 ? DiskUsage.Format((long)speed) + "/s" : "";
             jobs[j.Id] = new JsonObject
             {
+                ["id"] = j.Id,
+                ["title"] = j.Name,
                 ["state"] = j.State.ToString().ToLowerInvariant(),
                 ["fraction"] = Math.Round(j.Fraction, 4),
                 ["known"] = j.Total > 0,
                 ["queued"] = j.Queued,
                 ["error"] = j.Error is not null,
                 ["text"] = OwnedLibrary.StateText(j),
+                ["speed"] = speedText,
+                ["eta"] = eta,
                 // An install (the game not on this PC yet) or an update of a game installed.
                 ["installing"] = AppState.Find(j.Id) is not { Installing: false },
             };

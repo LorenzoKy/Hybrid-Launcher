@@ -81,6 +81,7 @@ internal static class ShellFeed
             switch (route)
             {
                 case "library": w.OpenLibrary(); break;
+                case "mods": w.OpenMods(); break;
                 case "downloads": w.OpenDownloads(); break;
                 case "hardware": w.OpenHardware(); break;
                 case "profile": w.OpenProfileFromWeb(); break;

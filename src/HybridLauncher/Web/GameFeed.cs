@@ -45,6 +45,7 @@ internal static class GameFeed
     public static void ForgetArt(string id)
     {
         ArtVersions[id] = ArtVersions.GetValueOrDefault(id) + 1;
+        BpCache.Remove(id);
         if (IsCurrent(id)) _ = ReadArtAsync(_x);
     }
 
@@ -261,7 +262,8 @@ internal static class GameFeed
         WebBridge.On("game.section", a => Section(WebBridge.Str(a, "section")));
         WebBridge.On("game.reviewsQuery", async a =>
         {
-            if (_x.SteamAppId is not { } aid) return null;
+            var aid = _x.SteamAppId ?? Game()?.SteamAppId;
+            if (string.IsNullOrEmpty(aid)) return null;
             var filter = WebBridge.Str(a, "filter");
             var cursor = WebBridge.Str(a, "cursor");
             int page = Math.Max(1, a?["page"]?.GetValue<int>() ?? 1);
@@ -359,9 +361,9 @@ internal static class GameFeed
 
     static string HeroUrl(string id, GameArt? art)
     {
-        string? hero = art?.HeroImage ?? ArtOverrides.Get(id, ArtKind.Banner);
-        if (WebFiles.CoverVideoUrl(hero) is { } videoUrl) return videoUrl;
-        return WebFiles.Url("hero", id, art?.HeroImage is null && art?.HeaderImage is null ? "" : ArtVersion(id, art));
+        string? hero = ArtOverrides.Get(id, ArtKind.Banner) ?? art?.HeroImage;
+        string? ver = hero is null && art?.HeaderImage is null ? "" : ArtVersion(id, art);
+        return WebFiles.HeroOrVideoUrl("hero", id, hero, ver);
     }
 
     static Game? Game() => _x.Id.Length == 0 ? null : AppState.FindAny(_x.Id);
@@ -659,8 +661,8 @@ internal static class GameFeed
         }
         else
         {
-            x.ExeAlert = true;
-            x.ExeLine = L.F("Not installed. Download installs it through {0}; Hybrid Launcher follows the download here.", g.StoreLabel);
+            x.ExeAlert = false;
+            x.ExeLine = "";
         }
 
         var meta = new List<string>();
@@ -721,8 +723,7 @@ internal static class GameFeed
         Link("nexus", "Nexus Mods", "Nexus Mods", "NexusMods.svg");
         Link("pcgw", "PCGamingWiki", "PCGamingWiki", "PCGamingWiki.png");
         if (x.SteamAppId is not null) Link("steamdb", "SteamDB", "SteamDB", "SteamDB.svg");
-        // OptiScaler's own wordmark (the project has no other logo), then "Wiki".
-        Link("optiwiki", L.T("Wiki"), L.T("OptiScaler wiki"), "OptiScaler.png", wordmark: true);
+        Link("optiwiki", L.T("OptiScaler Wiki"), L.T("OptiScaler Wiki"), null);
 
         var badges = new JsonArray();
         if (!AppState.Settings.HiddenPageParts.Contains(PageParts.InstalledMods) || x.ModProblems > 0)
@@ -770,13 +771,14 @@ internal static class GameFeed
             ["id"] = g.Id,
             ["title"] = g.Title,
             ["tabColored"] = tabColored,
+            ["bannerMirror"] = AppState.Settings.BannerMirror,
             ["showTabIcons"] = showTabIcons,
             ["showSubIcons"] = showSubIcons,
             ["store"] = g.Store.ToString(),
             ["storeLabel"] = g.StoreLabel.ToUpperInvariant(),
             ["storeTip"] = StoreLinks.Describe(g, x.SteamAppId ?? g.SteamAppId),
             ["hero"] = HeroUrl(g.Id, art),
-            ["hasHero"] = art?.HeroImage is not null || art?.HeaderImage is not null,
+            ["hasHero"] = ArtOverrides.Get(g.Id, ArtKind.Banner) is not null || art?.HeroImage is not null || art?.HeaderImage is not null,
             ["logo"] = art?.LogoImage is not null ? WebFiles.Url("logo", g.Id, ArtVersion(g.Id, art)) : null,
             ["meta"] = string.Join("  ·  ", meta),
             ["api"] = x.Api,
@@ -1992,7 +1994,7 @@ internal static class GameFeed
             var arr = new JsonArray();
             foreach (var (a, at) in matched)
             {
-                string tier = a.GlobalPercent switch { null or >= 30 => "Bronze", >= 10 => "Silver", _ => "Gold" };
+                string tier = a.GlobalPercent switch { null or > 50 => "Bronze", > 30 => "Silver", _ => "Gold" };
                 arr.Add((JsonNode)new JsonObject
                 {
                     ["key"] = a.Key,
@@ -2102,7 +2104,7 @@ internal static class GameFeed
                 ["id"] = g.Id,
                 ["title"] = g.Title,
                 ["hero"] = HeroUrl(g.Id, art),
-                ["hasHero"] = art?.HeroImage is not null || art?.HeaderImage is not null,
+                ["hasHero"] = ArtOverrides.Get(g.Id, ArtKind.Banner) is not null || art?.HeroImage is not null || art?.HeaderImage is not null,
                 ["logo"] = art?.LogoImage is not null ? WebFiles.Url("logo", g.Id, ArtVersion(g.Id, art)) : null,
                 ["playTime"] = Playtime.FormatTime(stats.Minutes),
                 ["lastPlayed"] = Playtime.FormatLast(stats.LastPlayed),
@@ -2158,7 +2160,7 @@ internal static class GameFeed
                     {
                         foreach (var item in set.Items.OrderByDescending(i => i.Unlocked).ThenBy(i => i.GlobalPercent ?? 100).Take(60))
                         {
-                            string tier = item.GlobalPercent switch { null or >= 30 => "Bronze", >= 10 => "Silver", _ => "Gold" };
+                            string tier = item.GlobalPercent switch { null or > 50 => "Bronze", > 30 => "Silver", _ => "Gold" };
                             achList.Add((JsonNode)new JsonObject
                             {
                                 ["key"] = item.Key,

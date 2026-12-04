@@ -224,6 +224,49 @@ public static class CloudSync
         }
     }
 
+    /// <summary>Cooldown per game so an auto-sync that failed or had its conflict dismissed does not re-trigger in a tight loop.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> AutoCooldown = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Automatically syncs when local or cloud saves differ (same rules as Play / Sync now; asks only on conflict).</summary>
+    public static async Task AutoSyncIfNeededAsync(Game game, CloudStatus status)
+    {
+        if (App.SelfTesting || AppInfo.AgentTest) return;
+        if (status.State is not (CloudState.ChangedHere or CloudState.NotUploaded or CloudState.ChangedInCloud or CloudState.Conflict)) return;
+        var settings = AppState.Settings.For(game.Id);
+        if (!Ready(game, settings) || !Core.Net.NetworkState.IsOnline || GameSessions.IsActive(game.Id)) return;
+        if (AutoCooldown.TryGetValue(game.Id, out var last) && DateTime.UtcNow - last < TimeSpan.FromMinutes(2)) return;
+        if (!Busy.TryAdd(game.Id, 0)) return;
+        AutoCooldown[game.Id] = DateTime.UtcNow;
+        Changed?.Invoke(game.Id);
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            var message = await CloudSaves.BeforeLaunchAsync(game, settings, s => AskAsync(game, s), cts.Token);
+            Partials.TryRemove(game.Id, out _);
+            SettingsStore.Save();
+            if (message is not null) Log.Info($"Cloud auto-sync ({game.Name}): {message}");
+        }
+        catch (CloudPartialException p)
+        {
+            Log.Warn($"Cloud auto-sync partial ({game.Name}): {p.Message}");
+            Partials[game.Id] = (p.Sent, p.Missed.Select(m => m.Name).ToList());
+            SettingsStore.Save();
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Warn($"Cloud auto-sync ({game.Name}): timed out");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Cloud auto-sync ({game.Name}): {ex.Message}");
+        }
+        finally
+        {
+            Busy.TryRemove(game.Id, out _);
+            Changed?.Invoke(game.Id);
+        }
+    }
+
     /// <summary>"Sync now": the same rule as Play and closing, asked by the user (conflicts asked too).</summary>
     public static async Task SyncNowAsync(Game game)
     {

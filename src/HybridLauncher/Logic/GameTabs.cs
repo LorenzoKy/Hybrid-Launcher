@@ -29,11 +29,11 @@ public static class GameTabs
         new("auto", "Auto", "\uE9F5", C(0xFF2EC7F0), "Experimental: OptiScaler, ReShade, RenoDX and Luma picked for this game and installed together with one click, with recommended settings"),
         new("quick", "Quick access", "\uECA5", C(0xFF00C2D8), "Your own folders, programs and files for this game"),
         new("notes", "Notes", "\uE70B", C(0xFFB9A3FF), "Free notes for this game"),
+        new("ach", "Achievements", HybridLauncher.Helpers.Icons.TrophyGlyph, C(0xFFF2B82E), "Steam achievements (only for games that have them)"),
         new("opti", "OptiScaler", "\uE740", C(0xFF9A7CFF), "Install, update and remove OptiScaler, its settings, ASI plugins and the wiki entry"),
         new("mods", "Mods", "\uEA86", C(0xFFF07F2A), "The mods installed in this game and their conflicts; ReShade, RenoDX, Luma, DLSS 5, DXVK and VKD3D-Proton"),
         new("ultra", "Ultra+", "\uE8B9", C(0xFF4FD6B0), "Ultra+ graphics mods for Unreal Engine games: builds, updates, add-ons and settings"),
         new("pcgw", "PCGamingWiki", "\uE774", C(0xFF3D9BFF), "Fixes, issues and settings from PCGamingWiki"),
-        new("ach", "Achievements", HybridLauncher.Helpers.Icons.TrophyGlyph, C(0xFFF2B82E), "Steam achievements (only for games that have them)"),
         new("links", "Links", "\uE71B", C(0xFF3FC26A), "Every useful page about the game"),
     ];
 
@@ -54,7 +54,6 @@ public static class GameTabs
         ["opti"] =
         [
             new("install", "Install", "\uE896", C(0xFF9A7CFF), "Install, update and remove OptiScaler; its saved versions"),
-            new("plugins", "Plugins & DLLs", "\uEA86", C(0xFFE05CB8), "ASI plugins and custom upscaler or frame generation DLLs"),
             new("quickpanel", "Quick Panel", "\uE945", C(0xFFF2B82E), "Frame rate cap, frame generation and ASI plugins, the settings changed most"),
             new("settings", "Settings", "\uE9E9", C(0xFF5FA8FF), "OptiScaler.ini as switches, sliders and choices"),
             new("wiki", "Wiki", "\uE736", C(0xFF22B8B0), "The game's entry on the OptiScaler compatibility list"),
@@ -107,11 +106,11 @@ public static class GameTabs
     /// The game's own group, left of the bar's hairline (2.0.0-rc.10): its home (the Dashboard), the one-click setup and the
     /// player's own things. The tabs after the hairline work on the game's mods and read about it.
     /// </summary>
-    public static readonly HashSet<string> HomeGroup = new(StringComparer.OrdinalIgnoreCase) { "overview", "auto", "quick", "notes" };
+    public static readonly HashSet<string> HomeGroup = new(StringComparer.OrdinalIgnoreCase) { "overview", "auto", "quick", "notes", "ach" };
 
     public static GameTab? Find(string id) => All.FirstOrDefault(t => t.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Every tab in the user's order.</summary>
+    /// <summary>Every tab in the user's order, with the Home group always kept left of the separator.</summary>
     public static List<GameTab> Ordered()
     {
         var saved = AppState.Settings.TabOrder.Select(Find).Where(t => t is not null).Select(t => t!).ToList();
@@ -122,7 +121,7 @@ public static class GameTabs
             int after = i == 0 ? -1 : saved.IndexOf(All[i - 1]);
             saved.Insert(after < 0 ? Math.Min(i, saved.Count) : after + 1, All[i]);
         }
-        return saved;
+        return saved.Where(t => HomeGroup.Contains(t.Id)).Concat(saved.Where(t => !HomeGroup.Contains(t.Id))).ToList();
     }
 
     /// <summary>Settings → Appearance: tab icons each in their own colour (the default for new installs; otherwise one quiet colour).</summary>

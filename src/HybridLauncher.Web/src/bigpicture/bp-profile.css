@@ -1,87 +1,370 @@
-/* Big Picture profile (3.0.0-rc.9): the same flat look as Settings and the game hub. No boxed panels: the profile sits on
-   the page as a large name with its avatar, the numbers read as one row with thin dividers, sections have a plain
-   sentence-case title and a hairline above them, list rows only light up when focused. Imported after bp.css. */
+/* Big Picture Profile: full-width 10-foot controller-native console UI, open atmospheric aesthetic, zero clipping/cutoff. */
 
-.bp-prof-page { gap: clamp(22px, 2.6vh, 36px); }
+.bp-section-page.bp-prof-v2 {
+  max-width: 1680px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 6px 8px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
 
-.bp-prof-page .bp-prof-hero {
-  padding: 8px 0 4px;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  overflow: visible;
+/* Open Atmospheric Console Header (matches Big Picture Home stage — light theme-tinted glass, no cramped desktop box) */
+.bp-prof-stage {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  padding: 32px 38px;
+  background:
+    radial-gradient(ellipse 70% 62% at 0% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 72%),
+    rgba(22, 24, 34, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.11);
 }
-.bp-prof-page .bp-prof-hero-art,
-.bp-prof-page .bp-prof-hero-veil { display: none; }
-.bp-prof-page .bp-prof-hero-inner { gap: clamp(18px, 1.6vw, 28px); }
-.bp-prof-page .bp-prof-avatar { width: clamp(88px, 9vh, 120px); height: clamp(88px, 9vh, 120px); border-width: 3px; font-size: clamp(30px, 3.2vh, 42px); }
-.bp-prof-page .bp-prof-name { font-size: clamp(30px, 3.4vh, 44px); font-weight: 700; letter-spacing: -0.01em; }
-
-/* The numbers: one band, no cards. */
-.bp-prof-page .bp-prof-stats {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0;
-  padding: 18px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+.bp-prof-stage-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0.42;
 }
-.bp-prof-page .bp-prof-stats > .bp-panel {
-  padding: 4px clamp(16px, 1.4vw, 26px);
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
+.bp-prof-stage-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(14, 16, 24, 0.86) 0%, rgba(14, 16, 24, 0.52) 55%, rgba(14, 16, 24, 0.24) 100%),
+    linear-gradient(180deg, rgba(14, 16, 24, 0.08) 0%, rgba(14, 16, 24, 0.68) 100%);
 }
-.bp-prof-page .bp-prof-stats > .bp-panel:first-child { border-left: 0; padding-left: 0; }
-.bp-prof-page .bp-prof-stats .bp-info-big { font-size: clamp(26px, 2.8vh, 36px); font-weight: 700; }
-
-/* Sections: a title and the content, no box. */
-.bp-prof-page .bp-detail-grid { gap: clamp(28px, 3vw, 56px); }
-.bp-prof-page .bp-detail-grid > .bp-panel {
-  padding: 18px 0 0;
-  border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
+.bp-prof-stage-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
 }
-.bp-prof-page .bp-panel-title {
-  font-size: clamp(18px, 2vh, 24px);
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
+.bp-prof-stage-id {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+.bp-prof-avatar-v2 {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  overflow: hidden;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 38px;
+  font-weight: 700;
   color: #fff;
-  margin-bottom: 14px;
+}
+.bp-prof-avatar-v2 img { width: 100%; height: 100%; object-fit: cover; }
+.bp-prof-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.62);
+}
+.bp-prof-name-v2 {
+  margin: 4px 0 6px;
+  font-size: clamp(36px, 4.4vh, 52px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: #fff;
+  text-shadow: 0 3px 18px rgba(0, 0, 0, 0.42);
+}
+.bp-prof-facts {
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.74);
+}
+.bp-prof-stage-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bp-prof-v2 .bp-prof-switch-row {
+  position: relative;
+  z-index: 2;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bp-prof-switch-lbl {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.62);
+  margin-right: 4px;
 }
 
-/* Rows: flat until focused or hovered. */
-.bp-prof-page .bp-mods-list { gap: 4px; }
-.bp-prof-page .bp-mod-card {
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 12px;
-  background: none;
+/* Controller Sub-Tabs */
+.bp-prof-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
-.bp-prof-page button.bp-mod-card:hover,
-.bp-prof-page .bp-mod-card:focus-visible,
-.bp-prof-page .bp-mod-card:focus-within,
-.bp-prof-page .bp-mod-card[data-bp-ring],
-.bp-prof-page .bp-mod-card:has([data-bp-ring]) { background: rgba(255, 255, 255, 0.07); }
-.bp-prof-page .bp-prof-game-cover { border-radius: 6px; object-fit: cover; }
-.bp-prof-page .bp-chip-btn.primary {
+.bp-prof-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.bp-prof-tab:hover,
+.bp-prof-tab:focus-visible,
+.bp-prof-tab[data-bp-ring] {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.bp-prof-tab.on {
+  background: #ffffff;
   color: #101218;
-  background: rgba(255, 255, 255, 0.92);
   border-color: transparent;
 }
-.bp-prof-page .bp-chip-btn.primary:hover { background: #fff; }
-.bp-prof-page .bp-prof-bar-track { background: rgba(255, 255, 255, 0.05); }
 
-/* 3.0.0-rc.10 readability: names at the deck text size, the lines under them in the readable grey. */
-.bp-prof-page .bp-panel-title { font-size: clamp(20px, 2.3vh, 30px); font-weight: 400; }
-.bp-prof-page .bp-mod-card strong { font-size: var(--bp-deck-text); font-weight: 500; }
-.bp-prof-page .bp-mod-card .muted,
-.bp-prof-page .bp-prof-stats .muted { color: var(--bp-dim); }
-.bp-prof-page .bp-prof-time { font-size: var(--bp-deck-small); }
-.bp-prof-page .bp-meta-pill { font-size: var(--bp-deck-tiny); }
-.bp-prof-page .bp-chip-btn { font-size: var(--bp-deck-small); }
+/* 5 Console KPI Tiles */
+.bp-prof-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 1100px) {
+  .bp-prof-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.bp-prof-kpi {
+  padding: 18px 22px;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 68% 60% at 0% 0%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
+    rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.bp-prof-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bp-prof-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  padding: 0;
+  cursor: pointer;
+}
+.bp-prof-swatch.on {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.bp-prof-kpi-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.68);
+}
+.bp-prof-kpi-val {
+  font-size: clamp(24px, 2.8vh, 34px);
+  font-weight: 700;
+  color: #fff;
+  line-height: 1.1;
+}
+.bp-prof-kpi-note {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+/* Console Shelves: clean responsive grids (ZERO horizontal overflow clipping!) */
+.bp-prof-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bp-prof-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bp-prof-shelf-head h3,
+.bp-prof-card-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: #fff;
+}
+
+/* Use a clean responsive grid instead of clipped horizontal overflow so Most Played NEVER cuts off at edges */
+.bp-prof-carousel,
+.bp-prof-poster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 18px;
+  overflow: visible;
+  padding: 4px 0;
+}
+
+/* Focusable Game Poster Cards */
+.bp-prof-poster {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 2px solid rgba(255, 255, 255, 0.06);
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.bp-prof-poster:hover,
+.bp-prof-poster:focus-visible,
+.bp-prof-poster[data-bp-ring] {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+.bp-prof-poster-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+.bp-prof-poster-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.bp-prof-poster-rank {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(10, 12, 18, 0.84);
+  color: #fff;
+}
+.bp-prof-poster-rank.r1 { background: #E8B84A; color: #121216; }
+.bp-prof-poster-rank.r2 { background: #B8C2D0; color: #121216; }
+.bp-prof-poster-rank.r3 { background: #C98A5A; color: #121216; }
+.bp-prof-poster-time {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(10, 12, 18, 0.84);
+  color: #fff;
+}
+.bp-prof-poster-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #fff;
+  padding: 0 2px;
+}
+
+/* Focusable Trophy Cards: clean responsive grid (zero horizontal cutoff) */
+.bp-prof-trophy-grid,
+.bp-prof-shelf .bp-prof-carousel:has(.bp-prof-trophy-tile) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+.bp-prof-trophy-tile {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.045);
+  border: 2px solid rgba(255, 255, 255, 0.06);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.bp-prof-trophy-tile:hover,
+.bp-prof-trophy-tile:focus-visible,
+.bp-prof-trophy-tile[data-bp-ring] {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.88);
+}
+.bp-prof-trophy-ic {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+}
+.bp-prof-trophy-ic img { width: 100%; height: 100%; object-fit: cover; }
+.bp-prof-trophy-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.bp-prof-trophy-meta strong { font-size: 15.5px; color: #fff; }
+.bp-prof-trophy-meta span { font-size: 13.5px; color: rgba(255, 255, 255, 0.72); }
+.bp-prof-trophy-meta small { font-size: 12px; color: rgba(255, 255, 255, 0.50); }
+
+.bp-prof-split { display: flex; flex-direction: column; gap: 26px; }
+.bp-prof-card {
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.bp-prof-accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+}
+.bp-prof-account-tile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.bp-prof-v2 .bp-prof-bar-track { background: rgba(255, 255, 255, 0.06); }
+.bp-prof-v2 .bp-chip-btn.primary { color: #101218; background: rgba(255, 255, 255, 0.94); border-color: transparent; }

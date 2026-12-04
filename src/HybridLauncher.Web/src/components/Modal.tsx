@@ -80,7 +80,13 @@ function Modal({ spec }: { spec: ModalSpec }) {
   return (
     <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !spec.buttons.some((b) => b.keep)) answerModal(spec.id, "close", text); }}>
       <div className={"modal-card" + (spec.wide ? " wide" : "") + (spec.kind ? " kind-" + spec.kind : "")} role="dialog" aria-label={spec.title}>
-        {spec.kind === "install" ? <InstallHead spec={spec} /> : spec.kind === "signin" ? <SignInHead spec={spec} /> : <div className="modal-title">{spec.title}</div>}
+        {spec.kind === "install" ? (
+          <InstallHead spec={spec} onClose={() => answerModal(spec.id, "close", text, false, values)} />
+        ) : spec.kind === "signin" ? (
+          <SignInHead spec={spec} />
+        ) : (
+          <div className="modal-title">{spec.title}</div>
+        )}
         <div className="modal-body">
           {spec.head && (
             <div className="row" style={{ gap: 14 }}>
@@ -111,7 +117,11 @@ function Modal({ spec }: { spec: ModalSpec }) {
           )}
           {spec.code && <div className="modal-code selectable">{spec.code}</div>}
           {spec.kind === "install" ? (
-            <InstallBody spec={spec} pick={(index) => answerModal(spec.id, "place", undefined, true, { index: String(index) } as never)} />
+            <InstallBody
+              spec={spec}
+              pick={(index) => answerModal(spec.id, "place", undefined, true, { index: String(index) } as never)}
+              toggleShortcut={(which, on) => answerModal(spec.id, "shortcut", undefined, true, { which, on: on ? "true" : "false" } as never)}
+            />
           ) : spec.kind === "signin" && spec.qrTitle ? (
             <div className="signin-cols">
               <div className="signin-form">
@@ -215,29 +225,81 @@ function SignInHead({ spec }: { spec: ModalSpec }) {
   );
 }
 
-/** Steam's install window's head: the game's wide art with its name and the launcher over the bottom. */
-function InstallHead({ spec }: { spec: ModalSpec }) {
+/** Steam's install window's head: title + close button + game strip (thumbnail, title, download/install size). */
+function InstallHead({ spec, onClose }: { spec: ModalSpec; onClose: () => void }) {
   return (
-    <div className="install-banner">
-      {spec.art && <img className="install-art" src={spec.art} alt="" draggable={false} onError={(e) => (e.currentTarget.style.display = "none")} />}
-      <div className="install-veil" />
-      <div className="install-name">
-        <div className="install-game">{spec.game}</div>
-        <div className="row install-by">
-          {spec.brand && <StoreMark store={spec.brand} size={15} />}
-          <span>{spec.byLine}</span>
+    <div className="install-head">
+      <div className="install-head-top">
+        <div className="modal-title install-title">{spec.title}</div>
+        <button type="button" className="install-close-btn" aria-label="Close" onClick={onClose}>
+          <Glyph code="E711" size={12} />
+        </button>
+      </div>
+      <div className="install-game-strip">
+        {spec.art && (
+          <img className="install-thumb" src={spec.art} alt="" draggable={false} onError={(e) => (e.currentTarget.style.display = "none")} />
+        )}
+        <div className="install-strip-info">
+          <div className="install-game">{spec.game}</div>
+          <div className="row install-by">
+            {spec.brand && <StoreMark store={spec.brand} size={13} />}
+            <span>{spec.byLine}</span>
+          </div>
+        </div>
+        <div className="install-strip-size">
+          {spec.reading && <span className="spinner" />}
+          <span>{spec.needed}</span>
         </div>
       </div>
     </div>
   );
 }
 
-/** Where the game goes, the space it needs and the space free there (InstallDialog). */
-function InstallBody({ spec, pick }: { spec: ModalSpec; pick: (index: number) => void }) {
+/** Where the game goes, shortcuts, the space it needs and the space free there (InstallDialog). */
+function InstallBody({
+  spec,
+  pick,
+  toggleShortcut,
+}: {
+  spec: ModalSpec;
+  pick: (index: number) => void;
+  toggleShortcut: (which: "desktop" | "startMenu", on: boolean) => void;
+}) {
   const places = spec.places ?? [];
   return (
     <div className="install-body">
-      <div className="install-caption">{spec.captions?.where}</div>
+      {spec.shortcutLabels && (
+        <div className="install-shortcuts">
+          <label className="modal-toggle install-shortcut-opt">
+            <input
+              type="checkbox"
+              checked={!!spec.desktopShortcut}
+              onChange={(e) => toggleShortcut("desktop", e.target.checked)}
+            />
+            <span>{spec.shortcutLabels.desktop}</span>
+          </label>
+          <label className="modal-toggle install-shortcut-opt">
+            <input
+              type="checkbox"
+              checked={!!spec.startMenuShortcut}
+              onChange={(e) => toggleShortcut("startMenu", e.target.checked)}
+            />
+            <span>{spec.shortcutLabels.startMenu}</span>
+          </label>
+        </div>
+      )}
+      <div className="install-where-head">
+        <div className="install-caption">{spec.captions?.where}</div>
+        <button
+          type="button"
+          className="btn icon install-folder-btn"
+          title={spec.pickLabel}
+          aria-label={spec.pickLabel}
+          onClick={() => pick(-1)}
+        >
+          <Glyph code="E8B7" size={14} />
+        </button>
+      </div>
       <Combo
         className="install-place"
         value={spec.selected ?? 0}
@@ -248,17 +310,11 @@ function InstallBody({ spec, pick }: { spec: ModalSpec; pick: (index: number) =>
         onChange={(v) => pick(Number(v))}
       />
       <div className="muted small install-folder selectable" title={spec.folder}>{spec.folder}</div>
-      <div className="install-figures">
-        <div>
-          <div className="install-caption">{spec.captions?.needed}</div>
-          <div className="install-figure">{spec.reading && <span className="spinner" />}{spec.needed}</div>
-        </div>
-        <div>
-          <div className="install-caption">{spec.captions?.free}</div>
-          <div className="install-figure">{spec.free}</div>
-        </div>
+      <div className="install-space-line">
+        <span>{spec.captions?.needed}: <b>{spec.needed}</b></span>
+        <span>{spec.captions?.free}: <b>{spec.free}</b></span>
       </div>
-      {spec.meter !== undefined && <Meter value={spec.meter} tone={spec.meterError ? "bad" : "accent"} height={6} />}
+      {spec.meter !== undefined && <Meter value={spec.meter} tone={spec.meterError ? "bad" : "accent"} height={5} />}
       {spec.alert && (
         <div className={"install-alert " + spec.alert.severity}>
           <Glyph code={spec.alert.severity === "error" ? "EA39" : "E7BA"} size={15} />

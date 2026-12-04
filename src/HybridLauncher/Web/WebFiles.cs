@@ -39,6 +39,20 @@ internal static class WebFiles
     }
 
     /// <summary>
+    /// Returns the native hl.covers URL when a .webm lives in DataRoot\covers, or falls back to an hl.files URL with
+    /// a .webm hint in the query string when the .webm lives elsewhere (e.g. a real-data copy or imported path), so
+    /// the web UI always detects it as video and streams it with HTTP 206 Range.
+    /// </summary>
+    public static string HeroOrVideoUrl(string kind, string id, string? path, string? version = null)
+    {
+        if (CoverVideoUrl(path) is { } direct) return direct;
+        var baseUrl = Url(kind, id, version);
+        if (!string.IsNullOrEmpty(path) && path.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+            return baseUrl + (baseUrl.Contains('?') ? "&ext=.webm" : "?ext=.webm");
+        return baseUrl;
+    }
+
+    /// <summary>
     /// Serves disk-cached viewable images instantaneously via https://hl.files/img/cache (works offline), or lets
     /// Chromium load uncached online URLs natively while caching them onto disk in the background so every
     /// opened image is immediately visible now and available offline afterward.
@@ -221,8 +235,11 @@ internal static class WebFiles
                     // Logos keep their transparency and size; covers and banners come at the width asked for.
                     if (path.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
                         return ((string Path, byte[]? Bytes)?)(path, null);
-                    // Legacy animated WebP/GIF files decode on CPU and stall the UI: flatten to a cached static frame.
+                    // Legacy animated WebP/GIF files decode on CPU and stall dense grids: flatten covers/owned to a static frame,
+                    // but keep animated hero banners intact (only one hero plays at a time on the Game page).
                     bool animRaster = IsAnimatedRaster(path);
+                    if (animRaster && kind == "hero")
+                        return ((string Path, byte[]? Bytes)?)(path, await File.ReadAllBytesAsync(path));
                     if ((width > 0 && kind != "logo") || animRaster)
                     {
                         int targetW = width > 0 ? width : 1920;
@@ -279,7 +296,10 @@ internal static class WebFiles
             {
                 // A game owned but not installed too (the profile's banner is the game played most, installed or not).
                 if (GameOf(id) is not { } game) return null;
-                return async () => (await GameInfo.GetAsync(game)) is var a && (a.HeroImage ?? a.HeaderImage) is { } p && File.Exists(p) ? p : null;
+                var own = ArtOverrides.Get(game.Id, ArtKind.Banner);
+                return async () => own is not null && File.Exists(own)
+                    ? own
+                    : (await GameInfo.GetAsync(game)) is var a && (a.HeroImage ?? a.HeaderImage) is { } p && File.Exists(p) ? p : null;
             }
             case "logo":
             {

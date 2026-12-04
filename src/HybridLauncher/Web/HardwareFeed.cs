@@ -310,6 +310,9 @@ internal static class HardwareFeed
             ["switches"] = new JsonObject
             {
                 ["hags"] = DisplaySettings.HardwareScheduling,
+                ["gameMode"] = DisplaySettings.GameMode,
+                ["windowedOpt"] = DisplaySettings.WindowedOptimizations,
+                ["autoHdr"] = DisplaySettings.AutoHdr,
             },
         };
     }

@@ -543,6 +543,8 @@ public static class SteamAccount
                 plan.Files.Add(new PlanFile { Path = path, Size = (long)f.TotalSize, Chunks = chunks, Sha1 = sha, Unchanged = unchanged });
             }
         }
+        if (plan.Files.Count == 0)
+            throw new InvalidOperationException(L.F("Steam did not grant access to the files of {0}. Check that this Steam account owns the game.", game.Name));
         // Steamworks games look for their app id next to the exe when they are not started by Steam itself.
         var appText = appId.ToString();
         plan.Files.RemoveAll(f => f.Path.Equals("steam_appid.txt", StringComparison.OrdinalIgnoreCase) && f.Chunks.Count == 0);

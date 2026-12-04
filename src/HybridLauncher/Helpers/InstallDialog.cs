@@ -15,16 +15,26 @@ namespace HybridLauncher.Helpers;
 static class InstallDialog
 {
     sealed record Place(string Root, string Label);
+    static bool _open;
 
     /// <summary>Shows the window; true when the download started (or queued).</summary>
     public static async Task<bool> ShowAsync(OwnedGame game)
     {
-        if (!await WebDialogs.ReadyAsync()) return false;
+        if (_open || !await WebDialogs.ReadyAsync()) return false;
+        _open = true;
+        try { return await ShowCoreAsync(game); }
+        finally { _open = false; }
+    }
+
+    static async Task<bool> ShowCoreAsync(OwnedGame game)
+    {
         var places = Places(game.Store);
         using var cts = new CancellationTokenSource();
         DownloadPlan? plan = null;
         string? planError = null;
         int selected = 0;
+        bool desktopShortcut = AppState.Settings.ShortcutOnInstall;
+        bool startMenuShortcut = false;
 
         JsonObject State()
         {
@@ -34,10 +44,10 @@ static class InstallDialog
             var options = new JsonArray();
             foreach (var p in places)
             {
-                var drive = Path.GetPathRoot(p.Root)?.TrimEnd('\\');
+                var driveLabel = DriveLabel(p.Root, p.Label);
                 options.Add((JsonNode)new JsonObject
                 {
-                    ["label"] = p.Label + (drive is { Length: > 0 } ? $"  ·  {drive}" : "") + (FreeBytes(p.Root) is { } f ? "  ·  " + L.F("{0} free", DiskUsage.Format(f)) : ""),
+                    ["label"] = driveLabel + (FreeBytes(p.Root) is { } f ? "  ·  " + L.F("{0} free", DiskUsage.Format(f)) : ""),
                     ["sub"] = p.Root,
                 });
             }
@@ -50,6 +60,13 @@ static class InstallDialog
                 ["free"] = avail is { } a ? DiskUsage.Format(a) : "—",
                 ["needed"] = plan is not null ? DiskUsage.Format(plan.TotalBytes) : planError is not null ? "—" : L.T("Reading…"),
                 ["reading"] = plan is null && planError is null,
+                ["desktopShortcut"] = desktopShortcut,
+                ["startMenuShortcut"] = startMenuShortcut,
+                ["shortcutLabels"] = new JsonObject
+                {
+                    ["desktop"] = L.T("Create desktop shortcut"),
+                    ["startMenu"] = L.T("Create Start Menu shortcut"),
+                },
             };
             bool ok = true;
             if (plan is not null)
@@ -71,15 +88,15 @@ static class InstallDialog
             return o;
         }
 
-        var art = game.Wide ?? (game.Id.StartsWith("steam:", StringComparison.OrdinalIgnoreCase) ? $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{game.Id[6..]}/library_hero.jpg" : game.Cover);
+        var art = game.Wide ?? (game.Id.StartsWith("steam:", StringComparison.OrdinalIgnoreCase) ? $"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{game.Id[6..]}/header.jpg" : game.Cover);
         var spec = State();
-        spec["title"] = L.F("Install {0}", game.Name);
+        spec["title"] = L.T("Install");
         spec["kind"] = "install";
         spec["game"] = game.Name;
         spec["art"] = art;
         spec["brand"] = game.Store.ToString();
-        spec["byLine"] = L.F("Downloaded by Hybrid Launcher from your {0} account", StoreLogos.Label(game.Store));
-        spec["captions"] = new JsonObject { ["where"] = L.T("INSTALL LOCATION"), ["needed"] = L.T("DISK SPACE REQUIRED"), ["free"] = L.T("DISK SPACE AVAILABLE") };
+        spec["byLine"] = L.F("Downloaded directly by Hybrid Launcher ({0})", StoreLogos.Label(game.Store));
+        spec["captions"] = new JsonObject { ["where"] = L.T("INSTALL TO:"), ["needed"] = L.T("DISK SPACE REQUIRED"), ["free"] = L.T("DISK SPACE AVAILABLE") };
         spec["default"] = "install";
         spec["wide"] = true;
         var modal = WebDialogs.Open(spec);
@@ -116,6 +133,16 @@ static class InstallDialog
                 Patch();
                 continue;
             }
+            if (pressed == "shortcut")
+            {
+                var vals = r["values"] as JsonObject ?? [];
+                var which = WebDialogs.Val(vals, "which");
+                bool on = WebDialogs.Val(vals, "on") == "true";
+                if (which == "desktop") desktopShortcut = on;
+                else if (which == "startMenu") startMenuShortcut = on;
+                Patch();
+                continue;
+            }
             install = pressed == "install";
             break;
         }
@@ -128,7 +155,7 @@ static class InstallDialog
             App.Window?.ShowError(L.T("Could not install"), L.F("Hybrid Launcher may not write in {0}. Allow it when Windows asks, or choose another folder in Downloads → Accounts.", target));
             return false;
         }
-        Downloads.StartDirect(game, target, plan);
+        Downloads.StartDirect(game, target, plan, desktopShortcut: desktopShortcut, startMenuShortcut: startMenuShortcut);
         return true;
     }
 
@@ -166,5 +193,23 @@ static class InstallDialog
     {
         try { return Path.GetPathRoot(Path.GetFullPath(root)) is { Length: > 0 } drive ? new DriveInfo(drive).AvailableFreeSpace : null; }
         catch { return null; }
+    }
+
+    static string DriveLabel(string root, string fallbackLabel)
+    {
+        try
+        {
+            var drive = Path.GetPathRoot(Path.GetFullPath(root));
+            if (string.IsNullOrEmpty(drive)) return fallbackLabel;
+            var info = new DriveInfo(drive);
+            var letter = drive.TrimEnd('\\');
+            var vol = !string.IsNullOrWhiteSpace(info.VolumeLabel) ? info.VolumeLabel : fallbackLabel;
+            return $"{vol} ({letter})";
+        }
+        catch
+        {
+            var d = Path.GetPathRoot(root)?.TrimEnd('\\');
+            return d is { Length: > 0 } ? $"{fallbackLabel} ({d})" : fallbackLabel;
+        }
     }
 }

@@ -5,6 +5,7 @@ import { fire } from "../bridge";
 import { Glyph, Trophy } from "../icons";
 import { LaunchPill } from "../components/LaunchPill";
 import { sized } from "../components/Cover";
+import { HeroMedia, isWebmUrl } from "../components/HeroMedia";
 import { t } from "../strings";
 import type { Recent as RecentState, Unlock } from "../types";
 import { fs } from "../scale";
@@ -30,7 +31,7 @@ function Hero({ r }: { r: RecentState }) {
       title={r.title}
       style={{ height: HERO }}
     >
-      {art && <img className="hero-art" src={sized(r.hero, 1800)} alt="" onError={() => setArt(false)} />}
+      {art && <HeroMedia className="hero-art" src={isWebmUrl(r.hero) ? r.hero : sized(r.hero, 1800)} onError={() => setArt(false)} />}
       <div className="hero-veil" />
       <div className="row hero-label">
         <Glyph code="E823" size={12} />

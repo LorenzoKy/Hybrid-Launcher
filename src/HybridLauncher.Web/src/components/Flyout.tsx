@@ -1,5 +1,5 @@
 // The app's one flyout. Every drop-down, picker, "..." menu, right-click menu and option list in the pages is drawn here,
-// so they all look and move the same and a change to the look lands everywhere at once (AGENTS.md, check-webui.ps1).
+// so they all look and move the same and a change to the look lands everywhere at once.
 //
 // - Flyout: the surface. A portal in the body, placed in the page's own pixels (scale.ts) next to an anchor element or at a
 //   point, flipped to the side with room, kept on screen. Light dismiss (click outside, Esc, the controller's Back, scrolling
@@ -616,7 +616,7 @@ function Swatch({ s }: { s: { bg: string; accent: string } }) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** A flyout under the element it is written in (its parent: usually a button's relative wrapper). */
-export function FlyoutHere({ onClose, children, placement, role, className, minWidth }: { onClose: () => void; children: ReactNode; placement?: Placement; role?: FlyoutProps["role"]; className?: string; minWidth?: number }) {
+export function FlyoutHere({ onClose, children, placement, role, className, minWidth, maxWidth, maxHeight }: { onClose: () => void; children: ReactNode; placement?: Placement; role?: FlyoutProps["role"]; className?: string; minWidth?: number; maxWidth?: number; maxHeight?: number }) {
   const marker = useRef<HTMLSpanElement>(null);
   const anchor = useRef<HTMLElement | null>(null);
   const [ready, setReady] = useState(false);
@@ -627,7 +627,7 @@ export function FlyoutHere({ onClose, children, placement, role, className, minW
   return (
     <>
       <span ref={marker} hidden />
-      {ready && <Flyout anchor={anchor} onClose={onClose} placement={placement} role={role} className={className} minWidth={minWidth}>{children}</Flyout>}
+      {ready && <Flyout anchor={anchor} onClose={onClose} placement={placement} role={role} className={className} minWidth={minWidth} maxWidth={maxWidth} maxHeight={maxHeight}>{children}</Flyout>}
     </>
   );
 }

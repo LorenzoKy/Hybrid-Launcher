@@ -242,6 +242,15 @@ export function Sidebar({
           onClick={() => fire("shell.navigate", { route: "library" })}
         />
         <NavItem
+          icon={<GradientGlyph code="EA86" from="#FFB347" to="#F07F2A" />}
+          tour="mods"
+          label={t("modsNav")}
+          tip={t("modsNavTip")}
+          open={open}
+          active={route === "mods"}
+          onClick={() => fire("shell.navigate", { route: "mods" })}
+        />
+        <NavItem
           icon={<GradientGlyph code="E896" from="#5EE0A0" to="#1FA3A3" />}
           tour="downloads"
           label={t("downloads")}

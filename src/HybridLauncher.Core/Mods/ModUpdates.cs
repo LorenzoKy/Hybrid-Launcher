@@ -23,12 +23,48 @@ public static class ModUpdates
     public const string DxvkKind = "dxvk";
 
     public static string SeenKey(string kind, string gameId) => $"{kind}:{gameId}";
+    public static string GlobalSeenKey(string kind) => $"global:{kind}";
 
     public static bool HasAnyFollowed(AppSettings s) =>
-        s.Games.Values.Any(g => g.ModNotify is { } n && (n.ReShade || n.RenoDx || n.Luma || n.Dxvk));
+        s.NotifyReShadeGlobal || s.NotifyDxvk || s.NotifyDxvkGpl || s.NotifyVkd3d
+        || s.Games.Values.Any(g => g.ModNotify is { } n && (n.ReShade || n.RenoDx || n.Luma));
+
+    public static int FollowedGlobalCount(AppSettings s) =>
+        (s.NotifyReShadeGlobal ? 1 : 0) + (s.NotifyDxvk ? 1 : 0) + (s.NotifyDxvkGpl ? 1 : 0) + (s.NotifyVkd3d ? 1 : 0);
 
     public static int FollowedGameCount(AppSettings s) =>
-        s.Games.Values.Count(g => g.ModNotify is { } n && (n.ReShade || n.RenoDx || n.Luma || n.Dxvk));
+        s.Games.Values.Count(g => g.ModNotify is { } n && (n.RenoDx || n.Luma));
+
+    /// <summary>Turns global release notifications on/off for shared mod families (ReShade, DXVK, DXVK-gplasync, VKD3D-Proton).</summary>
+    public static async Task SetGlobalFollowedAsync(AppSettings s, string kind, bool on, CancellationToken ct)
+    {
+        switch (kind)
+        {
+            case "reshade": s.NotifyReShadeGlobal = on; break;
+            case "dxvk": s.NotifyDxvk = on; break;
+            case "dxvk-gplasync": s.NotifyDxvkGpl = on; break;
+            case "vkd3d": s.NotifyVkd3d = on; break;
+            default: return;
+        }
+        var sk = GlobalSeenKey(kind);
+        if (!on) { s.ModSeen.Remove(sk); return; }
+        try
+        {
+            string? latest = kind switch
+            {
+                "reshade" => (await ReShade.GetVersionsAsync(ct: ct)).FirstOrDefault(),
+                "dxvk" => (await Dxvk.GetReleasesAsync(DxvkFlavor.Dxvk, ct: ct)).FirstOrDefault()?.Version,
+                "dxvk-gplasync" => (await Dxvk.GetReleasesAsync(DxvkFlavor.GplAsync, ct: ct)).FirstOrDefault()?.Version,
+                "vkd3d" => (await Dxvk.GetReleasesAsync(DxvkFlavor.Vkd3d, ct: ct)).FirstOrDefault()?.Version,
+                _ => null,
+            };
+            if (!string.IsNullOrEmpty(latest)) s.ModSeen[sk] = latest;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warn($"Global mod notification baseline ({kind}): {ex.Message}");
+        }
+    }
 
     public static bool IsReShadeNewer(string? installed, string? latest)
     {
@@ -202,12 +238,42 @@ public static class ModUpdates
         catch { return null; }
     }
 
-    /// <summary>Checks every game that has per-game mod notifications turned on and returns newly unseen updates.</summary>
+    /// <summary>Checks global shared mod channels (ReShade, DXVK, DXVK-gplasync, VKD3D-Proton) and per-game mods (RenoDX, Luma).</summary>
     public static async Task<List<ModUpdateNotice>> CheckAsync(AppSettings s, IReadOnlyList<Game> games, CancellationToken ct)
     {
         if (!Net.NetworkState.IsOnline) return [];
         var notices = new List<ModUpdateNotice>();
-        var watched = games.Select(g => (Game: g, Settings: s.For(g.Id))).Where(x => x.Settings.ModNotify is { } n && (n.ReShade || n.RenoDx || n.Luma || n.Dxvk)).ToList();
+
+        // 1. Global shared mod families (DXVK, DXVK-gplasync, VKD3D-Proton, ReShade)
+        if (s.NotifyReShadeGlobal)
+        {
+            var rs = await ReShade.GetVersionsAsync(ct: ct);
+            if (rs.Count > 0)
+            {
+                var latest = rs[0];
+                var sk = GlobalSeenKey("reshade");
+                if (s.ModSeen.TryGetValue(sk, out var seen) && !seen.Equals(latest, StringComparison.OrdinalIgnoreCase))
+                    notices.Add(new ModUpdateNotice("reshade", "ReShade", "", latest, "modsHub", $"mod:global:reshade:{latest}"));
+                s.ModSeen[sk] = latest;
+            }
+        }
+        async Task CheckGlobalDxvk(bool enabled, string kind, DxvkFlavor flavor)
+        {
+            if (!enabled) return;
+            var rels = await Dxvk.GetReleasesAsync(flavor, ct: ct);
+            if (rels.Count == 0) return;
+            var latest = rels[0].Version;
+            var sk = GlobalSeenKey(kind);
+            if (s.ModSeen.TryGetValue(sk, out var seen) && !seen.Equals(latest, StringComparison.OrdinalIgnoreCase))
+                notices.Add(new ModUpdateNotice(kind, Dxvk.Name(flavor), "", latest, "modsHub", $"mod:global:{kind}:{latest}"));
+            s.ModSeen[sk] = latest;
+        }
+        await CheckGlobalDxvk(s.NotifyDxvk, "dxvk", DxvkFlavor.Dxvk);
+        await CheckGlobalDxvk(s.NotifyDxvkGpl, "dxvk-gplasync", DxvkFlavor.GplAsync);
+        await CheckGlobalDxvk(s.NotifyVkd3d, "vkd3d", DxvkFlavor.Vkd3d);
+
+        // 2. Per-game mods (RenoDX, Luma, plus legacy per-game ReShade if still set)
+        var watched = games.Select(g => (Game: g, Settings: s.For(g.Id))).Where(x => x.Settings.ModNotify is { } n && (n.ReShade || n.RenoDx || n.Luma)).ToList();
         if (watched.Count == 0) return notices;
 
         List<string>? rsVersions = null;

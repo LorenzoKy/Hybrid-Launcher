@@ -19,13 +19,52 @@
 }
 /* DashboardView's layout: the side column is 400 to 560 wide (what the window leaves after 1240 for the main one), 40 between
    the columns, 30 between the parts, the whole at most 1840 wide; under 1180 one column, the side cards in as many columns as fit. */
+/* Asymmetric Hydra-inspired 3-zone grid: Last Session isolated left, Trailers centered, wider right column extending left with Achievements ALWAYS top-right. */
 .sh-dash {
-  display: grid; align-items: start; column-gap: 28px; row-gap: 20px; width: 100%; max-width: 1840px; margin: 0 auto; padding: 4px 4px 0;
-  grid-template-columns: minmax(0, 1fr) clamp(380px, calc(min(100cqw - 40px, 1840px) - 1220px), 520px);
+  display: grid;
+  align-items: start;
+  column-gap: 28px;
+  row-gap: 20px;
+  width: 100%;
+  max-width: 2280px;
+  margin: 0 auto;
+  padding: 4px 4px 0;
+  --sh-left: clamp(270px, 19.5cqw, 380px);
+  --sh-side: clamp(395px, 26.5cqw, 540px);
+  grid-template-columns: var(--sh-left) minmax(0, 1fr) var(--sh-side);
+  grid-template-areas:
+    "session media side"
+    "main main side";
 }
-.sh-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-@container gp (max-width: 1219px) {
-  .sh-dash { grid-template-columns: minmax(0, 1fr); }
+.sh-left-session { grid-area: session; min-width: 0; }
+.sh-center-media { grid-area: media; min-width: 0; }
+.sh-main-flow { grid-area: main; display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.sh-side { grid-area: side; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sh-left-session .ls-panel.floating,
+.sh-left-session .ls-panel.floating.compact {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+@container gp (max-width: 1479px) {
+  .sh-dash {
+    grid-template-columns: minmax(0, 1fr) clamp(380px, 28cqw, 490px);
+    grid-template-areas:
+      "media side"
+      "session side"
+      "main side";
+  }
+}
+@container gp (max-width: 1159px) {
+  .sh-dash {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "media"
+      "session"
+      "main"
+      "side";
+  }
   .sh-side { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
 }
 @tailwind utilities;
@@ -54,6 +93,10 @@
 .au-mod-card.is-installed {
   background: linear-gradient(180deg, color-mix(in srgb, var(--good, #2ea043) 7%, transparent), color-mix(in srgb, var(--good, #2ea043) 3%, transparent)), var(--cardGrad, var(--card));
 }
+
+/* Trailer video fills its 16:9 frame seamlessly inline (no pillarbox bars), and switches back to contain in fullscreen. */
+.ls-media-video:not(:fullscreen) { object-fit: cover; }
+.ls-media-video:fullscreen { object-fit: contain; background: #000; }
 
 @media (prefers-reduced-motion: reduce) {
   .au-mod-card, .au-mod-card *, .sh-root [role="menu"], .sh-root [role="listbox"] {

@@ -1,55 +1,182 @@
-// 3.0.0-rc.7: the floating progress bar of a mod being installed or removed (OptiScaler, ReShade, RenoDX, Luma, DXVK, Ultra+).
-// The game page shows the job in its own tab; once the user goes elsewhere (another page, another game, Big Picture) this bar
-// at the bottom of the window keeps the progress in view, in real time, from the "live" event (Web/LiveFeed.cs, GameJobs).
-// On the desktop pages a click opens the game's page; in Big Picture it is only shown (the controller never stops on it).
+// Floating background activity bar (bottom center): tracks both mod installs/updates (GameJobs) and active game downloads
+// (Downloads) whenever the user switches to another tab. Clicking opens the game's page or Downloads tab; hovering reveals a
+// clean dismiss (×) button so the user can tuck it away if it gets in the way.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fire, useStore } from "../bridge";
+import { sized } from "./Cover";
 import { Glyph } from "../icons";
 import { ftx, tx } from "../strings";
 import type { LiveModJob } from "../types";
 
-/** How long a finished job stays on the bar (full, "Done") before it slides away. */
 const DONE_MS = 2200;
 
-type Shown = LiveModJob & { done?: boolean };
+type ShownMod = LiveModJob & { done?: boolean };
+
+function ActivityCover({ src, fallbackGlyph, size }: { src?: string | null; fallbackGlyph: string; size: number }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [src]);
+  if (!src || broken) {
+    return <Glyph code={fallbackGlyph} size={size} />;
+  }
+  if (/\.webm(\?|&|$)/i.test(src)) {
+    return (
+      <video
+        src={src}
+        autoPlay
+        loop
+        muted
+        playsInline
+        disablePictureInPicture
+        onError={() => setBroken(true)}
+      />
+    );
+  }
+  return <img src={sized(src, 96)} alt="" draggable={false} onError={() => setBroken(true)} />;
+}
 
 export function ModJobBar({ bigPicture }: { bigPicture: boolean }) {
   const mods = useStore((s) => s.live.mods);
+  const jobs = useStore((s) => s.live.jobs);
   const route = useStore((s) => s.route);
   const routeId = useStore((s) => s.routeId);
-  const covers = useStore((s) => s.library?.games);
-  const [ended, setEnded] = useState<Shown[]>([]);
-  const prev = useRef<LiveModJob[]>([]);
+  const libGames = useStore((s) => s.library?.games);
+  const libOwned = useStore((s) => s.library?.owned);
+  const [ended, setEnded] = useState<ShownMod[]>([]);
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const prevMods = useRef<LiveModJob[]>([]);
 
-  // A job that left the list finished (or failed): kept for a moment as "Done", so the bar does not just vanish at 97%.
   useEffect(() => {
     const now = mods ?? [];
-    const gone = prev.current.filter((p) => !now.some((m) => m.gameId === p.gameId && m.kind === p.kind));
-    prev.current = now;
+    const gone = prevMods.current.filter((p) => !now.some((m) => m.gameId === p.gameId && m.kind === p.kind));
+    prevMods.current = now;
     if (gone.length === 0) return;
     setEnded((e) => [...e.filter((x) => !gone.some((g) => g.gameId === x.gameId)), ...gone.map((g) => ({ ...g, done: true }))]);
-    const timer = window.setTimeout(() => setEnded((e) => e.filter((x) => !gone.some((g) => g.gameId === x.gameId && g.kind === x.kind))), DONE_MS);
+    const timer = window.setTimeout(() => {
+      setEnded((e) => e.filter((x) => !gone.some((g) => g.gameId === x.gameId && g.kind === x.kind)));
+      setDismissed((d) => {
+        const next = new Set(d);
+        for (const g of gone) next.delete(`mod:${g.gameId}:${g.kind}`);
+        return next;
+      });
+    }, DONE_MS);
     return () => window.clearTimeout(timer);
   }, [mods]);
 
-  const all: Shown[] = [...(mods ?? []), ...ended.filter((e) => !(mods ?? []).some((m) => m.gameId === e.gameId))];
-  // On the desktop the game's own page already shows the job: the bar is for the other pages.
-  const list = bigPicture ? all : all.filter((m) => !(route === "game" && routeId === m.gameId));
-  if (list.length === 0) return null;
+  // Clear dismissed download keys once those downloads disappear so a future download shows up again.
+  useEffect(() => {
+    const activeIds = new Set(Object.keys(jobs ?? {}).map((id) => `dl:${id}`));
+    setDismissed((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const k of prev) {
+        if (k.startsWith("dl:") && !activeIds.has(k)) { changed = true; continue; }
+        next.add(k);
+      }
+      return changed ? next : prev;
+    });
+  }, [jobs]);
+
+  const dismiss = (key: string) => setDismissed((prev) => new Set(prev).add(key));
+
+  const allMods: ShownMod[] = [...(mods ?? []), ...ended.filter((e) => !(mods ?? []).some((m) => m.gameId === e.gameId))];
+  const visibleMods = (bigPicture ? allMods : allMods.filter((m) => !(route === "game" && routeId === m.gameId)))
+    .filter((m) => !dismissed.has(`mod:${m.gameId}:${m.kind}`));
+
+  // Background game downloads: shown whenever the user is NOT on the Downloads tab (and not dismissed).
+  const activeDownloads = Object.entries(jobs ?? {})
+    .filter(([id, j]) => {
+      if (j.state !== "downloading" && j.state !== "waiting") return false;
+      if (j.queued) return false;
+      if (!bigPicture && route === "downloads") return false;
+      return !dismissed.has(`dl:${id}`);
+    })
+    .map(([id, j]) => ({
+      id,
+      key: `dl:${id}`,
+      title: j.title || libGames?.[id]?.title || libOwned?.[id]?.name || id,
+      cover: libGames?.[id]?.cover ?? libOwned?.[id]?.cover ?? null,
+      job: j,
+    }));
+
+  if (visibleMods.length === 0 && activeDownloads.length === 0) return null;
 
   return createPortal(
     <div className={"hl-modjobs" + (bigPicture ? " bp" : "")} aria-live="polite">
-      {list.slice(0, 3).map((m) => {
+      {activeDownloads.slice(0, 2).map((d) => {
+        const known = d.job.known && d.job.fraction >= 0;
+        const pct = known ? Math.round(d.job.fraction * 100) : 0;
+        const meta = [
+          d.job.speed || "",
+          d.job.eta ? ftx("{0} left", d.job.eta) : "",
+        ].filter(Boolean).join(" · ");
+        const stageText = meta || d.job.text || tx("Downloading…");
+        return (
+          <div key={d.key} className="hl-modjob-wrap">
+            {bigPicture ? (
+              <div className="hl-modjob" role="status">
+                <span className="hl-modjob-art" aria-hidden>
+                  <ActivityCover src={d.cover} fallbackGlyph="E896" size={22} />
+                </span>
+                <span className="hl-modjob-text">
+                  <span className="hl-modjob-title">{d.title}</span>
+                  <span className="hl-modjob-status">
+                    <span className="hl-modjob-stage">{stageText}</span>
+                    {known && <span className="hl-modjob-pct">{pct}%</span>}
+                  </span>
+                  <span className={"hl-modjob-track" + (!known ? " indeterminate" : "") + (d.job.error ? " failed" : "")}>
+                    <span className="hl-modjob-fill" style={{ transform: `scaleX(${pct / 100})` }} />
+                  </span>
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="hl-modjob"
+                title={tx("Open Downloads")}
+                onClick={() => fire("shell.nav", { route: "downloads" })}
+              >
+                <span className="hl-modjob-art" aria-hidden>
+                  <ActivityCover src={d.cover} fallbackGlyph="E896" size={18} />
+                </span>
+                <span className="hl-modjob-text">
+                  <span className="hl-modjob-title">{d.title}</span>
+                  <span className="hl-modjob-status">
+                    <span className="hl-modjob-stage">{stageText}</span>
+                    {known && <span className="hl-modjob-pct">{pct}%</span>}
+                  </span>
+                  <span className={"hl-modjob-track" + (!known ? " indeterminate" : "") + (d.job.error ? " failed" : "")}>
+                    <span className="hl-modjob-fill" style={{ transform: `scaleX(${pct / 100})` }} />
+                  </span>
+                </span>
+              </button>
+            )}
+            {!bigPicture && (
+              <button
+                type="button"
+                className="hl-modjob-x"
+                aria-label={tx("Dismiss")}
+                title={tx("Dismiss")}
+                onClick={(e) => { e.stopPropagation(); dismiss(d.key); }}
+              >
+                <Glyph code="E711" size={10} />
+              </button>
+            )}
+          </div>
+        );
+      })}
+
+      {visibleMods.slice(0, 2).map((m) => {
         const known = m.fraction >= 0 && !m.done;
         const pct = m.done ? 100 : known ? Math.round(m.fraction * 100) : 0;
-        const cover = covers?.[m.gameId]?.cover;
+        const cover = libGames?.[m.gameId]?.cover ?? libOwned?.[m.gameId]?.cover ?? null;
         const failed = m.failed;
         const status = m.done ? (failed ? tx("Failed") : tx("Done")) : m.stage || (known ? `${pct}%` : tx("Working…"));
+        const key = `mod:${m.gameId}:${m.kind}`;
         const body = (
           <>
             <span className="hl-modjob-art" aria-hidden>
-              {cover ? <img src={cover} alt="" draggable={false} /> : <Glyph code="E896" size={bigPicture ? 20 : 16} />}
+              <ActivityCover src={cover} fallbackGlyph="E896" size={bigPicture ? 22 : 18} />
             </span>
             <span className="hl-modjob-text">
               <span className="hl-modjob-title">{ftx("{0} in {1}", m.what, m.title)}</span>
@@ -63,19 +190,32 @@ export function ModJobBar({ bigPicture }: { bigPicture: boolean }) {
             </span>
           </>
         );
-        const key = `${m.gameId}:${m.kind}`;
-        return bigPicture ? (
-          <div key={key} className={"hl-modjob" + (m.done ? " ending" : "")} role="status">{body}</div>
-        ) : (
-          <button
-            key={key}
-            type="button"
-            className={"hl-modjob" + (m.done ? " ending" : "")}
-            title={tx("Open the game's page")}
-            onClick={() => fire("library.open", { id: m.gameId })}
-          >
-            {body}
-          </button>
+        return (
+          <div key={key} className="hl-modjob-wrap">
+            {bigPicture ? (
+              <div className={"hl-modjob" + (m.done ? " ending" : "")} role="status">{body}</div>
+            ) : (
+              <button
+                type="button"
+                className={"hl-modjob" + (m.done ? " ending" : "")}
+                title={tx("Open the game's page")}
+                onClick={() => fire("library.open", { id: m.gameId })}
+              >
+                {body}
+              </button>
+            )}
+            {!bigPicture && (
+              <button
+                type="button"
+                className="hl-modjob-x"
+                aria-label={tx("Dismiss")}
+                title={tx("Dismiss")}
+                onClick={(e) => { e.stopPropagation(); dismiss(key); }}
+              >
+                <Glyph code="E711" size={10} />
+              </button>
+            )}
+          </div>
         );
       })}
     </div>,

@@ -32,9 +32,9 @@ export function ModsTab({ game, info, onOpenTab }: { game: GameState; info: Game
 
   return (
     <div className="mod-stack">
-      <section id="sec-mods-installed" className="gp-card">
+      <section id="sec-mods-installed" className="gp-card" style={{ background: "radial-gradient(ellipse 68% 58% at 0% 0%, rgba(240, 127, 42, 0.10), transparent 72%), var(--card)" }}>
         <div className="gp-card-head">
-          <span className="gp-tab-badge" style={{ color: "#F07F2A" }}><Glyph code="E8FD" size={18} /></span>
+          <span className="gp-tab-badge" style={{ color: "#F07F2A", background: "transparent", boxShadow: "none" }}><Glyph code="E8FD" size={22} /></span>
           <div className="grow">
             <div className="gp-h">{t("mInstalledMods")}</div>
             <div className="muted small">{m.subtitle}</div>

@@ -12,6 +12,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { ToastStack } from "./components/ToastStack";
 import { ModJobBar } from "./components/ModJobBar";
+import { TooltipHost } from "./components/TooltipHost";
 import { Downloads } from "./pages/Downloads";
 import { Game } from "./pages/Game";
 import { GameFluent } from "./pages/GameFluent";
@@ -22,6 +23,7 @@ import { Tour } from "./components/Tour";
 import { FeaturePicker } from "./components/FeaturePicker";
 import { Hardware } from "./pages/Hardware";
 import { Library } from "./pages/Library";
+import { ModsHub } from "./pages/ModsHub";
 import { Profile } from "./pages/Profile";
 import { Settings } from "./pages/Settings";
 import { BigPicture } from "./bigpicture/BigPicture";
@@ -98,7 +100,7 @@ export function App() {
   return (
     <div className={"shell-root" + (sbResizing ? " sb-resizing" : "")}>
       {!bigPicture && <TitleBar paneWidth={paneWidth} paneOpen={paneOpen} compact={compact} />}
-      <div className="shell-body">
+      <div className="shell-body" style={bigPicture ? { display: "none" } : undefined}>
         {!bigPicture && (
           <Sidebar
             width={paneWidth}
@@ -118,6 +120,7 @@ export function App() {
         )}
         <main className="page-stage" ref={stageRef}>
           {made.has("library") && <Library active={route === "library"} />}
+          {made.has("mods") && <ModsHub active={route === "mods"} />}
           {made.has("downloads") && <Downloads active={route === "downloads"} />}
           {made.has("hardware") && <Hardware active={route === "hardware"} />}
           {made.has("profile") && <Profile active={route === "profile"} />}
@@ -133,6 +136,7 @@ export function App() {
       <FriendsModal />
       <ToastStack />
       <ModJobBar bigPicture={bigPicture} />
+      <TooltipHost bigPicture={bigPicture} />
       {bigPicture ? <BpProperties /> : <Properties />}
       <CustomizeModal />
       <FeaturePicker />

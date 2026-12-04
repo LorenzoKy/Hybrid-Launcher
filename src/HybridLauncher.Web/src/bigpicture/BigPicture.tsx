@@ -10,7 +10,7 @@ import { LastSessionPanel } from "../components/PostGameSummary";
 import { RunCheckBody, type RunCheckData } from "../components/RunCheck";
 import { DeckMark } from "../components/DeckMark";
 import { TechTag } from "../components/bits";
-import { HeroMedia, isWebmUrl } from "../components/HeroMedia";
+import { HeroMedia, isWebmUrl, useAnimatedCrossfade } from "../components/HeroMedia";
 import { Rich } from "../pages/game/tabs";
 import { playBpSound, setBpOwnSounds, setBpTestMuted, warmBpOwnSounds } from "./bpAudio";
 import { BpAutoSetup } from "./BpAutoSetup";
@@ -2011,10 +2011,15 @@ export function BigPicture() {
                         {brokenCovers[g.id] === g.cover ? (
                           <span className="bp-strip-fallback">{g.title}</span>
                         ) : (
-                          <img
+                          <BpArt
+                            key={`${g.cover}|${g.animCover ?? ""}`}
                             src={g.cover}
-                            alt={g.title}
-                            className="bp-strip-img"
+                            animSrc={g.animCover}
+                            animOnly={g.animOnly}
+                            animateOnHover={lib?.animateOnHover}
+                            active={active}
+                            title={g.title}
+                            imgClass="bp-strip-img"
                             onError={() => setBrokenCovers((prev) => ({ ...prev, [g.id]: g.cover }))}
                           />
                         )}
@@ -2533,7 +2538,14 @@ export function BigPicture() {
                         }}
                       >
                         <div className="bp-lib-art">
-                          <BpArt key={g.cover} src={g.cover} title={g.title} />
+                          <BpArt
+                            key={`${g.cover}|${g.animCover ?? ""}`}
+                            src={g.cover}
+                            animSrc={g.animCover}
+                            animOnly={g.animOnly}
+                            animateOnHover={lib?.animateOnHover}
+                            title={g.title}
+                          />
                           <span className="bp-strip-store"><StoreMark store={g.store} size={13} /></span>
                           {running && <span className="bp-strip-run">{tx("Running")}</span>}
                           {ex?.timeShort && <span className="bp-lib-time">{ex.timeShort}</span>}
@@ -2895,7 +2907,7 @@ export function BigPicture() {
         onOpenSettings={(cat) => {
           setDetailGameId(null);
           setTab("settings");
-          const map: Record<string, SettingsCat> = { display: "display", controller: "controller", appearance: "sound", hardware: "system", power: "power", cloud: "cloud" };
+          const map: Record<string, SettingsCat> = { display: "display", controller: "controller", appearance: "sound", achievements: "achievements", hardware: "system", power: "power", cloud: "cloud" };
           setSettingsCat(cat ? map[cat] ?? null : null);
         }}
         padLayout={padLayout}
@@ -2964,10 +2976,86 @@ function hasPlayed(c: { playTime?: string; minutes?: number } | null | undefined
 
 const BP_STORE_NAMES: Record<string, string> = { steam: "Steam", epic: "Epic Games", gog: "GOG", xbox: "Xbox", ea: "EA app", ubisoft: "Ubisoft Connect", battlenet: "Battle.net" };
 
-/** A cover in Big Picture: the picture, or the game's name on the tile when there is none or it fails to load. */
-function BpArt({ src, title }: { src?: string | null; title: string }) {
-  const [bad, setBad] = useState(!src);
-  return bad ? <span className="bp-strip-fallback">{title}</span> : <img src={src!} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />;
+/** A cover in Big Picture: crossfades smoothly between the still artwork and animated cover on hover/focus. */
+function BpArt({ src, animSrc, animOnly, animateOnHover, active, title, imgClass, onError }: {
+  src?: string | null;
+  animSrc?: string | null;
+  animOnly?: boolean;
+  animateOnHover?: boolean;
+  active?: boolean;
+  title: string;
+  imgClass?: string;
+  onError?: () => void;
+}) {
+  const hostRef = useRef<HTMLSpanElement>(null);
+  const [selfActive, setSelfActive] = useState(false);
+  const mayLoop = useStore((s) => s.shell?.window.mayLoop ?? true);
+  useEffect(() => {
+    if (active !== undefined || !animSrc || animOnly || !(animateOnHover ?? true)) return;
+    const host = hostRef.current?.closest("button, [data-bp-tile], [data-bp-game]") as HTMLElement | null;
+    if (!host) return;
+    const on = () => setSelfActive(true);
+    const off = () => setSelfActive(false);
+    host.addEventListener("mouseenter", on);
+    host.addEventListener("mouseleave", off);
+    host.addEventListener("focusin", on);
+    host.addEventListener("focusout", off);
+    return () => {
+      host.removeEventListener("mouseenter", on);
+      host.removeEventListener("mouseleave", off);
+      host.removeEventListener("focusin", on);
+      host.removeEventListener("focusout", off);
+    };
+  }, [active, animSrc, animOnly, animateOnHover]);
+
+  const isEngaged = active ?? selfActive;
+  const showOverlayAnim = !!(animSrc && animSrc !== src && mayLoop && (animOnly || !(animateOnHover ?? true) || isEngaged));
+  const animIsVideo = isWebmUrl(animSrc);
+  const { renderAnim, animVisible, animVidRef, animImgRef, markReady, markFailed } = useAnimatedCrossfade(showOverlayAnim, animSrc);
+
+  const baseSrc = src || (mayLoop ? animSrc : null);
+  const [bad, setBad] = useState(!baseSrc);
+  useEffect(() => setBad(!baseSrc), [baseSrc]);
+  const cls = imgClass || "bp-lib-art-media";
+  if (bad || !baseSrc) return <span ref={hostRef} className="bp-strip-fallback">{title}</span>;
+  return (
+    <span ref={hostRef} className="bp-cover-stack">
+      <HeroMedia
+        src={baseSrc}
+        className={cls + " bp-cover-still"}
+        onError={() => {
+          setBad(true);
+          onError?.();
+        }}
+      />
+      {renderAnim && animSrc && animSrc !== baseSrc && mayLoop && (animIsVideo ? (
+        <video
+          ref={animVidRef}
+          src={animSrc}
+          className={cls + " bp-cover-anim" + (animVisible ? " in" : "")}
+          autoPlay
+          loop
+          muted
+          playsInline
+          disablePictureInPicture
+          onLoadedData={markReady}
+          onCanPlay={markReady}
+          onError={markFailed}
+        />
+      ) : (
+        <img
+          ref={animImgRef}
+          src={animSrc}
+          decoding="async"
+          alt=""
+          draggable={false}
+          className={cls + " bp-cover-anim" + (animVisible ? " in" : "")}
+          onLoad={markReady}
+          onError={markFailed}
+        />
+      ))}
+    </span>
+  );
 }
 
 

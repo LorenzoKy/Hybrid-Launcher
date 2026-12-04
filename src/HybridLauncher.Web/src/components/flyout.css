@@ -39,7 +39,6 @@
   color: var(--text);
   font-weight: 400;
   overflow: hidden;
-  -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 .hl-fly-scroll {
@@ -226,8 +225,8 @@ body.pad-focus .hl-fly-item[data-bp-ring] { box-shadow: inset 0 0 0 2px var(--ac
 .hl-fly-confirm-text { max-width: 320px; color: var(--text2); font-size: calc(12.5px * (1 + var(--tsx, 0))); line-height: 1.45; white-space: normal; }
 
 /* A panel of controls (accounts, inbox): the same surface, roomier inside, not a list of rows. */
-.hl-fly-panel { max-width: 520px; }
-.hl-fly-panel .hl-fly-scroll { padding: 14px 16px 16px; gap: 10px; user-select: text; }
+.hl-fly-panel { max-width: 580px; }
+.hl-fly-panel .hl-fly-scroll { padding: 16px 20px 20px; gap: 12px; user-select: text; }
 
 /* A drop-down that is a whole settings row (Big Picture Settings, as the console's): laid over its row, no box, the value
    in grey on the right with a small chevron; the row's name is drawn by the row on the left. */

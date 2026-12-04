@@ -28,7 +28,7 @@ function ModNotifyPill({ notify, onToggle }: { notify?: { on: boolean; text: str
       onClick={() => onToggle(!notify.on)}
     >
       <Glyph code="EA8F" size={14} />
-      <span>{t("tabNotifications")}</span>
+      <span>{t("oUpdateAlerts")}</span>
       <span className="op-notify-dot" aria-hidden />
       <span className="op-notify-state">{notify.on ? t("xOn") : t("xOff")}</span>
     </button>
@@ -60,11 +60,17 @@ export function ReShadeSection({ m }: { m: ModsState }) {
         <div
           className="mod-rs-head"
           style={{
-            background: `linear-gradient(90deg, color-mix(in srgb, ${rsTint(rs.tone)} 19%, transparent), transparent 70%)`,
+            background: `linear-gradient(100deg, color-mix(in srgb, ${rsTint(rs.tone)} 20%, transparent), transparent 64%)`,
           }}
         >
-          {/* ModUi.ReShadeLogo: ReShade's own logo on a soft tile in the colour of the state. */}
-          <span className="mod-rs-logo" style={{ background: `color-mix(in srgb, ${rsTint(rs.tone)} 20%, transparent)` }}>
+          {/* ReShade brand identity tile */}
+          <span
+            className="mod-rs-logo"
+            style={{
+              background: `color-mix(in srgb, ${rsTint(rs.tone)} 18%, var(--control))`,
+              boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${rsTint(rs.tone)} 40%, transparent)`,
+            }}
+          >
             <img src="https://hl.files/brand/ReShade.png" alt="" draggable={false} />
           </span>
           <div className="grow min-0">
@@ -76,40 +82,68 @@ export function ReShadeSection({ m }: { m: ModsState }) {
                 </button>
               )}
             </div>
-            <div className="muted small">{rs.sub}</div>
-            {rs.footprint && <div className="muted small" style={{ opacity: 0.75, marginTop: 2 }}>{rs.footprint}</div>}
+            <div className="muted small" style={{ marginTop: 2 }}>{rs.sub}</div>
+            {(rs.footprint || rs.throughOpti || rs.installed) && (
+              <div className="op-chips" style={{ marginTop: 6 }}>
+                {rs.footprint && <span className="op-chip"><Glyph code="EDA2" size={11} /> {rs.footprint}</span>}
+                {rs.throughOpti && <span className="op-chip" style={{ color: "#A78BFA" }}><Glyph code="E71B" size={11} /> OptiScaler</span>}
+                {rs.hasIni && (
+                  <button type="button" className="op-chip clickable" onClick={() => rsDo("openFile", "ini")}>
+                    <Glyph code="E8E5" size={11} /> ReShade.ini
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          <ModNotifyPill notify={rs.notify} onToggle={(on) => rsDo("notify", on ? "on" : "off")} />
+          <div className="op-head-right">
+            <ModNotifyPill notify={rs.notify} onToggle={(on) => rsDo("notify", on ? "on" : "off")} />
+          </div>
         </div>
+
         <div className="mod-rs-body">
-          <div className="gp-folds flush">
-            <FoldSection title={t("rsInstallHead")} glyph="E896" tint="#FFA04D" defaultOpen>
-              <div className="col" style={{ gap: 10 }}>
+          {/* Compact OptiScaler-inspired ReShade installer well */}
+          <div className="op-build-well mod-rs-well">
+            <div className="mod-rs-seg" role="radiogroup" aria-label={t("rsInstallHead")}>
+              <button type="button" role="radio" aria-checked={!rs.addon} className={!rs.addon ? "on" : ""} disabled={rs.busy} onClick={() => rsDo("setEdition", "standard")}>
+                <Glyph code="E790" size={13} />
+                <span>{t("rsStandard")}</span>
+              </button>
+              <button type="button" role="radio" aria-checked={rs.addon} className={rs.addon ? "on" : ""} disabled={rs.busy} onClick={() => rsDo("setEdition", "addon")}>
+                <Glyph code="EA86" size={13} />
+                <span>{t("rsAddon")}</span>
+              </button>
+            </div>
+
+            <div className="op-ver-row">
+              <div className="op-ver-pick">
+                <span className="op-field-ic" style={{ color: "#FFA04D" }} aria-hidden><Glyph code="E8EC" size={14} /></span>
                 <Combo
-                  style={{ width: "100%", maxWidth: "none" }}
-                  disabled={rs.versions.length === 0}
+                  className="op-picker"
+                  disabled={rs.busy || rs.versions.length === 0}
                   value={rs.selectedVersion}
                   options={rs.versions.length === 0 ? [{ value: "", label: t("gpLoading") }] : rs.versions.map((v) => ({ value: v.version, label: v.label }))}
                   onChange={(v) => rsDo("setVersion", v)}
                 />
-                <div className="mod-rs-seg">
-                  <button className={!rs.addon ? "on" : ""} onClick={() => rsDo("setEdition", "standard")}>{t("rsStandard")}</button>
-                  <button className={rs.addon ? "on" : ""} onClick={() => rsDo("setEdition", "addon")}>{t("rsAddon")}</button>
-                </div>
-                <div className="muted small">{rs.editionHint}</div>
-                <div className="row wrap" style={{ gap: 8 }}>
-                  <button className="btn accent" disabled={rs.busy || rs.versions.length === 0} onClick={() => rsDo("install")}>
-                    <Glyph code="E896" size={14} /> {t("rsRunBtn")}
-                  </button>
-                  {rs.installed && (
-                    <button className="btn" disabled={rs.busy} onClick={() => rsDo("uninstall")}>
-                      <Glyph code="E74D" size={14} /> {t("rsRemoveBtn")}
-                    </button>
-                  )}
-                </div>
-                <div className="muted small">{t("rsHowNote")}</div>
               </div>
-            </FoldSection>
+              <div className="op-ver-tools">
+                <button className="btn accent mod-rs-run" disabled={rs.busy || rs.versions.length === 0} onClick={() => rsDo("install")}>
+                  <Glyph code="E896" size={14} /> {t("rsRunBtn")}
+                </button>
+                {rs.installed && (
+                  <button className="btn op-uninstall" disabled={rs.busy} onClick={() => rsDo("uninstall")}>
+                    <Glyph code="E74D" size={14} /> {t("rsRemoveBtn")}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="op-build-hint muted small">
+              <Glyph code="E946" size={12} />
+              <span>{rs.editionHint} {t("rsHowNote")}</span>
+            </div>
+          </div>
+
+          <div className="gp-folds flush">
 
             <FoldSection title={t("rsSettingsHead")} glyph="E9E9" tint="#5FA8FF" defaultOpen={rs.installed}>
               <div className="col" style={{ gap: 10 }}>

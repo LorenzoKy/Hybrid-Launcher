@@ -1,6 +1,6 @@
 // The OptiScaler tab's side column and bottom wiki / release-notes sections (Controls/SavedVersionsList, OptiWikiView, OptiNotesView).
 import { useEffect, useRef, useState } from "react";
-import { call } from "../../bridge";
+import { call, fire } from "../../bridge";
 import { TechTag } from "../../components/bits";
 import { GI } from "../../components/LIcon";
 import { f, t } from "../../strings";
@@ -133,6 +133,14 @@ export function SavedVersionsCard({ o }: { o: OptiState }) {
                     <div className="muted small ellipsis">{v.line}</div>
                   </div>
                   <span className={"op-row-actions" + (askDelete === key ? " pinned" : "")}>
+                    <button
+                      className="btn ghost icon-btn"
+                      disabled={o.busy}
+                      title={t("oInstallTip")}
+                      onClick={() => fire("opti.do", { action: "installSaved", arg: v.path })}
+                    >
+                      <GI code="E896" size={14} />
+                    </button>
                     <button
                       className="btn ghost icon-btn"
                       title={t("sRenameTip")}

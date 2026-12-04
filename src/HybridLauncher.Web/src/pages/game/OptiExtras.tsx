@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { pageZoom } from "../../scale";
+import { useEffect, useState } from "react";
 import { call, fire, useStore } from "../../bridge";
 import { GI } from "../../components/LIcon";
 import { t } from "../../strings";
@@ -93,24 +92,11 @@ export function KeyCapture({ row }: { row: KeyRow }) {
 
 /**
  * "In-game keys": read from the installed OptiScaler.ini; nothing when it is not installed. Folded by default to one line
- * that names the menu key; opened, the list can be made taller or shorter by its bottom edge (it remembers both).
+ * that names the menu key; when expanded, every key is shown directly with no internal scroll box.
  */
 export function KeysBlock({ o }: { o: OptiState }) {
   const x = useExtras(o);
   const fold = useFold("opti-keys", false);
-  const [height, setHeight] = useState<number | null>(() => { const v = Number(localStorage.getItem("opti-keys-h")); return v > 0 ? v : null; });
-  const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = listRef.current;
-    if (!el || !fold.open) return;
-    // The list's own resize handle: its height is kept for the next time.
-    const ro = new ResizeObserver(() => {
-      const h = Math.round(el.getBoundingClientRect().height / (pageZoom() || 1));
-      if (el.style.height && h > 0 && h !== height) { setHeight(h); try { localStorage.setItem("opti-keys-h", String(h)); } catch { /* private */ } }
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [fold.open, height]);
   if (!x || x.keys.length === 0) return null;
   const menu = x.keys[0];
   return (
@@ -122,7 +108,7 @@ export function KeysBlock({ o }: { o: OptiState }) {
         <GI code="E70D" size={11} className={"ini-chev" + (fold.open ? " open" : "")} />
       </button>
       {fold.open && (
-        <div ref={listRef} className="op-keys-list" style={height ? { height } : undefined}>
+        <div className="op-keys-list">
           <div className="op-answers">
             {x.keys.map((k) => (
               <Answer key={k.section + "/" + k.key} title={k.name} desc={k.hint}><KeyCapture row={k} /></Answer>

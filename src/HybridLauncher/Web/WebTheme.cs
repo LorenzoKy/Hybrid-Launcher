@@ -71,14 +71,14 @@ internal static class WebTheme
             var tone = Palettes.Current?.Accent ?? Palettes.Current?.Tint;
             if (AppState.Settings.Material && tone is { } ct)
             {
-                var wash = Color.FromArgb(255, (byte)(255 + (ct.R - 255) * 0.55), (byte)(255 + (ct.G - 255) * 0.55), (byte)(255 + (ct.B - 255) * 0.55));
-                o["cardGrad"] = $"linear-gradient(180deg, {Css(Color.FromArgb(0x24, wash.R, wash.G, wash.B))}, {Css(Color.FromArgb(0x09, wash.R, wash.G, wash.B))})";
-                o["layerGrad"] = $"linear-gradient(180deg, {Css(Color.FromArgb(0x2A, wash.R, wash.G, wash.B))}, {Css(Color.FromArgb(0x10, wash.R, wash.G, wash.B))})";
+                var wash = Color.FromArgb(255, (byte)(255 + (ct.R - 255) * 0.26), (byte)(255 + (ct.G - 255) * 0.26), (byte)(255 + (ct.B - 255) * 0.26));
+                o["cardGrad"] = $"linear-gradient(180deg, {Css(Color.FromArgb(0x18, wash.R, wash.G, wash.B))}, {Css(Color.FromArgb(0x07, wash.R, wash.G, wash.B))})";
+                o["layerGrad"] = $"linear-gradient(180deg, {Css(Color.FromArgb(0x1E, wash.R, wash.G, wash.B))}, {Css(Color.FromArgb(0x0C, wash.R, wash.G, wash.B))})";
             }
             else
             {
-                o["cardGrad"] = "linear-gradient(180deg, rgba(255,255,255,0.09), rgba(255,255,255,0.027))";
-                o["layerGrad"] = "linear-gradient(180deg, rgba(255,255,255,0.115), rgba(255,255,255,0.045))";
+                o["cardGrad"] = "linear-gradient(180deg, rgba(255,255,255,0.075), rgba(255,255,255,0.024))";
+                o["layerGrad"] = "linear-gradient(180deg, rgba(255,255,255,0.095), rgba(255,255,255,0.038))";
             }
         }
         else
@@ -90,21 +90,11 @@ internal static class WebTheme
         // https://hl.files/backdrop/{key} (the key changes with the look, so the browser's cache never shows an old one);
         // light = the palette's faint tint as a CSS gradient over the light Mica colour.
         var palette = Palettes.Get(AppState.Settings.Palette);
-        if (dark)
-        {
-            // As CSS gradients (BackdropPainter.Css): drawn by the browser at full resolution, no stretched noise.
-            o["backdrop"] = null;
-            o["backdropBase"] = "rgb(14,14,17)";
-            o["backdropTint"] = BackdropPainter.Css(BackdropPainter.For(palette), Windows.UI.Color.FromArgb(255, 14, 14, 17));
-        }
-        else
-        {
-            o["backdrop"] = null;
-            o["backdropBase"] = "rgb(243,243,243)";
-            o["backdropTint"] = palette.Tint is { } tint
-                ? $"linear-gradient(135deg, {Css(Windows.UI.Color.FromArgb(0x14, tint.R, tint.G, tint.B))}, transparent 55%, {Css(Windows.UI.Color.FromArgb(0x0D, (palette.Accent ?? tint).R, (palette.Accent ?? tint).G, (palette.Accent ?? tint).B))})"
-                : null;
-        }
+        // As CSS gradients (BackdropPainter.Css): drawn by the browser at full resolution, no stretched noise.
+        o["backdrop"] = null;
+        var baseColor = palette.Key == "TotalDark" ? Windows.UI.Color.FromArgb(255, 0, 0, 0) : Windows.UI.Color.FromArgb(255, 22, 22, 27);
+        o["backdropBase"] = $"rgb({baseColor.R},{baseColor.G},{baseColor.B})";
+        o["backdropTint"] = BackdropPainter.Css(BackdropPainter.For(palette), baseColor);
         // The app's fixed tints (section icons) and their faint washes, as the palette left them (Palettes.ApplyResources).
         foreach (var tint in Tints)
         {

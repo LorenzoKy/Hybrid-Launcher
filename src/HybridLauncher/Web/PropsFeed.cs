@@ -37,6 +37,14 @@ internal static class PropsFeed
     static JsonObject Button(string label, string action, string arg = "", bool danger = false, bool enabled = true) =>
         new() { ["kind"] = "button", ["label"] = label, ["action"] = action, ["arg"] = arg, ["danger"] = danger, ["enabled"] = enabled };
     static JsonObject Switch(bool on, string action, bool enabled = true) => new() { ["kind"] = "switch", ["on"] = on, ["action"] = action, ["enabled"] = enabled };
+    static JsonObject Slider(int value, int min, int max, string unit, string action, bool enabled = true) =>
+        new() { ["kind"] = "slider", ["value"] = value, ["min"] = min, ["max"] = max, ["unit"] = unit, ["action"] = action, ["enabled"] = enabled };
+    static JsonObject ComboCtl(string value, (string Value, string Label)[] options, string action, bool enabled = true)
+    {
+        var arr = new JsonArray();
+        foreach (var (v, l) in options) arr.Add((JsonNode)new JsonObject { ["value"] = v, ["label"] = l });
+        return new JsonObject { ["kind"] = "combo", ["value"] = value, ["options"] = arr, ["action"] = action, ["enabled"] = enabled };
+    }
     static JsonObject Heading(string text) => new() { ["heading"] = text };
     static JsonObject Note(string text) => new() { ["note"] = text };
 
@@ -47,22 +55,63 @@ internal static class PropsFeed
         var pages = new JsonArray();
         void Page(string pid, string title, JsonArray items) => pages.Add((JsonNode)new JsonObject { ["id"] = pid, ["title"] = title, ["items"] = items });
 
-        // General
+        // General — ordered cleanly: Launch & shortcuts → Display & visuals → Store & metadata
         var general = new JsonArray();
         if (!game.NotInstalled)
         {
-            general.Add((JsonNode)Row(L.T("Smart HDR"), L.T("Windows HDR turns on when the game starts and off when it closes."), Switch(s.SmartHdr, "hdr", !GameSessions.IsActive(game.Id))));
-            general.Add((JsonNode)Row(L.T("Desktop shortcut"), L.T("Starts the game through Hybrid Launcher (Smart HDR, play time, Stop)."), Button(L.T("Create"), "shortcut")));
-            general.Add((JsonNode)Heading(L.T("Launch options")));
+            bool running = GameSessions.IsActive(game.Id);
+            bool globalBri = AppState.Settings.AutoBrightness;
+            int globalPct = Math.Clamp(AppState.Settings.GameBrightness, 0, 100);
+
+            general.Add((JsonNode)Heading(L.T("Launch & shortcuts")));
             bool canPass = GameLauncher.SupportsArgs(game);
             general.Add((JsonNode)Note(canPass
-                ? L.T("Advanced users can type launch options here. Steam games start through Steam (-applaunch) with them; Epic, GOG and other games start their exe directly with them.")
-                : L.T("Xbox / Game Pass games cannot receive launch arguments")));
+                ? L.T("Optional command-line arguments passed when launching this game.")
+                : L.T("Xbox / Game Pass games cannot receive launch arguments.")));
             general.Add((JsonNode)new JsonObject { ["input"] = s.LaunchArgs ?? "", ["placeholder"] = L.T("Launch arguments, e.g. -dx12 -skipintro"), ["action"] = "args", ["enabled"] = canPass });
-            general.Add((JsonNode)Row(L.T("Show them on the launch bar"), L.T("A box beside Play to change them quickly."), Switch(s.LaunchArgsInBar, "argsInBar")));
+            general.Add((JsonNode)Row(L.T("Show on launch bar"), L.T("Quick-edit launch arguments right beside Play."), Switch(s.LaunchArgsInBar, "argsInBar")));
+            general.Add((JsonNode)Row(L.T("Desktop shortcut"), L.T("Launches through Hybrid Launcher with Smart HDR, playtime and Stop."), Button(L.T("Create"), "shortcut")));
+
+            general.Add((JsonNode)Heading(L.T("Display & visuals")));
+            general.Add((JsonNode)Row(L.T("Smart HDR"), L.T("Turns Windows HDR on when the game starts and off when it closes."), Switch(s.SmartHdr, "hdr", !running)));
+
+            if (globalBri)
+            {
+                string mode = s.AutoBrightnessOverride switch { true => "custom", false => "off", _ => "global" };
+                general.Add((JsonNode)Row(
+                    L.T("Auto SDR brightness"),
+                    s.SmartHdr ? L.T("Skipped while Smart HDR is active.") : L.F("Global setting is on ({0}%). Override for this game if needed.", globalPct),
+                    ComboCtl(mode, [
+                        ("global", L.F("Global ({0}%)", globalPct)),
+                        ("custom", L.T("Custom level")),
+                        ("off", L.T("Off for this game")),
+                    ], "autoBrightnessMode", !running && !s.SmartHdr)));
+                if (mode == "custom" && !s.SmartHdr)
+                {
+                    general.Add((JsonNode)Row(
+                        L.T("Game brightness"),
+                        L.T("Applied in SDR while running; previous brightness is restored on exit."),
+                        Slider(Math.Clamp(s.GameBrightness, 0, 100), 0, 100, "%", "brightness", !running)));
+                }
+            }
+            else
+            {
+                bool on = s.AutoBrightnessOverride ?? s.AutoBrightness;
+                general.Add((JsonNode)Row(
+                    L.T("Auto SDR brightness"),
+                    s.SmartHdr ? L.T("Skipped while Smart HDR is active.") : L.T("Sets SDR monitor brightness on launch and restores it on exit."),
+                    Switch(on, "autoBrightness", !running && !s.SmartHdr)));
+                if (on && !s.SmartHdr)
+                {
+                    general.Add((JsonNode)Row(
+                        L.T("Game brightness"),
+                        L.T("Applied in SDR while running; previous brightness is restored on exit."),
+                        Slider(Math.Clamp(s.GameBrightness, 0, 100), 0, 100, "%", "brightness", !running)));
+                }
+            }
         }
-        general.Add((JsonNode)Heading(L.T("Store page")));
-        general.Add((JsonNode)Row(L.T("The game's page"), L.T("The store page its art, overview and wiki come from. Pick another when Hybrid Launcher matched the wrong game."), Button(L.T("Choose…"), "choosePage")));
+        general.Add((JsonNode)Heading(L.T("Store & metadata")));
+        general.Add((JsonNode)Row(L.T("Matched store page"), L.T("Source for artwork, overview and wiki. Pick another if the match is wrong."), Button(L.T("Choose…"), "choosePage")));
         Page("general", L.T("General"), general);
 
         // Installed files
@@ -70,11 +119,12 @@ internal static class PropsFeed
         {
             var files = new JsonArray();
             var exeDir = GameScanner.TargetDir(game, s) ?? game.InstallDir;
+            files.Add((JsonNode)Heading(L.T("Installation")));
             files.Add((JsonNode)Note(L.F("Size of installation: {0}", s.SizeBytes is { } b ? DiskUsage.Format(b) : "…")));
             files.Add((JsonNode)Row(L.T("Game folder"), exeDir, Button(L.T("Browse…"), "open", exeDir)));
             if (!string.Equals(Path.TrimEndingDirectorySeparator(exeDir), Path.TrimEndingDirectorySeparator(game.InstallDir), StringComparison.OrdinalIgnoreCase))
                 files.Add((JsonNode)Row(L.T("Install folder"), game.InstallDir, Button(L.T("Browse…"), "open", game.InstallDir)));
-            files.Add((JsonNode)Heading(L.T("Game exe")));
+            files.Add((JsonNode)Heading(L.T("Executable")));
             var exe = GameScanner.EffectiveExe(game, s);
             files.Add((JsonNode)Row(exe is null ? L.T("No exe found") : Path.GetFileName(exe), (exe ?? "") + "\n" + L.T("The exe that starts the game; mods go next to it."), Button(L.T("Change…"), "changeExe")));
             if (s.ExeOverride is not null) files.Add((JsonNode)Row(L.T("Use the detected exe"), "", Button(L.T("Use the detected exe"), "resetExe")));
@@ -85,9 +135,11 @@ internal static class PropsFeed
         var library = new JsonArray();
         if (!game.NotInstalled)
         {
+            library.Add((JsonNode)Heading(L.T("Visibility & pinning")));
             library.Add((JsonNode)Row(L.T("Favorite"), L.T("Favorite games sit at the top of the list."), Switch(AppState.IsPinned(game.Id), "fav")));
             library.Add((JsonNode)Row(L.T("Hide from the list"), L.T("Show it again from Settings."), Button(L.T("Hide"), "hide")));
         }
+        library.Add((JsonNode)Heading(L.T("Details")));
         library.Add((JsonNode)Row(L.T("Store"), game.StoreLabel, new JsonObject { ["kind"] = "none" }));
         library.Add((JsonNode)ArtRow(game));
         Page("library", L.T("Library"), library);
@@ -101,6 +153,7 @@ internal static class PropsFeed
             bool everywhere = PageParts.HiddenEverywhere(AppState.Settings, key);
             custom.Add((JsonNode)Row(L.T(label), everywhere ? L.T("(hidden in every game)") : "", Switch(!everywhere && !s.HiddenPageParts.Contains(key), "part:" + key, !everywhere)));
         }
+        custom.Add((JsonNode)new JsonObject { ["link"] = L.T("Customize tabs & Home cards…"), ["action"] = "customizeLayout" });
         custom.Add((JsonNode)new JsonObject { ["link"] = L.T("Choose for every game…"), ["action"] = "partsEverywhere" });
         Page("custom", L.T("Customization"), custom);
 
@@ -128,6 +181,34 @@ internal static class PropsFeed
                     s.SmartHdr = arg == "1";
                     SettingsStore.Save();
                     GameFeed.Changed();
+                    break;
+                case "autoBrightness":
+                {
+                    bool on = arg == "1";
+                    s.AutoBrightness = on;
+                    s.AutoBrightnessOverride = on ? true : false;
+                    SettingsStore.Save();
+                    GameFeed.Changed();
+                    break;
+                }
+                case "autoBrightnessMode":
+                    s.AutoBrightnessOverride = arg switch
+                    {
+                        "custom" => true,
+                        "off" => false,
+                        _ => null,
+                    };
+                    if (arg == "custom") s.AutoBrightness = true;
+                    else if (arg == "off") s.AutoBrightness = false;
+                    SettingsStore.Save();
+                    GameFeed.Changed();
+                    break;
+                case "brightness":
+                    if (int.TryParse(arg, out var pct))
+                    {
+                        s.GameBrightness = Math.Clamp(pct, 0, 100);
+                        SettingsStore.Save();
+                    }
                     break;
                 case "shortcut":
                 {
@@ -264,7 +345,10 @@ internal static class PropsFeed
     /// <summary>The file shown for a kind now: the user's pick or the store's (WebFiles "art").</summary>
     public static async Task<string?> ArtFileAsync(string id, string kind)
     {
-        if (Find(id) is not { } game || !Enum.TryParse<ArtKind>(kind, out var k)) return null;
+        if (Find(id) is not { } game) return null;
+        if (kind.Equals("AnimatedCover", StringComparison.OrdinalIgnoreCase))
+            return ArtOverrides.GetAnimatedCover(game.Id);
+        if (!Enum.TryParse<ArtKind>(kind, out var k)) return null;
         var path = ArtOverrides.Get(game.Id, k) ?? await StoreArtAsync(game, k, CancellationToken.None);
         if (path is null) return null;
         if (Uri.TryCreate(path, UriKind.Absolute, out var u) && u.IsFile) path = u.LocalPath;
@@ -282,8 +366,19 @@ internal static class PropsFeed
         {
             var over = ArtOverrides.Get(game.Id, kind);
             bool mine = over is not null;
+            string? sizeText = null;
+            if (over is not null && File.Exists(over))
+            {
+                try
+                {
+                    long len = new FileInfo(over).Length;
+                    sizeText = len >= 1024 * 1024 ? $"{len / (1024.0 * 1024.0):0.#} MB" : $"{Math.Max(1, len / 1024)} KB";
+                }
+                catch { }
+            }
             string srcUrl = WebFiles.CoverVideoUrl(over)
-                ?? $"https://{WebHost.FilesHost}/art/{Uri.EscapeDataString(game.Id)}?k={kind}&v={v}";
+                ?? ($"https://{WebHost.FilesHost}/art/{Uri.EscapeDataString(game.Id)}?k={kind}&v={v}"
+                    + (over is not null && over.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) ? "&ext=.webm" : ""));
             kinds.Add((JsonNode)new JsonObject
             {
                 ["kind"] = kind.ToString(),
@@ -292,6 +387,7 @@ internal static class PropsFeed
                 ["glyph"] = glyph,
                 ["mine"] = mine,
                 ["source"] = mine ? L.T("Your pick") : L.T("From the store"),
+                ["size"] = sizeText,
                 ["pick"] = mine && SettingsOf(game)?.SgdbPicks.TryGetValue(kind.ToString(), out var pickId) == true ? pickId : null,
                 ["src"] = srcUrl,
             });
@@ -299,10 +395,22 @@ internal static class PropsFeed
         string match = "";
         if (SteamGridDb.HasKey && Matches.TryGetValue(game.Id, out var m) && m is not null)
             match = m.Year is { } y ? $"{m.Name} ({y})" : m.Name;
+        var animOver = ArtOverrides.GetAnimatedCover(game.Id);
+        string? animSrc = animOver is null ? null : (WebFiles.CoverVideoUrl(animOver)
+            ?? ($"https://{WebHost.FilesHost}/art/{Uri.EscapeDataString(game.Id)}?k=AnimatedCover&v={v}"
+                + (animOver.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) ? "&ext=.webm" : "")));
+        var gs = SettingsOf(game);
         return new JsonObject
         {
             ["title"] = game.Title,
             ["kinds"] = kinds,
+            ["animatedCover"] = new JsonObject
+            {
+                ["has"] = animOver is not null,
+                ["src"] = animSrc,
+                ["only"] = gs?.AnimatedCoverOnly == true,
+                ["pick"] = animOver is not null && gs?.SgdbPicks.TryGetValue("AnimatedCover", out var animPick) == true ? animPick : null,
+            },
             ["hasKey"] = SteamGridDb.HasKey,
             ["match"] = match,
             ["keyPage"] = SteamGridDb.KeyPage,
@@ -399,6 +507,63 @@ internal static class PropsFeed
         {
             switch (action)
             {
+                case "coverMode":
+                {
+                    if (!AppState.Settings.Games.TryGetValue(game.Id, out var gs)) AppState.Settings.Games[game.Id] = gs = new GameSettings();
+                    gs.AnimatedCoverOnly = arg == "only";
+                    SettingsStore.Save();
+                    LibraryFeed.ForgetCover(game.Id);
+                    WebHost.Post("artChanged", new JsonObject { ["id"] = game.Id });
+                    break;
+                }
+                case "useAnim":
+                {
+                    var bar = arg.IndexOf('|');
+                    long? assetId = bar > 0 && long.TryParse(arg[..bar], out var aid) ? aid : null;
+                    var file = await SteamGridDb.DownloadAsync(game.Id, ArtKind.Cover, bar > 0 ? arg[(bar + 1)..] : arg);
+                    ArtOverrides.SetAnimatedCover(game.Id, file);
+                    var gs = AppState.Settings.For(game.Id);
+                    if (assetId is { } a) gs.SgdbPicks["AnimatedCover"] = a; else gs.SgdbPicks.Remove("AnimatedCover");
+                    SettingsStore.Save();
+                    LibraryFeed.ForgetCover(game.Id);
+                    break;
+                }
+                case "saveWebmAnim":
+                {
+                    var bar = arg.IndexOf('|');
+                    long? assetId = bar > 0 && long.TryParse(arg[..bar], out var aid) ? aid : null;
+                    var b64 = bar > 0 ? arg[(bar + 1)..] : arg;
+                    var bytes = Convert.FromBase64String(b64);
+                    if (!SteamGridDb.IsPicture(bytes)) throw new InvalidDataException(L.T("The download is not a picture."));
+                    var target = ArtOverrides.NewAnimatedCoverFile(game.Id, ".webm");
+                    await File.WriteAllBytesAsync(target, bytes);
+                    ArtOverrides.SetAnimatedCover(game.Id, target);
+                    var gs = AppState.Settings.For(game.Id);
+                    if (assetId is { } a) gs.SgdbPicks["AnimatedCover"] = a; else gs.SgdbPicks.Remove("AnimatedCover");
+                    SettingsStore.Save();
+                    LibraryFeed.ForgetCover(game.Id);
+                    break;
+                }
+                case "resetAnim":
+                {
+                    ArtOverrides.SetAnimatedCover(game.Id, null);
+                    SettingsOf(game)?.SgdbPicks.Remove("AnimatedCover");
+                    SettingsStore.Save();
+                    LibraryFeed.ForgetCover(game.Id);
+                    break;
+                }
+                case "fileAnim":
+                {
+                    string? picked = arg.Length > 0 ? arg : App.Window is null ? null : await Pickers.PickFileAsync(App.Window, ".webm", ".gif", ".webp", ".png", ".jpg", ".jpeg");
+                    if (picked is null || !File.Exists(picked)) break;
+                    if (Path.GetExtension(picked).ToLowerInvariant() is not (".webm" or ".gif" or ".webp" or ".png" or ".jpg" or ".jpeg"))
+                        return new JsonObject { ["status"] = L.T("Pick an animated or image file (WebM, GIF, WebP, PNG or JPEG).") };
+                    ArtOverrides.ImportAnimatedCover(game.Id, picked);
+                    SettingsOf(game)?.SgdbPicks.Remove("AnimatedCover");
+                    SettingsStore.Save();
+                    LibraryFeed.ForgetCover(game.Id);
+                    break;
+                }
                 case "use":
                 {
                     // arg: "assetId|url"
@@ -417,7 +582,6 @@ internal static class PropsFeed
                     long? assetId = bar > 0 && long.TryParse(arg[..bar], out var aid) ? aid : null;
                     var b64 = bar > 0 ? arg[(bar + 1)..] : arg;
                     var bytes = Convert.FromBase64String(b64);
-                    if (bytes.Length > 24 * 1024 * 1024) throw new InvalidDataException(L.T("This file is too large (max 24 MB)."));
                     if (!SteamGridDb.IsPicture(bytes)) throw new InvalidDataException(L.T("The download is not a picture."));
                     var target = ArtOverrides.NewFile(game.Id, k, ".webm");
                     await File.WriteAllBytesAsync(target, bytes);
@@ -433,10 +597,10 @@ internal static class PropsFeed
                 case "file":
                 {
                     // arg: a file dropped on the preview, or empty to pick one.
-                    string? picked = arg.Length > 0 ? arg : App.Window is null ? null : await Pickers.PickFileAsync(App.Window, ".png", ".jpg", ".jpeg", ".webp", ".bmp");
+                    string? picked = arg.Length > 0 ? arg : App.Window is null ? null : await Pickers.PickFileAsync(App.Window, ".png", ".jpg", ".jpeg", ".webp", ".gif", ".webm", ".bmp");
                     if (picked is null || !File.Exists(picked)) break;
-                    if (Path.GetExtension(picked).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp"))
-                        return new JsonObject { ["status"] = L.T("That file is not a picture (PNG, JPEG, WebP or BMP).") };
+                    if (Path.GetExtension(picked).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".webm" or ".bmp"))
+                        return new JsonObject { ["status"] = L.T("That file is not a picture (PNG, JPEG, WebP, GIF, WebM or BMP).") };
                     ArtOverrides.Import(game.Id, k, picked);
                     SetPick(game, k, null);
                     break;

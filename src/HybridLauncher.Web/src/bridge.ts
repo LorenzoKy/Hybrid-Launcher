@@ -405,6 +405,9 @@ function onEvent(name: string, data: any) {
     case "bp.openCloudSettings":
       window.dispatchEvent(new CustomEvent("bp-open-cloud-settings"));
       break;
+    case "modsHub.progress":
+      window.dispatchEvent(new CustomEvent("mods-hub-progress", { detail: data }));
+      break;
   }
 }
 

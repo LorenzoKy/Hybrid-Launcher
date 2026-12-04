@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Runtime.InteropServices;
+using System.Text.Json;
 using HybridLauncher.Core.Detection;
 
 namespace HybridLauncher.Core.Accounts;
@@ -72,6 +73,15 @@ public sealed class DownloadJob
 
     /// <summary>Cancel was asked (the launcher deletes what it downloaded): when its files go away it reads "Cancelled".</summary>
     public bool CancelRequested { get; set; }
+    /// <summary>An external-launcher install that was never confirmed (dialog closed/cancelled in Steam/Epic/GOG).</summary>
+    public bool NotConfirmed { get; set; }
+    /// <summary>Per-install shortcut choices from InstallDialog (direct downloads).</summary>
+    public bool CreateDesktopShortcut { get; set; }
+    public bool CreateStartMenuShortcut { get; set; }
+    internal bool ConfirmedInLauncher;
+    internal bool LauncherFocused;
+    internal bool LauncherWasRunning;
+    internal DateTime? ReturnedAt;
 
     public double Fraction => Total > 0 ? Math.Clamp((double)Done / Total, 0, 1) : 0;
 
@@ -146,6 +156,13 @@ public static class Downloads
         GuardTest(game, null);
         _ui ??= SynchronizationContext.Current;
         GameLauncher.OpenUri(game.InstallUri);
+        bool launcherRunning = game.Store switch
+        {
+            GameStore.Steam => SteamRunning(),
+            GameStore.Epic => ProcessRunning("EpicGamesLauncher"),
+            GameStore.Gog => ProcessRunning("GalaxyClient"),
+            _ => false,
+        };
         DownloadJob job;
         lock (Jobs)
         {
@@ -155,6 +172,12 @@ public static class Downloads
             {
                 Store = game.Store, Id = game.Id, Name = game.Name, Cover = game.Cover, FromApp = true, State = DownloadState.Waiting,
             };
+            job.NotConfirmed = false;
+            job.CancelRequested = false;
+            job.ConfirmedInLauncher = false;
+            job.LauncherFocused = false;
+            job.LauncherWasRunning = launcherRunning;
+            job.ReturnedAt = null;
             if (!Jobs.Contains(job)) Jobs.Insert(0, job);
         }
         Log.Info($"Download: {game.Name} ({game.InstallUri})");
@@ -267,7 +290,7 @@ public static class Downloads
     /// <paramref name="plan"/> (read by the install dialog) the download starts at once. Another direct download running,
     /// this one queues and starts when that one ends.
     /// </summary>
-    public static DownloadJob StartDirect(OwnedGame game, string root, DownloadPlan? plan = null, string? updateFolder = null, bool verify = false)
+    public static DownloadJob StartDirect(OwnedGame game, string root, DownloadPlan? plan = null, string? updateFolder = null, bool verify = false, bool desktopShortcut = false, bool startMenuShortcut = false)
     {
         GuardTest(game, root);
         if (plan is not null) plan.InstallDir = Path.Combine(root, Path.GetFileName(plan.InstallDir));
@@ -287,6 +310,8 @@ public static class Downloads
             job.Root = root;
             job.IsUpdate = updateFolder is not null;
             job.IsVerify = verify && updateFolder is not null;
+            job.CreateDesktopShortcut = desktopShortcut;
+            job.CreateStartMenuShortcut = startMenuShortcut;
             job.Launcher = null;
             job.Checked = job.CheckTotal = 0;
             job.Repaired = -1;
@@ -741,11 +766,28 @@ public static class Downloads
         return File.Exists(found.Acf) ? failed ?? L.T("Steam's record of the download could not be deleted.") : null;
     }
 
-    static bool SteamRunning()
+    static bool SteamRunning() => ProcessRunning("steam");
+
+    static bool ProcessRunning(string name)
     {
-        var list = System.Diagnostics.Process.GetProcessesByName("steam");
+        var list = System.Diagnostics.Process.GetProcessesByName(name);
         foreach (var p in list) p.Dispose();
         return list.Length > 0;
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+    static bool IsAppForeground()
+    {
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(hwnd, out var pid);
+            return pid == (uint)Environment.ProcessId;
+        }
+        catch { return false; }
     }
 
     public static void ClearFinished()
@@ -800,7 +842,16 @@ public static class Downloads
                     if (j.State == DownloadState.Downloading) MeasureDirect(j);
                     continue;
                 }
-                if (!launchers) continue;
+                if (!launchers)
+                {
+                    // Track foreground focus every second so returning from a cancelled Steam/Epic install dialog is caught promptly.
+                    if (j.State == DownloadState.Waiting && !j.ConfirmedInLauncher && j.Store is GameStore.Steam or GameStore.Epic)
+                    {
+                        if (!IsAppForeground()) { j.LauncherFocused = true; j.ReturnedAt = null; }
+                        else if (j.LauncherFocused && j.ReturnedAt is null) j.ReturnedAt = DateTime.UtcNow;
+                    }
+                    continue;
+                }
                 if (j.Store == GameStore.Epic) changed |= EpicTick(j);
                 else if (j.Store == GameStore.Gog && j.Folder is not null) changed |= FolderTick(j);
                 // Listed as installed (and not still downloading): done.
@@ -815,11 +866,33 @@ public static class Downloads
                     var done = Finished;
                     if (done is not null) _ui?.Post(_ => done(), null);
                 }
-                // Nothing seen for 30 minutes after asking: the launcher's dialog was probably closed.
-                else if (j.State == DownloadState.Waiting && DateTime.Now - j.StartedAt > TimeSpan.FromMinutes(30))
+                // External launcher confirm/cancel detection:
+                //  • Steam / Epic (pending manifest readable on disk):
+                //    1. User switched to the launcher and came back to Hybrid Launcher, and 10 s later still no manifest appeared.
+                //    2. Overall timeout (90 s if launcher was already running, 3 min if it had to cold-start).
+                //  • GOG Galaxy (no readable pending manifest): conservative 15 min timeout.
+                else if (j.State == DownloadState.Waiting && !j.ConfirmedInLauncher)
                 {
-                    j.State = DownloadState.Failed;
-                    changed = true;
+                    bool detectable = j.Store is GameStore.Steam or GameStore.Epic;
+                    if (detectable)
+                    {
+                        if (!IsAppForeground()) { j.LauncherFocused = true; j.ReturnedAt = null; }
+                        else if (j.LauncherFocused && j.ReturnedAt is null) j.ReturnedAt = DateTime.UtcNow;
+                    }
+                    var maxWait = detectable
+                        ? (j.LauncherWasRunning ? TimeSpan.FromSeconds(90) : TimeSpan.FromMinutes(3))
+                        : TimeSpan.FromMinutes(15);
+                    bool returnedWithoutConfirm = detectable && j.ReturnedAt is { } ret && DateTime.UtcNow - ret >= TimeSpan.FromSeconds(10);
+                    bool timedOut = DateTime.Now - j.StartedAt > maxWait;
+                    if (returnedWithoutConfirm || timedOut)
+                    {
+                        j.NotConfirmed = true;
+                        j.State = DownloadState.Failed;
+                        j.Speed = 0;
+                        j.NetSpeed = 0;
+                        changed = true;
+                        Log.Info($"Download not confirmed in {j.Store} ({(returnedWithoutConfirm ? "returned to app" : "timed out")}): {j.Name}");
+                    }
                 }
             }
             List<DownloadJob> live;
@@ -1081,6 +1154,8 @@ public static class Downloads
                     lock (Jobs) Jobs.Add(job);
                 }
                 seen.Add(id);
+                job.ConfirmedInLauncher = true;
+                job.NotConfirmed = false;
                 if (state["installdir"] is { } dir) job.Folder = Path.Combine(apps, "common", dir);
                 var before = (job.State, job.Done, job.Total);
                 bool isDownloading = (flags & 1024) != 0;
@@ -1109,9 +1184,10 @@ public static class Downloads
         // A Steam download whose manifest went away was cancelled in Steam.
         List<DownloadJob> gone;
         lock (Jobs) gone = Jobs.Where(j => j.Store == GameStore.Steam && !j.Direct && j.State is DownloadState.Downloading or DownloadState.Paused or DownloadState.Waiting
-            && !seen.Contains(j.Id) && (j.State != DownloadState.Waiting || j.CancelRequested)).ToList();
+            && !seen.Contains(j.Id) && (j.ConfirmedInLauncher || j.State != DownloadState.Waiting || j.CancelRequested)).ToList();
         foreach (var j in gone)
         {
+            j.CancelRequested = true;
             j.State = DownloadState.Failed;
             j.Speed = 0;
             j.NetSpeed = 0;
@@ -1126,22 +1202,31 @@ public static class Downloads
     static bool EpicTick(DownloadJob j)
     {
         var appName = j.Id["epic:".Length..];
-        if (j.Folder is null)
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests", "Pending");
+        bool pendingFound = false;
+        try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests", "Pending");
-            try
-            {
-                if (Directory.Exists(dir))
-                    foreach (var item in Directory.GetFiles(dir, "*.item"))
-                    {
-                        using var doc = JsonDocument.Parse(File.ReadAllText(item));
-                        var r = doc.RootElement;
-                        if (!(r.TryGetProperty("AppName", out var a) && a.GetString() == appName)) continue;
-                        if (r.TryGetProperty("InstallLocation", out var loc)) j.Folder = loc.GetString();
-                        if (r.TryGetProperty("InstallSize", out var size) && size.TryGetInt64(out var bytes)) j.Total = bytes;
-                    }
-            }
-            catch (Exception ex) { Log.Warn($"Epic pending manifest: {ex.Message}"); }
+            if (Directory.Exists(dir))
+                foreach (var item in Directory.GetFiles(dir, "*.item"))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(item));
+                    var r = doc.RootElement;
+                    if (!(r.TryGetProperty("AppName", out var a) && a.GetString() == appName)) continue;
+                    pendingFound = true;
+                    j.ConfirmedInLauncher = true;
+                    j.NotConfirmed = false;
+                    if (r.TryGetProperty("InstallLocation", out var loc)) j.Folder = loc.GetString();
+                    if (r.TryGetProperty("InstallSize", out var size) && size.TryGetInt64(out var bytes)) j.Total = bytes;
+                }
+        }
+        catch (Exception ex) { Log.Warn($"Epic pending manifest: {ex.Message}"); }
+        if (j.ConfirmedInLauncher && !pendingFound && !IsInstalled(j.Id))
+        {
+            j.CancelRequested = true;
+            j.State = DownloadState.Failed;
+            j.Speed = 0;
+            j.NetSpeed = 0;
+            return true;
         }
         return j.Folder is not null && FolderTick(j);
     }

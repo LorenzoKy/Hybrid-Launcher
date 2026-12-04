@@ -141,7 +141,7 @@ public sealed partial class MainWindow
                 for (int i = 0; i < 20; i++)
                 {
                     got = await WebHost.EvalAsync("document.body.innerText");
-                    if (found.All(p => got.Contains(p.Name.Replace("\"", "\\\""), StringComparison.Ordinal))) return;
+                    if (got is not null && found.All(p => got.Contains(p.Name.Replace("\"", "\\\""), StringComparison.Ordinal))) return;
                     await Task.Delay(250);
                 }
                 throw new InvalidOperationException($"Downloads does not list every update found ({string.Join(", ", found.Select(p => p.Name))})");

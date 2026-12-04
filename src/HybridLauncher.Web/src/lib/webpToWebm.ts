@@ -136,9 +136,14 @@ export async function transcodeWebpToWebmBase64(url: string, maxWidth: number): 
 
   const resp = await fetch(url);
   if (!resp.ok) return null;
+  const rawMime = resp.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+  const mime = rawMime === "image/gif" || rawMime === "image/png" || rawMime === "image/webp" ? rawMime : "image/webp";
+  if (typeof ImageDecoder.isTypeSupported === "function" && !(await ImageDecoder.isTypeSupported(mime).catch(() => false))) {
+    return null;
+  }
   const buf = await resp.arrayBuffer();
 
-  const decoder = new ImageDecoder({ data: buf, type: "image/webp" });
+  const decoder = new ImageDecoder({ data: buf, type: mime });
   try {
     await decoder.tracks.ready;
     const track = decoder.tracks.selectedTrack;
@@ -150,21 +155,26 @@ export async function transcodeWebpToWebmBase64(url: string, maxWidth: number): 
     first.image.close();
 
     const scale = srcW > maxWidth ? maxWidth / srcW : 1;
-    const outW = Math.max(2, Math.round((srcW * scale) / 2) * 2);
-    const outH = Math.max(2, Math.round((srcH * scale) / 2) * 2);
+    // Align dimensions to multiples of 16 so Windows D3D11/DXVA NV12 video decoding never leaks green stride padding.
+    const outW = Math.max(16, Math.round((srcW * scale) / 16) * 16);
+    const outH = Math.max(16, Math.round((srcH * scale) / 16) * 16);
 
+    const targetBps = Math.min(28_000_000, Math.max(10_000_000, Math.round(outW * outH * 14)));
     const vp9Cfg: VideoEncoderConfig = {
       codec: "vp09.00.41.08",
       width: outW,
       height: outH,
-      bitrate: Math.min(12_000_000, Math.max(4_000_000, Math.round(outW * outH * 6))),
+      bitrate: targetBps,
+      bitrateMode: "variable",
+      latencyMode: "quality",
       framerate: 30,
     };
     const vp8Cfg: VideoEncoderConfig = {
       codec: "vp8",
       width: outW,
       height: outH,
-      bitrate: Math.min(10_000_000, Math.max(3_500_000, Math.round(outW * outH * 5))),
+      bitrate: Math.min(22_000_000, targetBps),
+      bitrateMode: "variable",
       framerate: 30,
     };
 
@@ -194,9 +204,12 @@ export async function transcodeWebpToWebmBase64(url: string, maxWidth: number): 
     });
     encoder.configure(cfg);
 
-    const needScale = outW !== srcW || outH !== srcH;
-    const canvas = needScale ? new OffscreenCanvas(outW, outH) : null;
-    const ctx = canvas ? canvas.getContext("2d") : null;
+    // Always composite onto an opaque black canvas to avoid alpha/dispose artifacts and green YUV macroblock borders.
+    const canvas = new OffscreenCanvas(outW, outH);
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
     let tsUs = 0;
     const count = Math.min(track.frameCount, 600);
@@ -204,16 +217,11 @@ export async function transcodeWebpToWebmBase64(url: string, maxWidth: number): 
       if (encError) break;
       const res = await decoder.decode({ frameIndex: i });
       const durUs = Math.max(16_667, res.image.duration ?? 33_333);
-      let vf: VideoFrame;
-      if (canvas && ctx) {
-        ctx.clearRect(0, 0, outW, outH);
-        ctx.drawImage(res.image, 0, 0, outW, outH);
-        res.image.close();
-        vf = new VideoFrame(canvas, { timestamp: tsUs, duration: durUs });
-      } else {
-        vf = new VideoFrame(res.image, { timestamp: tsUs, duration: durUs });
-        res.image.close();
-      }
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.drawImage(res.image, 0, 0, outW, outH);
+      res.image.close();
+      const vf = new VideoFrame(canvas, { timestamp: tsUs, duration: durUs });
       encoder.encode(vf, { keyFrame: i === 0 || i % 60 === 0 });
       vf.close();
       tsUs += durUs;

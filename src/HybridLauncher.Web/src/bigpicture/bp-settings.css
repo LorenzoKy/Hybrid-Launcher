@@ -315,10 +315,12 @@ body.pad-focus .bp-root .bp-ps-settings .bp-ps-cat:focus,
   transform: translateX(calc(clamp(44px, 4.4vh, 62px) - clamp(24px, 2.4vh, 34px)));
 }
 
-/* A choice: the whole row is the drop-down; the name stays on top on the left, the value on the right in grey. */
+/* A choice: the whole row is the drop-down; the name stays on top on the left, the value on the right in grey.
+   Reserve right-side space so long descriptions wrap cleanly and never collide with the value text. */
 .bp-ps-choice .bp-ps-copy {
   position: relative;
   z-index: 1;
+  padding-right: clamp(240px, 30vw, 410px);
 }
 
 /* ---------- Focus (controller) and keyboard ---------- */

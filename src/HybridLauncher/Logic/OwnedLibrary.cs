@@ -200,6 +200,7 @@ public static class OwnedLibrary
         DownloadState.Done when j.IsVerify => j.Repaired > 0 ? L.N(j.Repaired, "Verified: {0} file repaired", "Verified: {0} files repaired") : L.T("Verified: every file is fine"),
         DownloadState.Done when j.IsUpdate => L.T("Updated"),
         DownloadState.Done => L.T("Installed"),
+        DownloadState.Failed when j.NotConfirmed => L.T("Not confirmed"),
         _ => j.CancelRequested ? L.T("Cancelled") : L.T("Stopped"),
     };
 }

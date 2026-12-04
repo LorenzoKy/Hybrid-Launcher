@@ -225,22 +225,91 @@ export function LastSessionPanel({
   onOpenAch,
   bp,
   sidebar,
+  floating,
+  docked,
 }: {
   gameId: string;
   data?: PostGameSummaryData | null;
   onOpenAch: () => void;
   bp?: boolean;
   sidebar?: boolean;
+  floating?: boolean;
+  docked?: boolean;
 }) {
   const { hidden, dismiss } = usePostGameDismissed(gameId, data?.key);
   if (!data || hidden) return null;
 
   const unlocks = data.unlocks;
   const count = unlocks.length;
-  const detailed = count >= 3 || (!!sidebar && count >= 2);
-  const shown = unlocks.slice(0, detailed ? 4 : 2);
+  const detailed = !floating && (count >= 3 || (!!sidebar && count >= 1));
+  const shown = unlocks.slice(0, floating ? (count > 6 ? 5 : 6) : detailed ? 4 : 2);
   const more = count - shown.length;
   const rare = unlocks.find((a) => a.percent != null && a.percent <= 10);
+
+  if (floating) {
+    return (
+      <section
+        className={"ls-panel floating" + (docked ? " docked" : "") + (count === 0 ? " compact" : "")}
+        aria-label={t("pgTitle")}
+      >
+        <div className="ls-top">
+          <div className="ls-left">
+            <span className="ls-badge" aria-hidden>
+              <Glyph code="E823" size={16} />
+            </span>
+            <div className="ls-meta">
+              <div className="ls-eyebrow">
+                <span>{t("pgTitle")}</span>
+                <span className="ls-dot" aria-hidden />
+                <span className="ls-when ellipsis">{data.when}</span>
+              </div>
+              <div className="ls-stat-row">
+                {data.duration && <strong className="ls-dur">{data.duration}</strong>}
+                {count > 0 && (
+                  <span className="ls-float-count">
+                    <Trophy size={12} tier="Gold" />
+                    <span>{f("pgNew", count)}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="ls-x"
+            title={t("pgHide")}
+            aria-label={t("pgHide")}
+            onClick={dismiss}
+          >
+            <Glyph code="E711" size={10} />
+          </button>
+        </div>
+
+        {count > 0 && (
+          <button type="button" className="ls-float-ach" title={t("pgAll")} onClick={onOpenAch}>
+            <span className="ls-float-icons">
+              {shown.map((a) => (
+                <span
+                  key={a.key}
+                  className="ls-float-ic"
+                  style={{ borderColor: tierColor(a.tier) }}
+                  title={a.name + (a.percent != null ? ` · ${f("pgRarity", a.percent)}` : "")}
+                >
+                  {a.icon ? (
+                    <img src={a.icon} alt="" loading="lazy" draggable={false} />
+                  ) : (
+                    <Trophy size={16} tier={a.tier as "Bronze" | "Silver" | "Gold"} />
+                  )}
+                </span>
+              ))}
+              {more > 0 && <span className="ls-float-more">+{more}</span>}
+            </span>
+            <Glyph code="E76C" size={11} className="ls-float-chev" />
+          </button>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section
@@ -248,6 +317,7 @@ export function LastSessionPanel({
         "ls-panel"
         + (bp ? " bp" : "")
         + (sidebar ? " sidebar" : "")
+        + (floating ? " floating" : "")
         + (count === 0 ? " compact" : detailed ? " detailed" : " inline-ach")
       }
       aria-label={t("pgTitle")}

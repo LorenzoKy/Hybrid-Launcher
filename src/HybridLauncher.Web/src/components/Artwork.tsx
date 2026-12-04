@@ -10,8 +10,9 @@ import { tx } from "../strings";
 import { SuggestList } from "./Flyout";
 import { transcodeWebpToWebmBase64 } from "../lib/webpToWebm";
 
-interface Kind { kind: string; name: string; hint: string; mine: boolean; source: string; src: string; pick: number | null }
-interface ArtState { title: string; kinds: Kind[]; hasKey: boolean; match: string; keyPage: string; words: Record<string, string>; status?: string }
+interface Kind { kind: string; name: string; hint: string; mine: boolean; source: string; size?: string | null; src: string; pick: number | null }
+interface AnimatedCoverInfo { has: boolean; src: string | null; only: boolean; pick: number | null }
+interface ArtState { title: string; kinds: Kind[]; animatedCover?: AnimatedCoverInfo; hasKey: boolean; match: string; keyPage: string; words: Record<string, string>; status?: string }
 interface Asset { id: number; url: string; thumb: string; tip: string; author: string | null; animated: boolean; isVideo?: boolean }
 interface AssetPage { assets?: Asset[]; more?: boolean; match?: string; status?: string | null; needKey?: boolean; noMatch?: boolean }
 
@@ -28,6 +29,7 @@ export function ArtworkPanel({ id }: { id: string }) {
   const [st, setSt] = useState<ArtState | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   const [kind, setKind] = useState("Cover");
+  const [coverSlot, setCoverSlot] = useState<"static" | "animated">("static");
   const [artType, setArtType] = useState<"static" | "animated" | "static,animated">("static");
   const [assets, setAssets] = useState<Asset[]>([]);
   const [more, setMore] = useState(false);
@@ -119,6 +121,19 @@ export function ArtworkPanel({ id }: { id: string }) {
   }
   const w = st.words;
   const k = st.kinds.find((x) => x.kind === kind) ?? st.kinds[0];
+  const animInfo = st.animatedCover;
+  const isCover = k.kind === "Cover";
+  const animOnly = !!animInfo?.only;
+  const isAnimSlot = isCover && (animOnly || coverSlot === "animated");
+  const previewKind: Kind = isAnimSlot
+    ? {
+        ...k,
+        mine: !!animInfo?.has,
+        source: animInfo?.has ? tx("Animated") : tx("None yet"),
+        src: animInfo?.src ?? "",
+        pick: animInfo?.pick ?? null,
+      }
+    : k;
   const g = GRID[k.kind];
   const cols = Math.max(1, Math.min(g.max ?? 99, Math.floor((width + GAP) / (g.min + GAP))));
   const skeletons = busy ? (assets.length ? cols : cols * Math.max(2, Math.ceil(6 / cols) + 1)) : 0;
@@ -128,9 +143,56 @@ export function ArtworkPanel({ id }: { id: string }) {
         <div className="props-heading">{w.artwork}</div>
         <div className="aw-layout">
         <aside className="aw-side">
-          <KindTabs kinds={st.kinds} kind={kind} onPick={(x) => { setKind(x); setNote(null); }} />
-          <Preview k={k} frame={g.frame} ratio={g.ratio} fit={g.fit} w={w}
-            onChoose={() => void act("file")} onDrop={(f) => void act("file", "", f)} onReset={() => void act("reset")} />
+          <KindTabs kinds={st.kinds} kind={kind} onPick={(x) => { setKind(x); setNote(null); if (x !== "Cover") setCoverSlot("static"); }} />
+          {isCover && (
+            <div className="aw-cover-controls">
+              {!animOnly && (
+                <div className="aw-slot-bar" role="tablist" aria-label={tx("Cover slot")}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={coverSlot === "static"}
+                    className={"aw-slot-btn" + (coverSlot === "static" ? " on" : "")}
+                    onClick={() => { setCoverSlot("static"); setArtType("static"); }}
+                  >
+                    <span>{tx("Static")}</span>
+                    {k.mine && <span className="aw-dot" />}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={coverSlot === "animated"}
+                    className={"aw-slot-btn" + (coverSlot === "animated" ? " on" : "")}
+                    onClick={() => { setCoverSlot("animated"); setArtType("animated"); }}
+                  >
+                    <span>{tx("Animated (hover)")}</span>
+                    {animInfo?.has && <span className="aw-dot" />}
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={animOnly}
+                className="aw-only-row"
+                onClick={() => {
+                  const nextOnly = !animOnly;
+                  void act("coverMode", nextOnly ? "only" : "pair");
+                  if (nextOnly) { setCoverSlot("animated"); setArtType("animated"); }
+                }}
+              >
+                <span className="aw-only-copy">
+                  <span className="aw-only-lbl">{tx("Animated cover only")}</span>
+                  <span className="aw-only-sub">{animOnly ? tx("Always uses the animated cover") : tx("Static at rest · Animated on hover / focus")}</span>
+                </span>
+                <span className={"win-toggle" + (animOnly ? " on" : "")}><span className="win-toggle-knob" /></span>
+              </button>
+            </div>
+          )}
+          <Preview k={previewKind} frame={g.frame} ratio={g.ratio} fit={g.fit} w={w}
+            onChoose={() => void act(isAnimSlot ? "fileAnim" : "file")}
+            onDrop={(f) => void act(isAnimSlot ? "fileAnim" : "file", "", f)}
+            onReset={() => void act(isAnimSlot ? "resetAnim" : "reset")} />
           {note && <div className="aw-note">{note}</div>}
         </aside>
 
@@ -170,23 +232,26 @@ export function ArtworkPanel({ id }: { id: string }) {
               <div className="aw-scroll" ref={scroller} onScroll={(e) => { setScrolled(e.currentTarget.scrollTop > 0); maybeMore(); }}>
                 <div className="aw-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
                   {assets.map((a) => (
-                    <Tile key={a.id} a={a} ratio={g.ratio} fit={g.fit} active={k.mine && k.pick === a.id} pending={pending === a.id}
+                    <Tile key={a.id} a={a} ratio={g.ratio} fit={g.fit} active={previewKind.mine && previewKind.pick === a.id} pending={pending === a.id}
                       loaded={loaded.has(a.id)} disabled={pending !== null} w={w}
                       onLoaded={() => setLoaded((s) => (s.has(a.id) ? s : new Set(s).add(a.id)))}
                       onPick={async () => {
                         setPending(a.id);
+                        const saveToAnim = isCover && (isAnimSlot || a.animated);
                         try {
                           if (a.animated && !/\.webm(\?|$)/i.test(a.url)) {
                             setNote(tx("Optimizing full-resolution animation for GPU…"));
-                            const maxW = k.kind === "Banner" ? 1920 : k.kind === "Cover" ? 720 : 512;
+                            const maxW = k.kind === "Banner" ? 3840 : k.kind === "Cover" ? 1200 : 512;
                             const proxyUrl = `https://hl.files/sgdb/x?u=${encodeURIComponent(a.url)}`;
                             const b64 = await transcodeWebpToWebmBase64(proxyUrl, maxW).catch(() => null);
                             if (b64) {
-                              await act("saveWebm", `${a.id}|${b64}`);
+                              await act(saveToAnim ? "saveWebmAnim" : "saveWebm", `${a.id}|${b64}`);
+                              if (saveToAnim && !animOnly) setCoverSlot("animated");
                               return;
                             }
                           }
-                          await act("use", `${a.id}|${a.url}`);
+                          await act(saveToAnim ? "useAnim" : "use", `${a.id}|${a.url}`);
+                          if (saveToAnim && !animOnly) setCoverSlot("animated");
                         } finally {
                           setPending(null);
                         }
@@ -261,7 +326,7 @@ function Preview({ k, frame, ratio, fit, w, onChoose, onDrop, onReset }: {
         <span className="aw-frame-hover"><Glyph code={over ? "E896" : "E8E5"} size={18} /></span>
       </button>
       <div className="aw-preview-text">
-        <span className="aw-source-pill">{k.source}</span>
+        <span className="aw-source-pill">{k.source}{k.size ? ` · ${k.size}` : ""}</span>
         <div className="aw-kind-hint">{k.hint}</div>
         <div className="aw-preview-actions">
           <button className="btn accent" onClick={onChoose}>{w.chooseFile}</button>

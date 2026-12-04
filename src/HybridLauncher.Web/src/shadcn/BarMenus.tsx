@@ -13,7 +13,7 @@ import type { CloudMenuItem, GameCloudState, GameState } from "../types";
 import { cn } from "./ui";
 
 /** The bar's flat glass button: the icon in its 26 by 34 slot, the bold word and the small state under it. */
-export const barFlat = "h-auto min-h-[46px] items-center gap-2 rounded-[9px] py-1 pl-[7px] pr-3.5 text-left font-normal text-white transition-[background-color,box-shadow] duration-150 hover:bg-transparent hover:bg-gradient-to-b hover:from-white/[.27] hover:to-white/[.13] hover:text-white hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)] active:from-white/[.12] active:to-white/[.06] disabled:opacity-50";
+export const barFlat = "h-auto min-h-[46px] items-center gap-2 rounded-[9px] py-1 pl-[7px] pr-3.5 text-left font-normal text-white bg-transparent transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white/[.12] hover:text-white hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14)] active:bg-white/[.07] disabled:opacity-50";
 
 const code = (g?: string) => (g ? (g.codePointAt(0) as number).toString(16) : "E712");
 

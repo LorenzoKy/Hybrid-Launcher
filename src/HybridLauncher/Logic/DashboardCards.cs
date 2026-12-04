@@ -29,9 +29,8 @@ public static class DashboardCards
         new("reviews", "Steam reviews", "\uE90A", true),
         new("achievements", "Achievements", Icons.TrophyGlyph, false),
         new("mods", "Mods", "\uE74C", false),
-        // Scores and Will it run? up near the top of the side column alongside Achievements and Mods.
+        // Scores up near the top of the side column alongside Achievements and Mods (Will it run? is unified inside System requirements).
         new("game", "Scores", "", false),
-        new("runcheck", "Will it run?", "", false),
         new("time", "How long to beat", "\uE916", false),
         new("activity", "Activity", "\uE81C", false),
         new("controllers", "Controllers", "\uE7FC", false),
@@ -103,7 +102,7 @@ public static class DashboardCards
     }
 
     /// <summary>Bronze, Silver or Gold by the share of players who have it, as the achievement pop-ups pick their trophy.</summary>
-    public static string TierName(double? percent) => percent switch { null or >= 30 => "Bronze", >= 10 => "Silver", _ => "Gold" };
+    public static string TierName(double? percent) => percent switch { null or > 50 => "Bronze", > 30 => "Silver", _ => "Gold" };
 
     /// <summary>What each card shows, for the customize dialog.</summary>
     public static string Info(string id) => id switch
@@ -120,7 +119,7 @@ public static class DashboardCards
         "runcheck" => L.T("This PC's graphics card, processor, memory and space against what the game asks for."),
         "controllers" => L.T("Controller support, and the game's layout in Steam Input."),
         "wikis" => L.T("What the OptiScaler wiki and PCGamingWiki say about the game."),
-        "requirements" => L.T("Minimum and recommended PC."),
+        "requirements" => L.T("Minimum and recommended PC, compared against this PC's graphics card, processor and memory."),
         "languages" => L.T("Interface, audio and subtitles by language."),
         "reviews" => L.T("Steam's ratings and the most helpful and newest reviews."),
         _ => L.T("HowLongToBeat's times, and how far your own hours go."),

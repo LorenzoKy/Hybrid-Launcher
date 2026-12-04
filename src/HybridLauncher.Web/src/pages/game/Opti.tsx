@@ -19,11 +19,66 @@ const act = (action: string, arg = "") => fire("opti.do", { action, arg });
 const TONES: Record<OptiState["state"], string> = { installed: "#2EA043", missing: "#D29922", found: "#388BFD", none: "#8B949E" };
 const STATE_GLYPH: Record<OptiState["state"], string> = { installed: "E73E", missing: "E7BA", found: "E946", none: "E896" };
 
-const CHANNELS: { id: OptiState["channel"]; glyph: string; label: () => string; tip: () => string }[] = [
-  { id: "Stable", glyph: "E930", label: () => t("oStable"), tip: () => t("oStableTip") },
-  { id: "Nightly", glyph: "E708", label: () => t("oNightly"), tip: () => t("oNightlyTip") },
-  { id: "Fork", glyph: "E943", label: () => t("oFork"), tip: () => t("oForkTip") },
-  { id: "Custom", glyph: "E90F", label: () => t("oCustom"), tip: () => t("oCustomTip") },
+const CHANNEL_COLORS: Record<OptiState["channel"], string> = {
+  Stable: "#3FB950",
+  Nightly: "#A78BFA",
+  Fork: "#38BDF8",
+  Custom: "#F59E0B",
+};
+
+/** Crisp, pixel-clean vector marks for Stable, Nightly, Fork and Custom Build (never clipped by font overhang). */
+function OptiChannelIcon({ channel, size = 16, color }: { channel: OptiState["channel"]; size?: number; color?: string }) {
+  const props = {
+    width: size,
+    height: size,
+    viewBox: "0 0 20 20",
+    fill: "none",
+    stroke: color ?? "currentColor",
+    strokeWidth: 1.75,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    className: "op-ch-svg",
+    "aria-hidden": true as const,
+  };
+  if (channel === "Stable") {
+    return (
+      <svg {...props}>
+        <path d="M10 2.4L16.4 5v4.5c0 4-2.7 7.1-6.4 8.2-3.7-1.1-6.4-4.2-6.4-8.2V5L10 2.4z" />
+        <path d="M7.1 10.1l2 2.1 4-4.2" />
+      </svg>
+    );
+  }
+  if (channel === "Nightly") {
+    return (
+      <svg {...props}>
+        <path d="M15.8 11.9A6.4 6.4 0 0 1 8.1 4.2a6.6 6.6 0 1 0 7.7 7.7z" />
+        <path d="M14.5 3.4v2.6M13.2 4.7h2.6" strokeWidth={1.6} />
+      </svg>
+    );
+  }
+  if (channel === "Fork") {
+    return (
+      <svg {...props}>
+        <circle cx="6.2" cy="4.6" r="2.1" />
+        <circle cx="13.8" cy="4.6" r="2.1" />
+        <circle cx="10" cy="15.4" r="2.1" />
+        <path d="M6.2 6.7v1.8c0 1.4 1.2 2.3 3.8 2.3s3.8-.9 3.8-2.3V6.7" />
+        <path d="M10 10.8v2.5" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...props}>
+      <path d="M14.6 6.3a3.6 3.6 0 0 1-4.8 4.8l-5 5a1.5 1.5 0 0 1-2.1-2.1l5-5a3.6 3.6 0 0 1 4.8-4.8L10.7 6l1.7 1.7 2.2-1.4z" />
+    </svg>
+  );
+}
+
+const CHANNELS: { id: OptiState["channel"]; label: () => string; tip: () => string }[] = [
+  { id: "Stable", label: () => t("oStable"), tip: () => t("oStableTip") },
+  { id: "Nightly", label: () => t("oNightly"), tip: () => t("oNightlyTip") },
+  { id: "Fork", label: () => t("oFork"), tip: () => t("oForkTip") },
+  { id: "Custom", label: () => t("oCustom"), tip: () => t("oCustomTip") },
 ];
 
 export function OptiTab({ game, info }: { game: GameState; info: GameTabInfo }) {
@@ -81,11 +136,28 @@ export function OptiTab({ game, info }: { game: GameState; info: GameTabInfo }) 
 
 function Status({ o }: { o: OptiState }) {
   const tone = TONES[o.state];
+  const installedCh = o.state === "installed" ? (o.installedChannel ?? null) : null;
+  const badgeColor = installedCh ? CHANNEL_COLORS[installedCh] : tone;
   const [swapOpen, setSwapOpen] = useState(false);
   return (
-    <div className="op-head" style={{ background: `linear-gradient(100deg, ${tone}22, ${tone}00 56%)` }}>
-      <span className="op-state" style={{ color: tone, background: `${tone}1F`, boxShadow: `inset 0 0 0 1px ${tone}3D` }}>
-        <GI code={STATE_GLYPH[o.state]} size={21} />
+    <div
+      className="op-head"
+      style={{
+        background: installedCh
+          ? `linear-gradient(100deg, ${badgeColor}3A 0%, ${badgeColor}16 48%, ${badgeColor}00 78%)`
+          : `linear-gradient(100deg, ${badgeColor}24, ${badgeColor}00 60%)`,
+      }}
+    >
+      <span
+        className={"op-state" + (installedCh ? " ch-badge" : "")}
+        style={{
+          color: badgeColor,
+          background: "transparent",
+          boxShadow: "none",
+        }}
+        title={installedCh ? `OptiScaler · ${installedCh}` : undefined}
+      >
+        {installedCh ? <OptiChannelIcon channel={installedCh} size={34} color={badgeColor} /> : <GI code={STATE_GLYPH[o.state]} size={30} />}
       </span>
       <div className="op-head-text">
         <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -141,18 +213,19 @@ function Build({ o }: { o: OptiState }) {
       <div className="op-channels" role="radiogroup">
         {CHANNELS.map((c) => {
           const on = o.channel === c.id;
+          const color = CHANNEL_COLORS[c.id];
           return (
             <button
               key={c.id}
               role="radio"
               aria-checked={on}
               className={"op-channel" + (on ? " on" : "")}
-              title={c.tip()}
+              style={{ ["--ch-color" as string]: color }}
               disabled={o.busy}
               onClick={() => act("channel", c.id)}
             >
-              <GI code={c.glyph} size={14} />
-              <span className="ellipsis">{c.label()}</span>
+              <OptiChannelIcon channel={c.id} size={26} color={on ? color : undefined} />
+              <span className="op-channel-lbl ellipsis">{c.label()}</span>
             </button>
           );
         })}
@@ -161,7 +234,7 @@ function Build({ o }: { o: OptiState }) {
       {o.channel === "Fork" && (
         <div className="op-ver-row">
           <div className="op-ver-pick">
-            <span className="op-field-ic" aria-hidden><GI code="E943" size={14} /></span>
+            <span className="op-field-ic" style={{ color: CHANNEL_COLORS.Fork }} aria-hidden><OptiChannelIcon channel="Fork" size={17} /></span>
             <Combo
               className="op-picker"
               disabled={o.busy}
@@ -212,7 +285,7 @@ function Build({ o }: { o: OptiState }) {
               onClick={() => act("notify", o.notify!.on ? "off" : "on")}
             >
               <GI code="EA8F" size={14} />
-              <span>{t("tabNotifications")}</span>
+              <span>{t("oUpdateAlerts")}</span>
               <span className="op-notify-dot" aria-hidden />
               <span className="op-notify-state">{o.notify.on ? t("xOn") : t("xOff")}</span>
             </button>
@@ -338,10 +411,16 @@ function Setup({ o }: { o: OptiState }) {
 function Install({ o }: { o: OptiState }) {
   const [logOpen, setLogOpen] = useState(false);
   const logRef = useRef<HTMLPreElement>(null);
-  const running = o.job?.mine;
+  const running = !!o.job?.mine;
+  const wasRunning = useRef(false);
   useEffect(() => {
-    if (running) setLogOpen(true);
-  }, [running]);
+    if (running) {
+      setLogOpen(true);
+    } else if (wasRunning.current && !o.logFailed) {
+      setLogOpen(false);
+    }
+    wasRunning.current = running;
+  }, [running, o.logFailed]);
   useEffect(() => {
     if (o.logFailed) setLogOpen(true);
   }, [o.logFailed]);

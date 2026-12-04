@@ -47,106 +47,101 @@ const P = (
   opts?: { shape?: ToneShape; sweep?: number; sweepMs?: number; pan?: number; ph?: number },
 ): Partial => ({ f, a, on, pk, d20, d40, ...opts });
 
-/** Prototype 1: Velvet Glass — PlayStation-inspired smooth silky cushion with original Ebmaj9 crystal shimmer. */
+/** Prototype 1: Velvet Glass — calm, warm, unobtrusive modern console accompaniment (soft low-mid sine/velvet, zero harsh highs). */
 const AURA_PACK: Record<string, Recipe> = {
   nav: {
-    peakDb: -14.8, diffuse: 0.09, air: 0.12,
+    peakDb: -19.5, diffuse: 0.08,
     parts: [
-      P(311.1, 1.0, 0, 2.5, 34, 72, { shape: "velvet", sweep: 1.07, sweepMs: 6 }),
-      P(622.3, 0.34, 0, 2.5, 22, 48, { shape: "sine", sweep: 1.03, sweepMs: 5 }),
-      P(932.3, 0.08, 0, 3, 14, 30, { shape: "sine" }),
+      P(233.1, 1.0, 0, 7, 36, 78, { shape: "sine", sweep: 1.03, sweepMs: 10 }),
+      P(349.2, 0.28, 0, 8, 24, 52, { shape: "sine" }),
     ],
   },
   select: {
-    peakDb: -5.6, diffuse: 0.22, air: 0.14,
+    peakDb: -13.5, diffuse: 0.20,
     parts: [
-      P(233.1, 0.78, 0, 12, 165, 360, { shape: "velvet" }),
-      P(349.2, 0.96, 12, 22, 185, 410, { shape: "velvet", pan: -0.14 }),
-      P(587.3, 0.84, 24, 38, 195, 430, { shape: "glass", pan: 0.14 }),
-      P(1046.5, 0.22, 32, 48, 110, 250, { shape: "sine", pan: 0.22 }),
+      P(196.0, 0.84, 0, 14, 150, 320, { shape: "sine" }),
+      P(293.7, 0.92, 14, 28, 170, 360, { shape: "velvet", pan: -0.10 }),
+      P(440.0, 0.56, 28, 46, 175, 380, { shape: "sine", pan: 0.12 }),
     ],
   },
   toggle: {
-    peakDb: -8.6, diffuse: 0.11, air: 0.14,
+    peakDb: -15.8, diffuse: 0.10,
     parts: [
-      P(349.2, 0.8, 0, 3, 46, 102, { shape: "velvet", sweep: 1.05, sweepMs: 6 }),
-      P(523.3, 0.98, 14, 18, 62, 138, { shape: "glass", pan: 0.12 }),
+      P(261.6, 0.85, 0, 8, 44, 96, { shape: "sine", sweep: 1.03, sweepMs: 10 }),
+      P(392.0, 0.68, 16, 26, 58, 128, { shape: "sine", pan: 0.08 }),
     ],
   },
   back: {
-    peakDb: -6.4, diffuse: 0.18,
+    peakDb: -14.5, diffuse: 0.16,
     parts: [
-      P(466.2, 0.68, 0, 10, 115, 250, { shape: "velvet", pan: 0.12 }),
-      P(311.1, 1.0, 20, 34, 155, 340, { shape: "velvet", sweep: 0.96, sweepMs: 90, pan: -0.1 }),
-      P(155.6, 0.44, 20, 44, 175, 380, { shape: "sine" }),
+      P(311.1, 0.66, 0, 14, 105, 225, { shape: "sine", pan: 0.08 }),
+      P(233.1, 0.96, 22, 40, 145, 310, { shape: "velvet", sweep: 0.97, sweepMs: 85, pan: -0.08 }),
+      P(155.6, 0.42, 22, 48, 165, 340, { shape: "sine" }),
     ],
   },
   tab: {
-    peakDb: -12.2, diffuse: 0.22, air: 0.24,
+    peakDb: -16.8, diffuse: 0.18,
     parts: [
-      P(389.0, 0.78, 0, 16, 105, 235, { shape: "velvet", sweep: 1.04, sweepMs: 12, pan: -0.16 }),
-      P(587.3, 0.92, 18, 36, 125, 275, { shape: "glass", pan: 0.16 }),
-      P(1174.7, 0.2, 30, 50, 75, 165, { shape: "sine", pan: 0.24 }),
+      P(293.7, 0.82, 0, 18, 95, 210, { shape: "sine", sweep: 1.02, sweepMs: 14, pan: -0.12 }),
+      P(440.0, 0.64, 20, 42, 115, 245, { shape: "sine", pan: 0.12 }),
     ],
   },
   launch: {
-    peakDb: -5.4, diffuse: 0.30, sub: 0.28, air: 0.18,
+    peakDb: -11.5, diffuse: 0.28, sub: 0.24,
     parts: [
-      P(155.6, 0.72, 0, 38, 460, 960, { shape: "sine" }),
-      P(233.1, 0.88, 18, 56, 430, 900, { shape: "velvet", pan: -0.15 }),
-      P(349.2, 0.95, 36, 76, 410, 860, { shape: "velvet", pan: 0.12 }),
-      P(587.3, 0.82, 54, 96, 380, 800, { shape: "glass", pan: -0.18 }),
-      P(932.3, 0.44, 74, 116, 320, 690, { shape: "sine", pan: 0.22 }),
+      P(130.8, 0.78, 0, 42, 420, 880, { shape: "sine" }),
+      P(196.0, 0.88, 22, 64, 400, 840, { shape: "velvet", pan: -0.12 }),
+      P(293.7, 0.86, 44, 88, 380, 790, { shape: "velvet", pan: 0.10 }),
+      P(440.0, 0.52, 68, 112, 340, 720, { shape: "sine", pan: 0.16 }),
     ],
   },
   error: {
-    peakDb: -7.2, diffuse: 0.08,
+    peakDb: -14.8, diffuse: 0.08,
     parts: [
-      P(220.0, 0.9, 0, 6, 62, 140, { shape: "velvet", sweep: 0.95, sweepMs: 40 }),
-      P(174.6, 1.0, 78, 86, 86, 190, { shape: "velvet", sweep: 0.94, sweepMs: 55 }),
+      P(196.0, 0.88, 0, 10, 62, 138, { shape: "sine", sweep: 0.96, sweepMs: 42 }),
+      P(155.6, 0.95, 76, 88, 84, 185, { shape: "velvet", sweep: 0.95, sweepMs: 55 }),
     ],
   },
   qamOpen: {
-    peakDb: -11.2, diffuse: 0.24, air: 0.16,
+    peakDb: -16.2, diffuse: 0.22,
     parts: [
-      P(311.1, 0.72, 0, 14, 185, 410, { shape: "velvet", pan: -0.16 }),
-      P(466.2, 0.92, 22, 36, 200, 440, { shape: "glass", pan: 0.1 }),
-      P(698.5, 0.76, 44, 60, 210, 460, { shape: "sine", pan: 0.2 }),
+      P(233.1, 0.76, 0, 18, 165, 360, { shape: "sine", pan: -0.12 }),
+      P(349.2, 0.82, 24, 44, 180, 395, { shape: "velvet", pan: 0.08 }),
+      P(466.2, 0.46, 48, 70, 190, 415, { shape: "sine", pan: 0.14 }),
     ],
   },
   qamClose: {
-    peakDb: -11.8, diffuse: 0.18,
+    peakDb: -16.6, diffuse: 0.16,
     parts: [
-      P(698.5, 0.56, 0, 10, 145, 320, { shape: "sine", pan: 0.18 }),
-      P(466.2, 0.86, 20, 32, 165, 365, { shape: "glass", pan: -0.1 }),
-      P(311.1, 1.0, 42, 56, 190, 415, { shape: "velvet" }),
+      P(440.0, 0.44, 0, 14, 135, 290, { shape: "sine", pan: 0.12 }),
+      P(311.1, 0.78, 22, 38, 155, 335, { shape: "velvet", pan: -0.08 }),
+      P(233.1, 0.94, 44, 62, 180, 385, { shape: "sine" }),
     ],
   },
   notify: {
-    peakDb: -11.8, diffuse: 0.26,
+    peakDb: -15.0, diffuse: 0.24,
     parts: [
-      P(466.2, 0.78, 0, 10, 220, 490, { shape: "velvet", pan: -0.14 }),
-      P(698.5, 0.94, 58, 68, 240, 530, { shape: "glass", pan: 0.14 }),
-      P(1046.5, 0.64, 116, 128, 270, 590, { shape: "sine", pan: 0.2 }),
+      P(311.1, 0.78, 0, 16, 195, 430, { shape: "sine", pan: -0.10 }),
+      P(466.2, 0.76, 56, 74, 215, 470, { shape: "velvet", pan: 0.10 }),
+      P(587.3, 0.36, 112, 132, 240, 520, { shape: "sine", pan: 0.14 }),
     ],
   },
   enter: {
-    peakDb: -12.0, diffuse: 0.30, sub: 0.26, air: 0.14,
+    peakDb: -15.2, diffuse: 0.28, sub: 0.22,
     parts: [
-      P(155.6, 0.72, 0, 80, 480, 1020, { shape: "sine" }),
-      P(233.1, 0.86, 20, 82, 450, 950, { shape: "velvet", pan: -0.14 }),
-      P(349.2, 0.92, 44, 104, 420, 890, { shape: "velvet", pan: 0.12 }),
-      P(587.3, 0.78, 68, 128, 390, 830, { shape: "glass", pan: 0.2 }),
-      P(932.3, 0.38, 92, 150, 340, 720, { shape: "sine", pan: -0.18 }),
+      P(130.8, 0.74, 0, 76, 440, 920, { shape: "sine" }),
+      P(196.0, 0.86, 22, 84, 420, 880, { shape: "velvet", pan: -0.12 }),
+      P(293.7, 0.84, 48, 108, 395, 830, { shape: "velvet", pan: 0.10 }),
+      P(440.0, 0.48, 76, 136, 355, 740, { shape: "sine", pan: 0.16 }),
     ],
   },
   exit: {
-    peakDb: -12.4, diffuse: 0.24,
+    peakDb: -15.6, diffuse: 0.22,
     parts: [
-      P(587.3, 0.62, 0, 32, 280, 610, { shape: "sine", pan: 0.16 }),
-      P(466.2, 0.82, 28, 60, 310, 670, { shape: "glass", pan: -0.12 }),
-      P(311.1, 0.98, 58, 94, 345, 740, { shape: "velvet" }),
-      P(155.6, 0.5, 58, 110, 370, 790, { shape: "sine" }),
+      P(440.0, 0.46, 0, 32, 250, 540, { shape: "sine", pan: 0.12 }),
+      P(311.1, 0.76, 30, 62, 285, 610, { shape: "velvet", pan: -0.10 }),
+      P(233.1, 0.92, 62, 98, 320, 680, { shape: "sine" }),
+      P(155.6, 0.48, 62, 112, 345, 730, { shape: "sine" }),
     ],
   },
 };

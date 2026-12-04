@@ -491,13 +491,13 @@ public static class AchievementPopup
 
     /// <summary>
     /// The trophy tier: platinum only for the game's own platinum (its achievement for unlocking all the others); otherwise by
-    /// rarity, the rarer the higher: bronze for 30% of players or more (or no percentage), silver from 10%, gold under 10%.
+    /// rarity: gold up to 30% of players, silver from 30% to 50%, bronze above 50% (or no percentage).
     /// </summary>
     static (string Name, Color Colour) Tier(Toast item) => item.Completion ? ("Platinum", PlatinumColour) : item.Percent switch
     {
         null => ("Bronze", Color.FromArgb(255, 0xCD, 0x7F, 0x4A)),
-        >= 30 => ("Bronze", Color.FromArgb(255, 0xCD, 0x7F, 0x4A)),
-        >= 10 => ("Silver", Color.FromArgb(255, 0xC6, 0xCB, 0xD4)),
+        > 50 => ("Bronze", Color.FromArgb(255, 0xCD, 0x7F, 0x4A)),
+        > 30 => ("Silver", Color.FromArgb(255, 0xC6, 0xCB, 0xD4)),
         _ => ("Gold", Color.FromArgb(255, 0xFF, 0xD3, 0x4D)),
     };
 

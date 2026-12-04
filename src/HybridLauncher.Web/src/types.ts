@@ -1,7 +1,7 @@
 // What the host (Web/*.cs) sends. Names follow the C# feeds one to one: LibraryFeed.Build, DownloadsFeed.Build,
 // DownloadsFeed.PushOwned, LiveFeed.Push, WebTheme.Tokens.
 
-export type Route = "" | "library" | "downloads" | "hardware" | "profile" | "settings" | "game" | "home";
+export type Route = "" | "library" | "mods" | "downloads" | "hardware" | "profile" | "settings" | "game" | "home";
 
 export interface Theme {
   dark: boolean;
@@ -212,6 +212,9 @@ export interface HardwareState {
   }[];
   switches: {
     hags: boolean | null;
+    gameMode?: boolean;
+    windowedOpt?: boolean;
+    autoHdr?: boolean;
   };
 }
 
@@ -220,6 +223,7 @@ export interface HardwareState {
 export interface ProfileState {
   profile: { id: string; name: string; initials: string; avatar: string | null } | null;
   profiles: { id: string; name: string; initials: string; avatar: string | null; active: boolean }[];
+  titleColor?: string;
   hero: string | null;
   facts: string;
   stats: {
@@ -287,7 +291,7 @@ export interface Section {
   owned: string[];
 }
 
-export interface GameTile { id: string; title: string; label: string; store: string; cover: string; installing: boolean; pinned: boolean }
+export interface GameTile { id: string; title: string; label: string; store: string; cover: string; animCover?: string | null; animOnly?: boolean; installing: boolean; pinned: boolean }
 
 export interface OwnedTile { id: string; name: string; store: string; label: string; cover: string; installed: boolean }
 
@@ -308,6 +312,8 @@ export interface LibraryState {
   count: string;
   empty: string | null;
   tileSize: number;
+  cover3d?: boolean;
+  animateOnHover?: boolean;
   toolbar: { collection: Pill; launchers: Pill; sort: Pill; filters: Pill };
   coverTags: Record<string, boolean>;
   recent: Recent | null;
@@ -330,7 +336,7 @@ export interface Extras {
 
 export type SessionState = "starting" | "running" | "stopping";
 
-export interface LiveJob { state: "waiting" | "downloading" | "paused"; fraction: number; known: boolean; queued: boolean; error: boolean; text: string; installing: boolean }
+export interface LiveJob { id?: string; title?: string; state: "waiting" | "downloading" | "paused"; fraction: number; known: boolean; queued: boolean; error: boolean; text: string; speed?: string; eta?: string; installing: boolean }
 
 /** A mod being installed or removed in a game's folder (GameJobs): the floating progress bar (ModJobBar). fraction < 0: not known. */
 export interface LiveModJob { gameId: string; title: string; what: string; kind: string; fraction: number; stage: string; failed: boolean }
@@ -345,7 +351,7 @@ export interface Job {
   id: string; name: string; store: string; storeLabel: string; cover: string | null;
   state: "waiting" | "downloading" | "paused" | "done" | "failed";
   stateText: string; tone: Tone; barTone: Tone; fraction: number; indeterminate: boolean; percent: string; words: string;
-  live: boolean; direct: boolean; queued: boolean; cancelling: boolean; error: boolean; canPlay: boolean; launcherLabel: string;
+  live: boolean; direct: boolean; queued: boolean; cancelling: boolean; error: boolean; canPlay: boolean; canRetry?: boolean; launcherLabel: string;
   wide?: string | null; wideFallback?: string | null; speed?: string; net?: string; left?: string; peak?: string;
   history?: number[]; peakValue?: number; span?: number;
 }
@@ -401,6 +407,9 @@ export interface SettingsState {
     myColours: { accent: string; tint: string; background: string; backdropOn: boolean; text: string; textOn: boolean };
     material: boolean;
     shading: boolean;
+    bannerMirror?: boolean;
+    cover3d?: boolean;
+    animateOnHover?: boolean;
     interfaceSize: number;
     interfaceSizes: number[];
     scrollBarsShown: boolean;
@@ -413,6 +422,8 @@ export interface SettingsState {
     hardwareAccel: boolean;
     pauseInGame: boolean;
     backgroundSaver: boolean;
+    autoBrightness?: boolean;
+    gameBrightness?: number;
     featuresSummary: string;
     closeToTray: boolean;
     hideWhilePlaying: boolean;
@@ -637,6 +648,7 @@ export interface GameState {
   badgesHidden?: boolean; linksHidden?: boolean;
   modProblems: number;
   tabColored?: boolean; showTabIcons?: boolean; showSubIcons?: boolean;
+  bannerMirror?: boolean;
   tabs: GameTabInfo[]; tab: string;
 }
 
@@ -670,6 +682,8 @@ export interface ModalSpec {
   game?: string; art?: string | null; byLine?: string;
   places?: { label: string; sub: string }[]; selected?: number; pickLabel?: string; folder?: string;
   needed?: string; free?: string; reading?: boolean; meter?: number; meterError?: boolean;
+  desktopShortcut?: boolean; startMenuShortcut?: boolean;
+  shortcutLabels?: { desktop: string; startMenu: string };
   alert?: { severity: "error" | "warning"; title: string; text: string } | null;
   captions?: { where: string; needed: string; free: string };
 }
@@ -696,12 +710,14 @@ export interface OptiState {
   update: string | null;
   swap: { name: string; text: string; current: boolean; enabled: boolean }[];
   channel: "Stable" | "Nightly" | "Fork" | "Custom";
+  installedChannel?: "Stable" | "Nightly" | "Fork" | "Custom" | null;
   versions: string[];
   version: number;
   placeholder: string;
   forks: { repo: string; name: string; user: boolean }[];
   fork: string | null;
   hint: string;
+  offlineSaved?: boolean;
   customTip: string | null;
   notify: { on: boolean; text: string } | null;
   setup: {

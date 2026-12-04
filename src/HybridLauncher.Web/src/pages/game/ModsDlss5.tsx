@@ -135,8 +135,6 @@ export function Dlss5Section({ m }: { m: ModsState }) {
             <div>{t("d5Note1")}</div>
             <div>{t("d5Note2")}</div>
           </div>
-          <div className="d5-heading">{t("d5About")}</div>
-          <div className="muted small" style={{ maxWidth: 680 }}>{t("d5AboutText")}</div>
         </div>
       )}
 

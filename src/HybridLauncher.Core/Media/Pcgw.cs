@@ -272,7 +272,7 @@ public static partial class Pcgw
         {
             var t = raw.Trim().ToLowerInvariant();
             if (t.StartsWith("dlss")) found.Add(t.Contains("mfg") || t.Contains("multi") ? "DLSS MFG" : "DLSS FG");
-            else if (t.StartsWith("fsr") || t.StartsWith("amd")) found.Add("FSR FG");
+            else if (t.Contains("fsr") || t.Contains("fidelityfx") || t.StartsWith("amd")) found.Add("FSR FG");
             else if (t.StartsWith("xess") || t.StartsWith("xefg")) found.Add("XeSS FG");
         }
         if (found.Contains("DLSS MFG")) found.Remove("DLSS FG");

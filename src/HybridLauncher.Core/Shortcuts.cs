@@ -14,12 +14,25 @@ public static class Shortcuts
     public static string DesktopPath(Game game) =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), SafeName(game.Name) + ".lnk");
 
+    public static string StartMenuPath(Game game) =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Hybrid Launcher", SafeName(game.Name) + ".lnk");
+
     public static bool Exists(Game game) => File.Exists(DesktopPath(game));
 
     /// <summary>Writes (or rewrites) the desktop shortcut. Uses the Windows Script Host shell object, which every Windows has.</summary>
-    public static async Task<string> CreateDesktopAsync(Game game, GameSettings settings)
+    public static Task<string> CreateDesktopAsync(Game game, GameSettings settings) =>
+        CreateShortcutAsync(DesktopPath(game), game, settings, "Desktop");
+
+    /// <summary>Writes (or rewrites) a Start Menu shortcut under Programs\Hybrid Launcher.</summary>
+    public static Task<string> CreateStartMenuAsync(Game game, GameSettings settings)
     {
-        var path = DesktopPath(game);
+        var path = StartMenuPath(game);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return CreateShortcutAsync(path, game, settings, "Start Menu");
+    }
+
+    static async Task<string> CreateShortcutAsync(string path, Game game, GameSettings settings, string kind)
+    {
         var self = Environment.ProcessPath ?? throw new InvalidOperationException("Hybrid Launcher's own path is unknown.");
         var exe = GameScanner.EffectiveExe(game, settings);
         var icon = exe is not null && File.Exists(exe) ? exe : self;
@@ -47,7 +60,7 @@ public static class Shortcuts
         var err = await p.StandardError.ReadToEndAsync();
         await p.WaitForExitAsync();
         if (p.ExitCode != 0 || !File.Exists(path)) throw new IOException(string.IsNullOrWhiteSpace(err) ? "The shortcut was not written." : err.Trim());
-        Log.Info($"Desktop shortcut for {game.Name}: {path}");
+        Log.Info($"{kind} shortcut for {game.Name}: {path}");
         return path;
     }
 

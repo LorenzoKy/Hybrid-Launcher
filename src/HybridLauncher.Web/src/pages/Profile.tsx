@@ -6,6 +6,7 @@ import { Glyph, StoreTile, Trophy } from "../icons";
 import { f, t } from "../strings";
 import type { ProfileListData } from "../types";
 import { EditProfileModal } from "../components/EditProfileModal";
+import { HeroMedia } from "../components/HeroMedia";
 import { fs } from "../scale";
 
 export function Profile({ active }: { active: boolean }) {
@@ -34,7 +35,7 @@ export function Profile({ active }: { active: boolean }) {
           <>
             {/* Hero header card */}
             <div className="prof-hero">
-              {data.hero && <img src={data.hero} alt="" className="prof-hero-art" />}
+              {data.hero && <HeroMedia src={data.hero} className="prof-hero-art" />}
               <div className="prof-hero-veil" />
               <div
                 className="prof-hero-wash"
@@ -79,7 +80,7 @@ export function Profile({ active }: { active: boolean }) {
 
                 <div className="grow" style={{ minWidth: 0 }}>
                   <div className="group-header" style={{ color: "rgba(255,255,255,0.75)", marginBottom: 6 }}>{t("profileHead")}</div>
-                  <div className="prof-title ellipsis">{p?.name ?? t("yourProfile")}</div>
+                  <div className="prof-title ellipsis" style={{ color: data.titleColor || "#FFFFFF" }}>{p?.name ?? t("yourProfile")}</div>
                   <div style={{ fontSize: fs(14), color: "rgba(255,255,255,0.82)", marginTop: 6 }}>{data.facts}</div>
                 </div>
 

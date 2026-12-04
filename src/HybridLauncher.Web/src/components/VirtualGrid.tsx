@@ -54,12 +54,14 @@ export function VirtualGrid<T>({
 
   const cells: ReactNode[] = [];
   for (let r = range[0]; r < range[1]; r++) {
-    for (let c = 0; c < usedCols; c++) {
+    const rowCount = Math.min(usedCols, items.length - r * usedCols);
+    const rowOffset = Math.round(((usedCols - rowCount) * (cellWidth + gapX)) / 2);
+    for (let c = 0; c < rowCount; c++) {
       const i = r * usedCols + c;
       if (i >= items.length) break;
       const item = items[i];
       cells.push(
-        <div key={keyOf(item)} style={{ contain: "layout style", position: "absolute", left: c * (cellWidth + gapX), top: r * rowStep, width: cellWidth, height: cellHeight }}>
+        <div key={keyOf(item)} style={{ contain: "layout style", position: "absolute", left: rowOffset + c * (cellWidth + gapX), top: r * rowStep, width: cellWidth, height: cellHeight }}>
           {render(item)}
         </div>,
       );

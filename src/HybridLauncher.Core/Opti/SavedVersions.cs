@@ -57,4 +57,41 @@ public static class SavedVersions
 
     // Download folders are named after the tag with path-unsafe characters replaced (see OptiReleases).
     static string SafeTag(string tag) => string.Concat(tag.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+
+    static readonly string[] ArchiveExts = [".7z", ".zip", ".rar"];
+
+    /// <summary>Lists locally saved/cached archives for a channel (or fork) so OptiScaler can be installed offline.</summary>
+    public static List<OptiRelease> ListCachedReleases(OptiChannel channel, string? forkRepo = null)
+    {
+        var list = new List<OptiRelease>();
+        if (channel == OptiChannel.Custom) return list;
+        var dir = Path.Combine(AppInfo.DownloadsDir, channel.ToString().ToLowerInvariant());
+        if (!Directory.Exists(dir)) return list;
+        string? forkPrefix = channel == OptiChannel.Fork && !string.IsNullOrWhiteSpace(forkRepo)
+            ? SafeTag(forkRepo.Replace('/', '_')) + "_"
+            : null;
+        foreach (var tagDir in new DirectoryInfo(dir).EnumerateDirectories().OrderByDescending(d => d.LastWriteTimeUtc))
+        {
+            if (forkPrefix is not null && !tagDir.Name.StartsWith(forkPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var archive = tagDir.EnumerateFiles()
+                .FirstOrDefault(f => ArchiveExts.Contains(f.Extension, StringComparer.OrdinalIgnoreCase));
+            if (archive is null) continue;
+            string tag = forkPrefix is not null && tagDir.Name.Length > forkPrefix.Length
+                ? tagDir.Name[forkPrefix.Length..]
+                : tagDir.Name;
+            list.Add(new OptiRelease(channel, tag, tag, archive.LastWriteTimeUtc, archive.Name, archive.FullName, archive.Length, null) { Repo = forkRepo });
+        }
+        return list;
+    }
+
+    /// <summary>Builds a local OptiRelease from any saved version folder on disk (supports offline install).</summary>
+    public static OptiRelease? ToLocalRelease(SavedVersion v)
+    {
+        if (v.Build is { } b) return b.ToRelease();
+        if (!Directory.Exists(v.Folder)) return null;
+        var archive = new DirectoryInfo(v.Folder).EnumerateFiles()
+            .FirstOrDefault(f => ArchiveExts.Contains(f.Extension, StringComparer.OrdinalIgnoreCase));
+        if (archive is null) return null;
+        return new OptiRelease(v.Channel, v.Name, v.Name, archive.LastWriteTimeUtc, archive.Name, archive.FullName, archive.Length, null);
+    }
 }

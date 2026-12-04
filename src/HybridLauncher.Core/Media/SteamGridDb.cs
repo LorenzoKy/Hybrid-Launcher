@@ -306,13 +306,13 @@ public static class SteamGridDb
         using var resp = await Http.Client.GetAsync(url, cts.Token).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
-        if (bytes.Length > 16 * 1024 * 1024) throw new InvalidDataException(L.T("This file is too large (max 16 MB)."));
         if (!IsPicture(bytes)) throw new InvalidDataException(L.T("The download is not a picture."));
         var ext = System.IO.Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant();
-        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".webm")) ext = resp.Content.Headers.ContentType?.MediaType switch
+        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".webm")) ext = resp.Content.Headers.ContentType?.MediaType switch
         {
             "image/jpeg" => ".jpg",
             "image/webp" => ".webp",
+            "image/gif" => ".gif",
             "video/webm" => ".webm",
             _ => ".png",
         };
@@ -321,10 +321,11 @@ public static class SteamGridDb
         return target;
     }
 
-    /// <summary>PNG, JPEG, WebP or WebM (GPU-decoded video), by the file's first bytes.</summary>
+    /// <summary>PNG, JPEG, GIF, WebP or WebM (GPU-decoded video), by the file's first bytes.</summary>
     public static bool IsPicture(ReadOnlySpan<byte> b) =>
         b.Length > 12 && (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47
             || b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF
+            || b[0] == (byte)'G' && b[1] == (byte)'I' && b[2] == (byte)'F' && b[3] == (byte)'8'
             || b[0] == (byte)'R' && b[1] == (byte)'I' && b[2] == (byte)'F' && b[3] == (byte)'F' && b[8] == (byte)'W' && b[9] == (byte)'E' && b[10] == (byte)'B' && b[11] == (byte)'P'
             || b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3);
 }
@@ -394,6 +395,47 @@ public static class ArtOverrides
         var target = NewFile(gameId, kind, System.IO.Path.GetExtension(file).ToLowerInvariant());
         File.Copy(file, target, overwrite: true);
         Set(gameId, kind, target);
+        return target;
+    }
+
+    /// <summary>The user's separate animated cover file (paired with the static cover), when set and still on disk.</summary>
+    public static string? GetAnimatedCover(string gameId)
+    {
+        var path = Settings(gameId)?.CustomAnimatedCover;
+        return path is not null && File.Exists(path) ? path : null;
+    }
+
+    /// <summary>Sets or clears the separate animated cover file for a game.</summary>
+    public static void SetAnimatedCover(string gameId, string? path)
+    {
+        var all = SettingsStore.Current.Games;
+        if (!all.TryGetValue(gameId, out var gs))
+        {
+            if (path is null) return;
+            all[gameId] = gs = new GameSettings();
+        }
+        var old = GetAnimatedCover(gameId);
+        gs.CustomAnimatedCover = path;
+        SettingsStore.Save();
+        if (old is not null && !old.Equals(path, StringComparison.OrdinalIgnoreCase))
+        {
+            try { File.Delete(old); }
+            catch (Exception ex) { Log.Warn($"Old animated cover of {gameId}: {ex.Message}"); }
+        }
+        Changed?.Invoke(gameId, ArtKind.Cover);
+    }
+
+    public static string NewAnimatedCoverFile(string gameId, string ext)
+    {
+        var safe = string.Concat(gameId.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) || ch == ':' ? '_' : ch));
+        return System.IO.Path.Combine(AppInfo.CoversDir, $"{safe}-anim-{DateTime.UtcNow:yyyyMMddHHmmssfff}{ext}");
+    }
+
+    public static string ImportAnimatedCover(string gameId, string file)
+    {
+        var target = NewAnimatedCoverFile(gameId, System.IO.Path.GetExtension(file).ToLowerInvariant());
+        File.Copy(file, target, overwrite: true);
+        SetAnimatedCover(gameId, target);
         return target;
     }
 

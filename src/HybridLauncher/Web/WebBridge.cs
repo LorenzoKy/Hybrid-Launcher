@@ -68,6 +68,7 @@ internal static class WebFeeds
         PropsFeed.Register();
         OptiFeed.Register();
         ModsFeed.Register();
+        ModsHubFeed.Register();
         AutoFeed.Register();
         UltraFeed.Register();
         WebDialogs.Register();

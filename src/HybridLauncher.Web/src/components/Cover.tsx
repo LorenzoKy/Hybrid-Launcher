@@ -1,12 +1,13 @@
 // A cover of the Library (LibraryPage.CoverTile) and of a game owned but not installed (OwnedLibrary.Tile): the art with
 // its light, the tags the app reads for covers on screen, the pop under the pointer with the Play / Install pill in the
 // middle, the name and the launcher under it. A click opens the game's page, a right-click the app's own menu.
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { call, fire, mergeExtras, openMenu, useStore } from "../bridge";
 import { Glyph, Oct, StoreMark, Trophy } from "../icons";
 import { t } from "../strings";
 import type { Extras } from "../types";
 import { LaunchPill } from "./LaunchPill";
+import { isWebmUrl, useAnimatedCrossfade } from "./HeroMedia";
 import { Meter, TechTags } from "./bits";
 import { fs } from "../scale";
 
@@ -75,18 +76,24 @@ export function sized(src: string, width: number) {
   return src.startsWith("https://hl.files/") ? `${src}${src.includes("?") ? "&" : "?"}w=${w}` : src;
 }
 
-function Art({ src, title, light, topShade, bottomShade }: { src: string; title: string; light?: boolean; topShade?: boolean; bottomShade?: boolean }) {
+function Art({ src, animSrc, animate, title, light, topShade, bottomShade }: { src: string; animSrc?: string | null; animate?: boolean; title: string; light?: boolean; topShade?: boolean; bottomShade?: boolean }) {
   const [state, setState] = useState<"wait" | "in" | "landscape" | "none">("wait");
   const mayLoop = useStore((s) => s.shell?.window.mayLoop ?? true);
   const imgRef = useRef<HTMLImageElement>(null);
   const vidRef = useRef<HTMLVideoElement>(null);
-  const isVideo = /\.webm(\?|&|$)/i.test(src);
+  const isVideo = isWebmUrl(src);
+  const shouldPlayPrimary = mayLoop && (animate ?? true);
+  const showOverlayAnim = !!(animSrc && animSrc !== src && animate && mayLoop);
+  const animIsVideo = isWebmUrl(animSrc);
+  const { renderAnim, animVisible, animVidRef, animImgRef, markReady, markFailed } = useAnimatedCrossfade(showOverlayAnim, animSrc);
+
   useEffect(() => {
     const v = vidRef.current;
     if (!v) return;
-    if (mayLoop) void v.play().catch(() => {});
+    if (shouldPlayPrimary) void v.play().catch(() => {});
     else v.pause();
-  }, [mayLoop, isVideo, src]);
+  }, [shouldPlayPrimary, isVideo, src]);
+
   useLayoutEffect(() => {
     if (isVideo) { setState("wait"); return; }
     const img = imgRef.current;
@@ -102,14 +109,19 @@ function Art({ src, title, light, topShade, bottomShade }: { src: string; title:
       {state !== "none" && (isVideo ? (
         <video
           ref={vidRef}
-          className={"pic" + (state === "in" ? " in" : "")}
+          className={"pic" + (state === "in" || state === "landscape" ? " in" : "") + (state === "landscape" ? " landscape" : "")}
           src={src}
-          autoPlay={mayLoop}
+          autoPlay={shouldPlayPrimary}
           loop
           muted
           playsInline
           disablePictureInPicture
-          onLoadedData={() => setState("in")}
+          onLoadedData={(e) => {
+            const v = e.currentTarget;
+            setState(v.videoWidth > v.videoHeight * 1.05 ? "landscape" : "in");
+            if (shouldPlayPrimary) void v.play().catch(() => {});
+            else v.pause();
+          }}
           onError={() => setState("none")}
         />
       ) : (
@@ -127,6 +139,31 @@ function Art({ src, title, light, topShade, bottomShade }: { src: string; title:
           onError={() => setState("none")}
         />
       ))}
+      {renderAnim && animSrc && animSrc !== src && mayLoop && (animIsVideo ? (
+        <video
+          ref={animVidRef}
+          className={"pic anim-layer" + (animVisible ? " in" : "")}
+          src={animSrc!}
+          autoPlay
+          loop
+          muted
+          playsInline
+          disablePictureInPicture
+          onLoadedData={markReady}
+          onCanPlay={markReady}
+          onError={markFailed}
+        />
+      ) : (
+        <img
+          ref={animImgRef}
+          className={"pic anim-layer" + (animVisible ? " in" : "")}
+          src={animSrc!}
+          decoding="async"
+          alt=""
+          onLoad={markReady}
+          onError={markFailed}
+        />
+      ))}
       {light && <div className="light" />}
       {topShade && <div className="shade-top" />}
       {bottomShade && <div className="shade-bottom" />}
@@ -136,6 +173,47 @@ function Art({ src, title, light, topShade, bottomShade }: { src: string; title:
 
 const coverHeight = (w: number) => Math.round(w * 1.5);
 const pillSize = (w: number) => Math.min(46, Math.max(36, Math.round(w * 0.19)));
+
+const REDUCED_MOTION = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** Real 3D physical case rotation when Cover3DCases is enabled (no glare/crease gimmicks). */
+function useCase3D(enabled: boolean) {
+  const artRef = useRef<HTMLDivElement>(null);
+  const raf = useRef(0);
+
+  useEffect(() => () => { if (raf.current) cancelAnimationFrame(raf.current); }, []);
+
+  const onPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!enabled || e.pointerType !== "mouse" || REDUCED_MOTION()) return;
+    const el = artRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    // Natural physical case pivot: always angles slightly to reveal the 3D left spine, tilting smoothly with cursor.
+    const ry = (14 + (px - 0.5) * 14).toFixed(2);
+    const rx = ((0.5 - py) * 9).toFixed(2);
+    if (raf.current) cancelAnimationFrame(raf.current);
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      el.style.setProperty("--rx", `${rx}deg`);
+      el.style.setProperty("--ry", `${ry}deg`);
+      el.classList.add("tilting");
+    });
+  }, [enabled]);
+
+  const onPointerLeave = useCallback(() => {
+    if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; }
+    const el = artRef.current;
+    if (!el) return;
+    el.classList.remove("tilting");
+    el.style.removeProperty("--rx");
+    el.style.removeProperty("--ry");
+  }, []);
+
+  return { artRef, onPointerMove, onPointerLeave };
+}
 
 /**
  * Achievements unlocked / total with a thin bar along the bottom of a cover (LibraryPage.LoadAchievementsAsync), sized with
@@ -171,7 +249,12 @@ export const GameCover = memo(function GameCover({ id, width }: { id: string; wi
   const tags = useStore((s) => s.library?.coverTags);
   const ref = useOnScreen(id, !!tags && Object.values(tags).some(Boolean), epoch);
   const busy = useStore((s) => !!s.live.sessions[id] || !!s.live.jobs[id]);
+  const cover3d = useStore((s) => !!s.library?.cover3d);
+  const animateOnHover = useStore((s) => s.library?.animateOnHover ?? true);
+  const [hovered, setHovered] = useState(false);
+  const tilt = useCase3D(cover3d);
   if (!game) return null;
+  const shouldAnimate = game.animOnly || !animateOnHover || hovered;
   const on = (k: string) => !!tags?.[k];
   const modKey = (m: { key?: string; short: string }) =>
     m.key ?? (m.short === "Opti" ? "opti" : m.short === "RS" ? "rs" : m.short === "RDX" ? "rdx" : m.short === "U+" ? "uplus" : "dxvk");
@@ -187,16 +270,41 @@ export const GameCover = memo(function GameCover({ id, width }: { id: string; wi
     <div
       ref={ref}
       data-id={id}
-      className="cover"
+      className={"cover" + (cover3d ? " case-3d" : "")}
       style={{ width }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
       onClick={() => fire("library.open", { id })}
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu({ id, owned: false, x: e.clientX, y: e.clientY });
       }}
     >
-      <div className="cover-art" style={{ width, height: coverHeight(width) }}>
-        <Art src={sized(game.cover, width)} title={game.title} light topShade={topShade} bottomShade={bottomShade} />
+      <div
+        ref={tilt.artRef}
+        className="cover-art"
+        style={{ width, height: coverHeight(width) }}
+        onPointerMove={tilt.onPointerMove}
+        onPointerLeave={tilt.onPointerLeave}
+      >
+        {cover3d && (
+          <>
+            <div className="cover-box-spine" aria-hidden>
+              <span className="cover-box-spine-txt">{game.title}</span>
+            </div>
+            <div className="cover-box-back" aria-hidden />
+            <div className="cover-box-top" aria-hidden />
+          </>
+        )}
+        <Art
+          src={sized(game.cover, width)}
+          animSrc={game.animCover ? sized(game.animCover, width) : null}
+          animate={shouldAnimate}
+          title={game.title}
+          light
+          topShade={topShade}
+          bottomShade={bottomShade}
+        />
         {topShade && (
           <div className="chips-top">
             {time && (

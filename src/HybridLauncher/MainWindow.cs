@@ -174,6 +174,8 @@ public sealed partial class MainWindow
 
     internal void OpenLibrary() => Navigate(new PageRoute("library"));
 
+    internal void OpenMods() => Navigate(new PageRoute("mods"));
+
     internal void OpenHardware() => Navigate(new PageRoute("hardware"));
 
     /// <summary>Opens the Downloads tab (from a game page's Download button while it downloads).</summary>
@@ -672,14 +674,26 @@ public sealed partial class MainWindow
     /// </summary>
     async Task ShortcutAfterInstallAsync(string id)
     {
-        if (!AppState.Settings.ShortcutOnInstall) return;
+        var job = Downloads.Find(id);
+        bool makeDesktop = job is { Direct: true } ? job.CreateDesktopShortcut : AppState.Settings.ShortcutOnInstall;
+        bool makeStartMenu = job is { Direct: true } && job.CreateStartMenuShortcut;
+        if (!makeDesktop && !makeStartMenu) return;
         try
         {
             await AppState.RescanAsync();
-            if (AppState.Find(id) is not { NotInstalled: false, Installing: false } game || Shortcuts.Exists(game)) return;
-            await Shortcuts.CreateDesktopAsync(game, AppState.Settings.For(game.Id));
-            Log.Info($"Desktop shortcut made for {game.Name}");
-            ShowSuccess(L.F("{0} is installed. Its shortcut is on the desktop.", game.Title));
+            if (AppState.Find(id) is not { NotInstalled: false, Installing: false } game) return;
+            var settings = AppState.Settings.For(game.Id);
+            if (makeDesktop && !Shortcuts.Exists(game))
+            {
+                await Shortcuts.CreateDesktopAsync(game, settings);
+                Log.Info($"Desktop shortcut made for {game.Name}");
+            }
+            if (makeStartMenu)
+            {
+                await Shortcuts.CreateStartMenuAsync(game, settings);
+                Log.Info($"Start Menu shortcut made for {game.Name}");
+            }
+            if (makeDesktop) ShowSuccess(L.F("{0} is installed. Its shortcut is on the desktop.", game.Title));
         }
         catch (Exception ex) { Log.Warn($"Shortcut after install: {ex.Message}"); }
     }

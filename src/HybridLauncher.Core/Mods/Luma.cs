@@ -36,7 +36,11 @@ public sealed class LumaMod
 }
 
 /// <summary>A build of the Luma releases: "latest-761" with the zip of every mod.</summary>
-public sealed record LumaBuild(string Tag, string Name, DateTime Published, Dictionary<string, (string Url, long Size)> Assets);
+public sealed record LumaBuild(string Tag, string Name, DateTime Published, Dictionary<string, (string Url, long Size)> Assets)
+{
+    public string Notes { get; init; } = "";
+    public string PageUrl { get; init; } = "";
+}
 
 /// <summary>One version of a mod offered for install: which build, which asset file, stable or test.</summary>
 public sealed record LumaVersion(LumaBuild Build, string Asset, string Url, long Size, bool Test, bool Is32Bit)
@@ -200,7 +204,13 @@ public static partial class Luma
             foreach (var a in r.GetProperty("assets").EnumerateArray())
                 assets[a.GetProperty("name").GetString()!] = (a.GetProperty("browser_download_url").GetString()!, a.GetProperty("size").GetInt64());
             DateTime.TryParse(r.GetProperty("published_at").GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var published);
-            list.Add(new LumaBuild(r.GetProperty("tag_name").GetString()!, r.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "", published.ToLocalTime(), assets));
+            var notes = r.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
+            var page = r.TryGetProperty("html_url", out var hu) ? hu.GetString() ?? "" : "";
+            list.Add(new LumaBuild(r.GetProperty("tag_name").GetString()!, r.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "", published.ToLocalTime(), assets)
+            {
+                Notes = notes,
+                PageUrl = page,
+            });
         }
         return list.OrderByDescending(b => b.Published).ToList();
     }

@@ -8,7 +8,7 @@ import { Glyph, PlatinumTrophy, StoreMark, Trophy } from "../../icons";
 import { TechTag } from "../../components/bits";
 import { fs } from "../../scale";
 import { f, t, tx } from "../../strings";
-import { RunCheckBody } from "../../components/RunCheck";
+import { RequirementsCard } from "../../components/RequirementsCard";
 import { DeckMark } from "../../components/DeckMark";
 import { LastSessionPanel } from "../../components/PostGameSummary";
 import { ReviewsSection } from "../../components/ReviewsSection";
@@ -71,7 +71,7 @@ function Part({ card, title, extra, children, wash }: { card: DashCard; title?: 
   const body = isOpen && <div className="dash-body">{children}</div>;
   if (flat)
     return (
-      <section className={"dash-flat" + (media ? " media" : "")}>
+      <section id={`sec-overview-${card.id}`} className={"dash-flat" + (media ? " media" : "")}>
         {!media && <div className="dash-rule" style={{ background: `linear-gradient(90deg, ${tint}, var(--divider) 55%, transparent)` }} />}
         {head}
         {body}
@@ -79,9 +79,20 @@ function Part({ card, title, extra, children, wash }: { card: DashCard; title?: 
     );
   const strength = card.id === "achievements" ? 0.25 : 0.15;
   const w = wash ?? tint;
+  if (card.id === "spotlight") {
+    return (
+      <section id={`sec-overview-${card.id}`} className="dash-card spot steam-spot">
+        <div className="steam-spot-bar" onClick={toggle}>
+          <span>{title ?? card.name}</span>
+          <span className={"dash-chev" + (isOpen ? " open" : "")} title={t("dashFold")}><Glyph code="E70D" size={11} /></span>
+        </div>
+        {isOpen && <div className="steam-spot-body">{children}</div>}
+      </section>
+    );
+  }
   return (
-    <section className={"dash-card" + (card.id === "spotlight" ? " spot" : "")}
-      style={{ background: `linear-gradient(140deg, ${hexA(w, card.id === "spotlight" ? 0.23 : strength)}, ${hexA(w, (card.id === "spotlight" ? 0.07 : strength / 3))} 45%, transparent 100%), var(--dashFill)` }}>
+    <section id={`sec-overview-${card.id}`} className="dash-card"
+      style={{ background: `linear-gradient(140deg, ${hexA(w, strength)}, ${hexA(w, strength / 3)} 45%, transparent 100%), var(--dashFill)` }}>
       {head}
       {body}
     </section>
@@ -92,17 +103,28 @@ function Part({ card, title, extra, children, wash }: { card: DashCard; title?: 
 
 /** The trailer and screenshots: one large picture (or the trailer playing) over a strip of thumbnails. */
 function MediaViewer({ media }: { media: Media }) {
-  type Item = { kind: "movie"; thumb: string; hls: string | null; url: string; name: string } | { kind: "shot"; thumb: string; full: string };
+  type Item = { kind: "movie"; thumb: string; hls: string | null; url: string; name: string } | { kind: "shot"; thumb: string; full: string; shotIdx: number };
   const items: Item[] = [
     ...media.movies.map((m) => ({ kind: "movie" as const, thumb: m.thumb, hls: m.hls ?? null, url: m.url, name: m.name })),
-    ...media.shots.map((s) => ({ kind: "shot" as const, thumb: s.thumb, full: s.full })),
+    ...media.shots.map((s, shotIdx) => ({ kind: "shot" as const, thumb: s.thumb, full: s.full, shotIdx })),
   ];
   // The first screenshot opens the viewer (as XAML shows the picture until the trailer is asked for).
   const first = Math.max(0, items.findIndex((i) => i.kind === "shot"));
   const [at, setAt] = useState(first);
   const [playing, setPlaying] = useState(false);
+  const [lightboxAt, setLightboxAt] = useState<number | null>(null);
   const strip = useRef<HTMLDivElement>(null);
   const cur = items[at];
+  useEffect(() => {
+    if (lightboxAt === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); setLightboxAt(null); }
+      else if (e.key === "ArrowLeft" && media.shots.length > 1) { e.preventDefault(); setLightboxAt((lightboxAt - 1 + media.shots.length) % media.shots.length); }
+      else if (e.key === "ArrowRight" && media.shots.length > 1) { e.preventDefault(); setLightboxAt((lightboxAt + 1) % media.shots.length); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxAt, media.shots.length]);
   if (!cur) return null;
   const pick = (i: number) => { setAt(i); setPlaying(items[i].kind === "movie"); };
   return (
@@ -110,10 +132,15 @@ function MediaViewer({ media }: { media: Media }) {
       <div className="dash-stage">
         {cur.kind === "movie" && playing && cur.hls ? (
           <video key={cur.hls} src={cur.hls} autoPlay controls playsInline onError={() => { setPlaying(false); open(cur.url); }} />
+        ) : cur.kind === "shot" ? (
+          <button type="button" className="dash-shot-btn" title={t("gpScreenshots")} onClick={() => setLightboxAt(cur.shotIdx)}>
+            <img key={cur.full} decoding="async" src={cur.full} alt="" draggable={false} />
+            <span className="dash-shot-zoom"><Glyph code="E740" size={12} /></span>
+          </button>
         ) : (
           <>
-            <img key={cur.kind === "shot" ? cur.full : cur.thumb} decoding="async" src={cur.kind === "shot" ? cur.full : cur.thumb} alt="" draggable={false} />
-            {cur.kind === "movie" && <button className="dash-stage-play" onClick={() => setPlaying(true)}><Glyph code="E768" size={28} /></button>}
+            <img key={cur.thumb} decoding="async" src={cur.thumb} alt="" draggable={false} />
+            <button className="dash-stage-play" onClick={() => setPlaying(true)}><Glyph code="E768" size={28} /></button>
           </>
         )}
       </div>
@@ -128,6 +155,28 @@ function MediaViewer({ media }: { media: Media }) {
         </div>
         <button className="dash-strip-next" onClick={() => strip.current?.scrollBy({ left: strip.current.clientWidth * 0.8, behavior: "smooth" })}><Glyph code="E76C" size={12} /></button>
       </div>
+      {lightboxAt !== null && media.shots[lightboxAt] && (
+        <div className="dash-lightbox" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) setLightboxAt(null); }}>
+          <div className="dash-lightbox-box">
+            <div className="dash-lightbox-img-wrap">
+              <img src={media.shots[lightboxAt].full} alt="" draggable={false} />
+              {media.shots.length > 1 && (
+                <>
+                  <button type="button" className="dash-lightbox-nav prev" onClick={() => setLightboxAt((lightboxAt - 1 + media.shots.length) % media.shots.length)}><Glyph code="E76B" size={16} /></button>
+                  <button type="button" className="dash-lightbox-nav next" onClick={() => setLightboxAt((lightboxAt + 1) % media.shots.length)}><Glyph code="E76C" size={16} /></button>
+                </>
+              )}
+            </div>
+            <div className="dash-lightbox-foot">
+              <span>{t("gpScreenshots")}</span>
+              <span className="row" style={{ gap: 10 }}>
+                <span>{lightboxAt + 1} / {media.shots.length}</span>
+                <button type="button" className="btn small" onClick={() => setLightboxAt(null)}><Glyph code="E711" size={11} /> {t("close") || "Close"}</button>
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -139,15 +188,16 @@ function Spotlight({ spot }: { spot: Ev }) {
       <div className="spot-grid">
         {spot.image && <img className="spot-pic" decoding="async" src={spot.image} alt="" draggable={false} />}
         <div className="spot-text">
-          <div className="row" style={{ gap: 10 }}>
-            <span className="solid-pill" style={{ background: tint }}>{spot.kindName.toUpperCase()}</span>
-            <span className="gp-dim" style={{ fontSize: fs(13) }}>{spot.day}</span>
+          <div className="steam-spot-meta">
+            <span>{spot.kindName}</span>
+            <span>-</span>
+            <span>{spot.day}</span>
           </div>
           <div className={"spot-title" + (spot.kind === "MajorUpdate" ? " major" : "")}>{spot.title}</div>
           {spot.summary && <div className="spot-lead">{spot.summary}</div>}
-          <div className="row" style={{ gap: 8, marginTop: 4 }}>
-            <button className="btn accent" onClick={() => open(spot.url)}>{spot.update ? t("dashReadNotes") : t("dashReadPost")}</button>
-            {spot.buildUrl && <button className="btn" onClick={() => open(spot.buildUrl)}>{f("dashBuild", spot.build ?? "")} <Glyph code="E8A7" size={11} /></button>}
+          <div className="row" style={{ gap: 8, marginTop: 6 }}>
+            <button className="btn" onClick={() => open(spot.url)}>{spot.update ? t("dashReadNotes") : t("dashReadPost")}</button>
+            {spot.buildUrl && <button className="btn flat" onClick={() => open(spot.buildUrl)}>{f("dashBuild", spot.build ?? "")} <Glyph code="E8A7" size={11} /></button>}
           </div>
         </div>
       </div>
@@ -256,7 +306,7 @@ function AchievementsCard({ game, onOpenTab }: { game: GameState; onOpenTab: (id
             <circle cx={43} cy={43} r={R} fill="none" stroke="rgba(128,128,128,0.19)" strokeWidth={4} />
             <circle cx={43} cy={43} r={R} fill="none" stroke="var(--tintGold)" strokeWidth={4} strokeLinecap="round" strokeDasharray={`${(C * pct) / 100} ${C}`} transform="rotate(-90 43 43)" />
           </svg>
-          <span className="ach-ring-num">{Math.round(pct)}<small>%</small></span>
+          <span className="ach-ring-num"><span className="ach-ring-pct">{Math.round(pct)}<small>%</small></span></span>
         </div>
         <div>
           <div className="ach-count">{got}<span> / {total}</span></div>
@@ -293,7 +343,6 @@ function AchievementsCard({ game, onOpenTab }: { game: GameState; onOpenTab: (id
           <AchPreview a={rare} rarity />
         </>
       )}
-      <div><button className="link" style={{ padding: 0 }} onClick={() => onOpenTab("ach")}>{t("dashAllAch")}</button></div>
     </>
   );
 }
@@ -374,10 +423,6 @@ function ControllersCard({ c }: { c: Controllers }) {
       {c.noWiki && <div className="muted">{c.noWiki}</div>}
     </>
   );
-}
-
-function Rows({ rows }: { rows: [string, ReactNode][] }) {
-  return <div className="gp-rows">{rows.map(([l, v]) => <div key={l} className="gp-row"><span className="gp-dim">{l}</span><span className="selectable">{v}</span></div>)}</div>;
 }
 
 function WikisCard({ data, onOpenTab }: { data: WikiPreview | null | undefined; onOpenTab: (id: string) => void }) {
@@ -539,16 +584,16 @@ export const Dashboard = memo(function Dashboard({ game, onOpenTab }: { game: Ga
       }
       case "wikis":
         return wikis === undefined || wikis?.opti || wikis?.pcgw ? <Part key={c.id} card={c}><WikisCard data={wikis} onOpenTab={onOpenTab} /></Part> : null;
-      case "requirements":
-        return reqs && (reqs.min.length > 0 || reqs.rec.length > 0) ? (
+      case "requirements": {
+        const hasReqs = !!reqs && (reqs.min.length > 0 || reqs.rec.length > 0);
+        const hasRun = !!about?.runCheck;
+        if (!hasReqs && !hasRun) return null;
+        return (
           <Part key={c.id} card={c}>
-            <div className="dash-reqs">
-              {([[t("gpMinimum"), reqs.min], [t("gpRecommended"), reqs.rec]] as const).map(([label, list]) => list.length > 0 && (
-                <div key={label}><div className="group-header dash-cap">{label.toUpperCase()}</div><Rows rows={list.map((r) => [r.name, r.value])} /></div>
-              ))}
-            </div>
+            <RequirementsCard reqs={reqs} runCheck={about?.runCheck} />
           </Part>
-        ) : null;
+        );
+      }
       case "reviews":
         return reviews ? (
           <Part key={c.id} card={c} extra={<button className="link" onClick={() => open(reviews.url)}>{t("gpOpenReviews")}</button>}>
@@ -649,11 +694,7 @@ export const Dashboard = memo(function Dashboard({ game, onOpenTab }: { game: Ga
         );
       }
       case "runcheck":
-        return about?.runCheck ? (
-          <Part key={c.id} card={c} extra={about.runCheck.aside ? <span className="muted small">{about.runCheck.aside}</span> : undefined}>
-            <RunCheckBody data={about.runCheck} />
-          </Part>
-        ) : null;
+        return null;
       case "details":
         return about && (about.developers || about.publishers || about.genres || about.release || about.website || about.deck || about.features?.length) ? (
           <Part key={c.id} card={c}>

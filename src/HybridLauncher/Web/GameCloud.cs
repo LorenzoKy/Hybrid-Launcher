@@ -81,6 +81,8 @@ internal static class GameCloud
         _state = new State(game.Id, status, unreachable);
         GameFeed.Changed();
         if (ShellFeed.IsBigPicture) WebHost.Post("bp.cloud", CloudPayload(game));
+        if (!unreachable && status.State is CloudState.ChangedHere or CloudState.NotUploaded or CloudState.ChangedInCloud or CloudState.Conflict)
+            _ = CloudSync.AutoSyncIfNeededAsync(game, status);
     }
 
     /// <summary>The button's look for the game page's state ("cloud").</summary>
@@ -124,7 +126,7 @@ internal static class GameCloud
             CloudState.NoFolder when st.Unreachable => L.T("Cloud not reachable"),
             CloudState.NoFolder => L.T("No saves folder"),
             CloudState.Synced => status.Cloud is null ? L.T("Nothing to sync") : L.T("Synced"),
-            CloudState.ChangedHere or CloudState.NotUploaded => L.T("Goes up after play"),
+            CloudState.ChangedHere or CloudState.NotUploaded => L.T("Sync pending"),
             CloudState.ChangedInCloud => L.T("Newer in the cloud"),
             _ => L.T("Choose a copy"),
         };

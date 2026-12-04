@@ -94,9 +94,9 @@ public static class AchievementSounds
     /// <summary>The tiers as the pop-up names them, with the share of players each stands for.</summary>
     public static readonly (string Tier, string Name, string Range)[] Tiers =
     [
-        ("Bronze", "Bronze", "Common: 30% of players or more, or the rarity is not known."),
-        ("Silver", "Silver", "Uncommon: 10% to 30% of players."),
-        ("Gold", "Gold", "Rare: under 10% of players."),
+        ("Bronze", "Bronze", "Common: over 50% of players, or the rarity is not known."),
+        ("Silver", "Silver", "Uncommon: 30% to 50% of players."),
+        ("Gold", "Gold", "Rare: 30% of players or fewer."),
         ("Platinum", "Platinum", "The game's own platinum: its achievement for unlocking all the others (most games have one)."),
     ];
 

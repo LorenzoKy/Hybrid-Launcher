@@ -17,6 +17,8 @@ public enum D3dVersion { D3D8, D3D9, D3D10, D3D11, D3D12 }
 
 public sealed record DxvkRelease(DxvkFlavor Flavor, string Version, string Url, long Size, DateTime Published)
 {
+    public string Notes { get; init; } = "";
+    public string PageUrl { get; init; } = "";
     public string Display => $"{Version}  ·  {Published:d MMM yyyy}";
     public string ArchiveName => Url.Split('?')[0].Split('/')[^1];
 }
@@ -134,7 +136,13 @@ public static class Dxvk
                 var name = a.GetProperty("name").GetString() ?? "";
                 if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || name.Contains("native", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!(name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".tar.zst", StringComparison.OrdinalIgnoreCase))) continue;
-                list.Add(new DxvkRelease(flavor, tag.TrimStart('v'), a.GetProperty("browser_download_url").GetString()!, a.GetProperty("size").GetInt64(), when.ToLocalTime()));
+                var notes = r.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
+                var page = r.TryGetProperty("html_url", out var hu) ? hu.GetString() ?? "" : "";
+                list.Add(new DxvkRelease(flavor, tag.TrimStart('v'), a.GetProperty("browser_download_url").GetString()!, a.GetProperty("size").GetInt64(), when.ToLocalTime())
+                {
+                    Notes = notes,
+                    PageUrl = page,
+                });
                 break;
             }
         }
@@ -158,7 +166,13 @@ public static class Dxvk
                 var name = l.GetProperty("name").GetString() ?? "";
                 if (!name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)) continue;
                 var url = l.TryGetProperty("direct_asset_url", out var du) && du.GetString() is { Length: > 0 } direct ? direct : l.GetProperty("url").GetString()!;
-                list.Add(new DxvkRelease(DxvkFlavor.GplAsync, tag.TrimStart('v'), url, 0, when.ToLocalTime()));
+                var notes = r.TryGetProperty("description", out var desc) ? desc.GetString() ?? "" : "";
+                var page = r.TryGetProperty("_links", out var lk) && lk.TryGetProperty("self", out var sf) ? sf.GetString() ?? "" : GplAsyncPage;
+                list.Add(new DxvkRelease(DxvkFlavor.GplAsync, tag.TrimStart('v'), url, 0, when.ToLocalTime())
+                {
+                    Notes = notes,
+                    PageUrl = page,
+                });
                 break;
             }
         }

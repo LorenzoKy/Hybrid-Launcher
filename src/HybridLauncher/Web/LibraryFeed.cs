@@ -181,6 +181,8 @@ internal static class LibraryFeed
             ["count"] = count,
             ["empty"] = empty,
             ["tileSize"] = f.TileSize,
+            ["cover3d"] = s.Cover3DCases,
+            ["animateOnHover"] = s.AnimateCoversOnHover,
             ["toolbar"] = Toolbar(),
             ["coverTags"] = tags,
             ["recent"] = _filter.Length > 0 ? null : Recent(),
@@ -197,16 +199,30 @@ internal static class LibraryFeed
         if (App.Window?.DispatcherQueue is { } ui) _ = Library.LoadOwnedStatsAsync(ui);
     }
 
-    static JsonObject Tile(Game g) => new()
+    static JsonObject Tile(Game g)
     {
-        ["id"] = g.Id,
-        ["title"] = g.Title,
-        ["label"] = StoreLogos.GroupOf(g).Label,
-        ["store"] = g.Store.ToString(),
-        ["cover"] = WebFiles.CoverVideoUrl(ArtOverrides.Get(g.Id, ArtKind.Cover)) ?? WebFiles.Url("cover", g.Id, CoverVersion(g.Id)),
-        ["installing"] = g.Installing,
-        ["pinned"] = AppState.IsPinned(g.Id),
-    };
+        var gs = AppState.Settings.Games.TryGetValue(g.Id, out var x) ? x : null;
+        var overCover = ArtOverrides.Get(g.Id, ArtKind.Cover);
+        var animPath = ArtOverrides.GetAnimatedCover(g.Id);
+        var animUrl = animPath is null ? null : (WebFiles.CoverVideoUrl(animPath)
+            ?? $"https://{WebHost.FilesHost}/art/{Uri.EscapeDataString(g.Id)}?k=AnimatedCover&v={CoverVersion(g.Id)}");
+        bool animOnly = gs?.AnimatedCoverOnly == true;
+        string primary = (animOnly && animUrl is not null)
+            ? animUrl
+            : WebFiles.CoverVideoUrl(overCover) ?? WebFiles.Url("cover", g.Id, CoverVersion(g.Id));
+        return new()
+        {
+            ["id"] = g.Id,
+            ["title"] = g.Title,
+            ["label"] = StoreLogos.GroupOf(g).Label,
+            ["store"] = g.Store.ToString(),
+            ["cover"] = primary,
+            ["animCover"] = animUrl,
+            ["animOnly"] = animOnly,
+            ["installing"] = g.Installing,
+            ["pinned"] = AppState.IsPinned(g.Id),
+        };
+    }
 
     static JsonObject OwnedTile(OwnedGame g) => new()
     {
@@ -320,7 +336,7 @@ internal static class LibraryFeed
         foreach (var u in Library.Unlocks.Take(10))
         {
             var item = u.Item;
-            string tier = item.GlobalPercent switch { null or >= 30 => "Bronze", >= 10 => "Silver", _ => "Gold" };
+            string tier = item.GlobalPercent switch { null or > 50 => "Bronze", > 30 => "Silver", _ => "Gold" };
             unlocks.Add((JsonNode)new JsonObject
             {
                 ["game"] = u.Game.Id,
@@ -342,7 +358,7 @@ internal static class LibraryFeed
             ["title"] = game.Title,
             ["facts"] = string.Join("  ·  ", facts),
             ["ach"] = stats.AchTotal > 0 ? new JsonObject { ["unlocked"] = stats.AchUnlocked, ["total"] = stats.AchTotal, ["text"] = L.F("{0} / {1} achievements", stats.AchUnlocked, stats.AchTotal) } : null,
-            ["hero"] = WebFiles.CoverVideoUrl(ArtOverrides.Get(game.Id, ArtKind.Banner)) ?? WebFiles.Url("hero", game.Id, CoverVersion(game.Id, ArtKind.Banner)),
+            ["hero"] = WebFiles.HeroOrVideoUrl("hero", game.Id, ArtOverrides.Get(game.Id, ArtKind.Banner), CoverVersion(game.Id, ArtKind.Banner)),
             ["logo"] = WebFiles.Url("logo", game.Id, CoverVersion(game.Id, ArtKind.Logo)),
             ["week"] = week > 0 ? L.F("{0} this week", week) : null,
             ["unlocks"] = unlocks,

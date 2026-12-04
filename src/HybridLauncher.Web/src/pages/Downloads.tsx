@@ -35,6 +35,11 @@ function JobActions({ j, hero }: { j: Job; hero: boolean }) {
           <Glyph code="E768" size={13} /> {t("play")}
         </button>
       )}
+      {j.canRetry && (
+        <button className="btn" style={{ padding: "0 12px" }} onClick={() => fire("dl.retry", { id: j.id })}>
+          <Glyph code="E72C" size={13} /> {t("retry")}
+        </button>
+      )}
       {j.live && j.direct && (
         j.queued ? (
           <button className="btn" disabled={j.cancelling} title={t("startNowTip")} onClick={() => fire("dl.startNow", { id: j.id })}>
@@ -279,7 +284,7 @@ function Jobs({ d }: { d: DownloadsState }) {
 
 /** A panel under its button (the accounts), on the app's one Flyout surface. */
 function Popover({ children, onClose }: { children: ReactNode; onClose: () => void }) {
-  return <FlyoutHere onClose={onClose} role="dialog" placement="bottom-end" className="hl-fly-panel" minWidth={452}>{children}</FlyoutHere>;
+  return <FlyoutHere onClose={onClose} role="dialog" placement="bottom-end" className="hl-fly-panel" minWidth={520} maxWidth={580} maxHeight={740}>{children}</FlyoutHere>;
 }
 
 function AccountRow({ a }: { a: Account }) {

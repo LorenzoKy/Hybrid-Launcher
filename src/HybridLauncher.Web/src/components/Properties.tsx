@@ -3,12 +3,26 @@
 // with a switch, a button, a text box. Customization starts with the artwork picker (components/Artwork.tsx), as Hydra's
 // game options have it in their Customization page; the rail shows each page's icon as Hydra's sidebar does.
 import { useEffect, useState } from "react";
-import { call, openProps, useStore } from "../bridge";
+import { call, openCustomize, openProps, useStore } from "../bridge";
+import { Combo } from "./Flyout";
 import { Glyph } from "../icons";
 import { t } from "../strings";
 import { ArtworkPanel } from "./Artwork";
 
-interface Control { kind: "button" | "switch" | "none"; label?: string; action?: string; arg?: string; danger?: boolean; enabled?: boolean; on?: boolean }
+interface Control {
+  kind: "button" | "switch" | "slider" | "combo" | "none";
+  label?: string;
+  action?: string;
+  arg?: string;
+  danger?: boolean;
+  enabled?: boolean;
+  on?: boolean;
+  value?: number | string;
+  min?: number;
+  max?: number;
+  unit?: string;
+  options?: { value: string; label: string }[];
+}
 interface Item { title?: string; detail?: string; control?: Control; heading?: string; note?: string; input?: string; placeholder?: string; action?: string; enabled?: boolean; link?: string }
 interface PropsData { id: string; title: string; close: string; pages: { id: string; title: string; items: Item[] }[] }
 
@@ -50,6 +64,7 @@ export function Properties() {
   const run = async (action: string, arg = "") => {
     if (action === "artwork") { setPage("custom"); return; }
     if (action === "choosePage") { setChoosingPage(true); return; }
+    if (action === "customizeLayout") { openProps(null); openCustomize("dash"); return; }
     const res = await call<PropsData | null>("props.do", { id: data.id, action, arg }).catch(() => null);
     if (action === "hide" || action === "partsEverywhere") { openProps(null); return; }
     if (res) setData(res);
@@ -175,7 +190,9 @@ function ChoosePageCard({ id, onClose, onSaved }: { id: string; onClose: () => v
 
 function PropItem({ it, run }: { it: Item; run: (action: string, arg?: string) => void }) {
   const [text, setText] = useState(it.input ?? "");
+  const [sliderVal, setSliderVal] = useState<number>(typeof it.control?.value === "number" ? it.control.value : 100);
   useEffect(() => { setText(it.input ?? ""); }, [it.input]);
+  useEffect(() => { if (typeof it.control?.value === "number") setSliderVal(it.control.value); }, [it.control?.value]);
   if (it.heading) return <div className="props-heading">{it.heading}</div>;
   if (it.note) return <div className="props-note">{it.note}</div>;
   if (it.link) return <button className="link-btn props-link" onClick={() => run(it.action!)}>{it.link}</button>;
@@ -187,7 +204,7 @@ function PropItem({ it, run }: { it: Item; run: (action: string, arg?: string) =
   const c = it.control;
   return (
     <div className="props-row">
-      <div className="grow">
+      <div className="grow min-0">
         <div className="props-row-title">{it.title}</div>
         {it.detail && <div className="props-row-detail selectable">{it.detail}</div>}
       </div>
@@ -198,6 +215,34 @@ function PropItem({ it, run }: { it: Item; run: (action: string, arg?: string) =
         <button type="button" role="switch" aria-checked={!!c.on} disabled={c.enabled === false} className="toggle-with-state" onClick={() => run(c.action!, c.on ? "0" : "1")}>
           <span className={"win-toggle" + (c.on ? " on" : "")}><span className="win-toggle-knob" /></span>
         </button>
+      )}
+      {c?.kind === "combo" && (
+        <Combo
+          className="compact"
+          disabled={c.enabled === false}
+          value={String(c.value ?? "")}
+          options={c.options ?? []}
+          onChange={(v) => run(c.action!, String(v))}
+        />
+      )}
+      {c?.kind === "slider" && (
+        <div className="props-slider-ctl">
+          <Glyph code="E706" size={14} style={{ opacity: 0.75, color: "var(--accentText)" }} />
+          <input
+            type="range"
+            min={c.min ?? 0}
+            max={c.max ?? 100}
+            step={1}
+            disabled={c.enabled === false}
+            value={sliderVal}
+            style={{ "--pct": `${((sliderVal - (c.min ?? 0)) / Math.max(1, (c.max ?? 100) - (c.min ?? 0))) * 100}%` } as React.CSSProperties}
+            onChange={(e) => setSliderVal(Number(e.target.value))}
+            onPointerUp={() => run(c.action!, String(sliderVal))}
+            onKeyUp={() => run(c.action!, String(sliderVal))}
+            onBlur={() => run(c.action!, String(sliderVal))}
+          />
+          <span className="props-slider-val">{sliderVal}{c.unit ?? "%"}</span>
+        </div>
       )}
     </div>
   );

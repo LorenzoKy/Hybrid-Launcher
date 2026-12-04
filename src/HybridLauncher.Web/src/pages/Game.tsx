@@ -12,6 +12,7 @@ import { Achievements, LinksTab, NotesTab, PcgwTab, QuickTab } from "./game/tabs
 import { AutoTab } from "./game/Auto";
 import { ModsTab } from "./game/Mods";
 import { OptiTab } from "./game/Opti";
+import { QuickPanelIcon } from "./game/OptiIni";
 import { UltraTab } from "./game/Ultra";
 import { sized } from "../components/Cover";
 import { BannerAmbient, HeroMedia, isWebmUrl } from "../components/HeroMedia";
@@ -47,14 +48,18 @@ function GameBody({ game, scrollRef }: { game: GameState; scrollRef: React.RefOb
   const [tab, setTab] = useState(game.tab);
   const [stuck, setStuck] = useState(false);
   const [activeSec, setActiveSec] = useState("");
+  const jumpLockUntil = useRef(0);
   const tabsWrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => setTab(game.tab), [game.tab]);
   const info = game.tabs.find((x) => x.id === tab) ?? game.tabs[0];
   const activeTabId = info?.id ?? tab;
   const subtabs = getSubTabs(activeTabId, game);
 
+  useEffect(() => { setActiveSec(""); }, [game.id, activeTabId]);
+
   const jumpToSec = (base: string, sec: string) => {
     setActiveSec(sec);
+    jumpLockUntil.current = performance.now() + 550;
     window.setTimeout(() => {
       const el = document.getElementById(`sec-${base}-${sec}`) ?? document.getElementById(`${base}-${sec}`);
       el?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -77,14 +82,21 @@ function GameBody({ game, scrollRef }: { game: GameState; scrollRef: React.RefOb
       raf = 0;
       const top = scroller.scrollTop;
       setStuck(top > 280);
-      if (subtabs.length > 0) {
-        const threshold = scroller.getBoundingClientRect().top + 150;
-        let current = subtabs[0].id;
-        for (const st of subtabs) {
-          const el = document.getElementById(`sec-${activeTabId}-${st.id}`);
-          if (el && el.getBoundingClientRect().top <= threshold) current = st.id;
+      if (subtabs.length > 0 && performance.now() >= jumpLockUntil.current) {
+        const threshold = scroller.getBoundingClientRect().top + 148;
+        const resolveEl = (id: string) => document.getElementById(`sec-${activeTabId}-${id}`) ?? document.getElementById(`${activeTabId}-${id}`);
+        const visible = subtabs.filter((st) => resolveEl(st.id));
+        if (visible.length > 0) {
+          let current = visible[0].id;
+          for (const st of visible) {
+            const el = resolveEl(st.id);
+            if (el && el.getBoundingClientRect().top <= threshold) current = st.id;
+          }
+          if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24) {
+            current = visible[visible.length - 1].id;
+          }
+          setActiveSec(current);
         }
-        setActiveSec(current);
       }
     };
     const onScroll = () => { if (!raf) raf = window.requestAnimationFrame(check); };
@@ -315,7 +327,7 @@ function PlayButton({ game }: { game: GameState }) {
   };
   return (
     <button data-tour="play" className={"gp-play" + (stop ? " stop" : "") + (blue ? " blue" : "") + (busy ? " busy" : "")} onClick={click} disabled={m === "stopping"}>
-      {busy ? <span className="spinner small" /> : <Path16 d={m === "install" || m === "downloading" ? downloadPath : stop ? stopPath : playPath} size={blue ? 16 : 22} />}
+      {busy ? <span className="spinner small" /> : <Path16 d={m === "install" || m === "downloading" ? downloadPath : stop ? stopPath : playPath} size={blue ? 18 : 24} />}
       <span className="gp-play-word">{word}</span>
     </button>
   );
@@ -333,41 +345,38 @@ export function LaunchBar({ game, onOpenTab, flow }: { game: GameState; onOpenTa
 
   const hasToggles = !game.notInstalled && (p.hdr || p.cloud);
   const hasFolders = !!game.folder && (p.gameFolder || (!!game.folder.saves && p.saveFolder) || (!!game.folder.config && p.configFolder));
+  const hasAch = !dl && !!game.ach && p.ach;
 
   return (
     <div className={"gp-bar" + (flow ? " flow" : "")}>
       <div className="gp-bar-row">
-        {/* Left Island: Play P1 + Update + Telemetry (or active Download) + Achievements + Launch Args */}
+        {/* Left Island: Play + Update + Telemetry (or active Download) + HDR & Cloud + Launch Args */}
         <div className="gp-island gp-island-left">
           <div className="gp-bar-left">
             <PlayButton game={game} />
             {game.update && (
               <button className="gp-update" title={game.updateTip} onClick={() => fire("game.update")}>
-                <span className="gp-update-disc"><Glyph code="E74A" size={13} /></span>
+                <span className="gp-update-disc"><Glyph code="E74A" size={14} /></span>
                 <span><b>{t("gpUpdate")}</b><small>{t("gpNewVersion")}</small></span>
               </button>
             )}
           </div>
 
           {dl ? (
-            <>
-              <span className="gp-sep" aria-hidden />
-              <div className="gp-dl" title={dl.tip}>
-                <div className="row"><b className="grow ellipsis">{dl.state}</b><span className="gp-dim">{dl.left}</span></div>
-                <div className="row" style={{ gap: 8 }}>
-                  <div className="grow"><Meter value={dl.fraction} tone={dl.error ? "bad" : dl.paused ? "partial" : "accent"} height={5} busy={dl.indeterminate} /></div>
-                  {dl.canPause && <button className="gp-round" title={dl.pauseTip} onClick={() => fire("game.pause")}><Glyph code={dl.pauseGlyph} size={11} /></button>}
-                </div>
-                {dl.detail && <div className="gp-dim ellipsis" title={dl.detail}>{dl.detail}</div>}
+            <div className="gp-dl" title={dl.tip}>
+              <div className="row"><b className="grow ellipsis">{dl.state}</b><span className="gp-dim">{dl.left}</span></div>
+              <div className="row" style={{ gap: 8 }}>
+                <div className="grow"><Meter value={dl.fraction} tone={dl.error ? "bad" : dl.paused ? "partial" : "accent"} height={5} busy={dl.indeterminate} /></div>
+                {dl.canPause && <button className="gp-round" title={dl.pauseTip} onClick={() => fire("game.pause")}><Glyph code={dl.pauseGlyph} size={11} /></button>}
               </div>
-            </>
+              {dl.detail && <div className="gp-dim ellipsis" title={dl.detail}>{dl.detail}</div>}
+            </div>
           ) : p.playStats ? (
             <div className="gp-stats" title={game.playTip}>
               <div className="gp-stat-cell">
                 <small>{t("gpPlayTime")}</small>
                 <b>{game.playTime}</b>
               </div>
-              <span className="gp-sep" aria-hidden />
               <div className="gp-stat-cell">
                 <small>{t("gpLastPlayed")}</small>
                 <b>{game.lastPlayed}</b>
@@ -375,54 +384,17 @@ export function LaunchBar({ game, onOpenTab, flow }: { game: GameState; onOpenTa
             </div>
           ) : null}
 
-          {!dl && game.ach && p.ach && (
-            <>
-              <span className="gp-sep" aria-hidden />
-              <button
-                className={"gp-stat-cell gp-ach-cell" + (game.ach.platinum ? " plat" : "")}
-                title={game.ach.platinum ? t("gpPlatinum") : t("gpAchievements")}
-                onClick={() => onOpenTab("ach")}
-              >
-                <small>{t("gpAchievements")}</small>
-                <span className="gp-ach-val">
-                  <b>{game.ach.unlocked} / {game.ach.total}</b>
-                  <span className="gp-ach-track" aria-hidden>
-                    <span className="gp-ach-fill" style={{ width: `${achPct}%` }} />
-                  </span>
-                </span>
-              </button>
-            </>
-          )}
-
-          {game.argsShown && (
-            <>
-              <span className="gp-sep" aria-hidden />
-              <input
-                className="gp-args"
-                value={args}
-                disabled={!game.argsOk}
-                placeholder={t("gpLaunchArgs")}
-                onChange={(e) => setArgs(e.target.value)}
-                onBlur={() => fire("game.args", { text: args })}
-                onKeyDown={(e) => { if (e.key === "Enter") { fire("game.args", { text: args }); fire("game.play", { id: game.id }); } }}
-              />
-            </>
-          )}
-        </div>
-
-        {/* Right Island: HDR & Cloud + Folders + Favorite & Settings */}
-        <div className="gp-island gp-island-right">
           {hasToggles && (
             <div className="gp-toggles">
               {p.hdr && (
                 <button
                   data-tour="hdr"
-                  className={"gp-flat" + (hdrActive ? " active" : "")}
+                  className={"gp-flat tone-hdr" + (hdrActive ? " active" : "") + (game.hdr.smart ? " smart" : "")}
                   disabled={!game.hdr.enabled}
                   title={game.hdr.tip}
                   onClick={() => fire("game.hdr", { on: !game.hdr.smart })}
                 >
-                  {ic && <span className={"gp-sun " + sunClass}><Glyph code="E706" size={20} /></span>}
+                  {ic && <span className={"gp-sun " + sunClass}><Glyph code="E706" size={22} /></span>}
                   <span className="gp-flat-text">
                     <b>{t("gpHdr")}</b>
                     <small className={sunClass}>{game.hdr.smart ? t("gpSmart") : game.hdr.windowsOn ? t("onLabel") : t("offLabel")}</small>
@@ -433,37 +405,64 @@ export function LaunchBar({ game, onOpenTab, flow }: { game: GameState; onOpenTa
             </div>
           )}
 
-          {hasToggles && hasFolders && <span className="gp-sep" aria-hidden />}
+          {game.argsShown && (
+            <input
+              className="gp-args"
+              value={args}
+              disabled={!game.argsOk}
+              placeholder={t("gpLaunchArgs")}
+              onChange={(e) => setArgs(e.target.value)}
+              onBlur={() => fire("game.args", { text: args })}
+              onKeyDown={(e) => { if (e.key === "Enter") { fire("game.args", { text: args }); fire("game.play", { id: game.id }); } }}
+            />
+          )}
+        </div>
 
+        {/* Right Island: Folders + Achievements + Favorite & Settings */}
+        <div className="gp-island gp-island-right">
           {hasFolders && game.folder && (
             <div className="gp-folders">
               {p.gameFolder && (
-                <button className="gp-flat" title={game.folder.tip} onClick={() => fire("game.folder", { kind: "install" })}>
-                  {ic && <span className="gp-ic" style={{ color: "var(--tintAmber)" }}><Glyph code="E838" size={20} /></span>}
+                <button className="gp-flat tone-game" title={game.folder.tip} onClick={() => fire("game.folder", { kind: "install" })}>
+                  {ic && <span className="gp-ic" style={{ color: "var(--tintAmber)" }}><Glyph code="E838" size={22} /></span>}
                   <span className="gp-flat-text"><b>{tx("Game")}</b><small>{game.folder.size}</small></span>
                 </button>
               )}
               {game.folder.saves && p.saveFolder && (
-                <button className="gp-flat" title={game.folder.saves.tip} onClick={() => fire("game.folder", { kind: "saves" })}>
-                  {ic && <span className="gp-ic" style={{ color: "var(--tintBlue)" }}><Glyph code="E74E" size={20} /></span>}
+                <button className="gp-flat tone-saves" title={game.folder.saves.tip} onClick={() => fire("game.folder", { kind: "saves" })}>
+                  {ic && <span className="gp-ic" style={{ color: "var(--tintBlue)" }}><Glyph code="E74E" size={22} /></span>}
                   <span className="gp-flat-text"><b>{tx("Saves")}</b><small>{game.folder.saves.size}</small></span>
                 </button>
               )}
               {game.folder.config && p.configFolder && (
-                <button className="gp-flat" title={game.folder.config.tip} onClick={() => fire("game.folder", { kind: "config" })}>
-                  {ic && <span className="gp-ic" style={{ color: "var(--tintViolet)" }}><Glyph code="E90F" size={20} /></span>}
+                <button className="gp-flat tone-config" title={game.folder.config.tip} onClick={() => fire("game.folder", { kind: "config" })}>
+                  {ic && <span className="gp-ic" style={{ color: "var(--tintViolet)" }}><Glyph code="E90F" size={22} /></span>}
                   <span className="gp-flat-text"><b>{tx("Config")}</b><small>{game.folder.config.size}</small></span>
                 </button>
               )}
             </div>
           )}
 
-          {(hasToggles || hasFolders) && <span className="gp-sep" aria-hidden />}
+          {hasAch && game.ach && (
+            <button
+              className={"gp-stat-cell gp-ach-cell" + (game.ach.platinum ? " plat" : "")}
+              title={game.ach.platinum ? t("gpPlatinum") : t("gpAchievements")}
+              onClick={() => onOpenTab("ach")}
+            >
+              <small>{t("gpAchievements")}</small>
+              <span className="gp-ach-val">
+                <b>{game.ach.unlocked} / {game.ach.total}</b>
+                <span className="gp-ach-track" aria-hidden>
+                  <span className="gp-ach-fill" style={{ width: `${achPct}%` }} />
+                </span>
+              </span>
+            </button>
+          )}
 
           <div className="gp-actions">
             {!game.notInstalled && (
               <button className="gp-icon-btn" title={game.fav ? t("gpUnfavorite") : t("gpFavorite")} onClick={() => fire("game.fav")}>
-                <Heart on={!!game.fav} size={22} />
+                <Heart on={!!game.fav} size={24} />
               </button>
             )}
             <button
@@ -473,7 +472,7 @@ export function LaunchBar({ game, onOpenTab, flow }: { game: GameState; onOpenTa
               onClick={() => openProps({ id: game.id, page: "general" })}
               onContextMenu={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); openMenu({ id: game.id, owned: false, x: r.left, y: r.bottom }); }}
             >
-              <Glyph code="E713" size={19} />
+              <Glyph code="E713" size={21} />
             </button>
           </div>
         </div>
@@ -571,7 +570,11 @@ function TabRow({ tabs, tab, tabColored, showTabIcons, showSubIcons, onOpen, stu
               {activeTabObj && <span className="gp-subtabs-prefix">{activeTabObj.name} &rsaquo;</span>}
               {subtabs.map((s) => (
                 <button key={s.id} className={"gp-subtab" + (activeSec === s.id ? " on" : "")} title={s.info ?? s.label} onClick={() => onPickSec(s.id)}>
-                  {showSubIcons && <Glyph code={s.glyph} size={13} style={tabColored ? { color: s.tint } : undefined} />}
+                  {showSubIcons && (
+                    s.id === "quickpanel" ? (
+                      <QuickPanelIcon size={14} color={tabColored ? s.tint : undefined} />
+                    ) : <Glyph code={s.glyph} size={13} style={tabColored ? { color: s.tint } : undefined} />
+                  )}
                   <span>{s.label}</span>
                 </button>
               ))}
@@ -613,9 +616,9 @@ export function CloudButton({ cloud, icons }: { cloud: GameCloudState | null; ic
   const c = cloud;
   return (
     <span style={{ position: "relative", display: "flex" }}>
-      <button ref={m.ref} className="gp-flat" title={c?.tip} onClick={() => void show()}>
+      <button ref={m.ref} className={"gp-flat tone-cloud" + (c?.synced ? " active" : "")} title={c?.tip} onClick={() => void show()}>
         {icons && <span className="gp-ic gp-cloud-ic">
-          {c?.busy ? <span className="spinner" style={{ color: "var(--tintCyan)" }} /> : <span style={{ color: c?.color }}><Glyph code={(c?.glyph ?? "").codePointAt(0)!.toString(16)} size={20} /></span>}
+          {c?.busy ? <span className="spinner" style={{ color: "var(--tintCyan)" }} /> : <span style={{ color: c?.color }}><Glyph code={(c?.glyph ?? "").codePointAt(0)!.toString(16)} size={22} /></span>}
         </span>}
         <span className="gp-flat-text">
           <b className="gp-cloud-word">{t("gpCloud")}</b>

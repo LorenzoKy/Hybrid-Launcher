@@ -171,7 +171,7 @@ public static class Palettes
         new("TotalDark", "Total Dark", "Pure black background, white accent. Best on OLED screens", C(0xEC, 0xEC, 0xF0), C(0x2A, 0x2A, 0x30), (C(0x00, 0x00, 0x00), C(0x00, 0x00, 0x00))),
         new("Dark", "Dark", "Soft near-black background, silver accent", C(0xC9, 0xCE, 0xD6), C(0x5A, 0x60, 0x6A), (C(0x14, 0x14, 0x18), C(0x07, 0x07, 0x09))),
         new("Gray", "Gray", "Graphite grey background, steel blue accent", C(0x8F, 0xB4, 0xE6), C(0x6A, 0x7C, 0x96), (C(0x2B, 0x2D, 0x32), C(0x1B, 0x1C, 0x20))),
-        new("Hybrid", "Hybrid", "Night crimson background, the logo's red accent", C(0xE8, 0x23, 0x4A), C(0xB0, 0x10, 0x30), (C(0x1C, 0x09, 0x0F), C(0x08, 0x03, 0x05))),
+        new("Hybrid", "Hybrid", "Dark background, the logo's red accent", C(0xDE, 0x31, 0x52), C(0xA6, 0x1E, 0x39), (C(0x23, 0x18, 0x1C), C(0x17, 0x11, 0x14))),
         new("Custom", "My colours", "Your own accent, glow, background and text colours (Settings, Look)", C(0x9A, 0x5C, 0xFF), C(0x8A, 0x4D, 0xFF)),
     ];
 
@@ -210,7 +210,7 @@ public static class Palettes
     }
 
     /// <summary>The look of a new install.</summary>
-    public const string DefaultKey = "Windows";
+    public const string DefaultKey = "Hybrid";
 
     public static Palette Get(string? key)
     {
@@ -363,23 +363,23 @@ public static class Palettes
         bool shading = AppState.Settings.Shading;
         if (material && tone is { } cardTone)
         {
-            var wash = Mix(Colors.White, cardTone, 0.55);
-            // Lit from above (Shading): the card's fill is the average of its top and bottom.
-            t["CardBackgroundFillColorDefaultBrush"] = shading ? A((0x24 + 0x09) / 2, wash) : A(0x14, wash);
-            t["LayerOnAcrylicFillColorDefaultBrush"] = shading ? A((0x2A + 0x10) / 2, wash) : A(0x1A, wash);
-            t["CardStrokeColorDefaultBrush"] = A(0x00, Colors.White);
+            var wash = Mix(Colors.White, cardTone, 0.28);
+            // Subtle glass tint over the backdrop so cards blend naturally into the ambient Mica/backdrop instead of turning opaque pastel.
+            t["CardBackgroundFillColorDefaultBrush"] = shading ? A(0x13, wash) : A(0x10, wash);
+            t["LayerOnAcrylicFillColorDefaultBrush"] = shading ? A(0x18, wash) : A(0x14, wash);
+            t["CardStrokeColorDefaultBrush"] = A(0x12, Colors.White);
         }
         else if (shading)
         {
-            t["CardBackgroundFillColorDefaultBrush"] = A((0x17 + 0x07) / 2, Colors.White);
-            t["LayerOnAcrylicFillColorDefaultBrush"] = A((0x13 + 0x04) / 2, Colors.White);
+            t["CardBackgroundFillColorDefaultBrush"] = A(0x0E, Colors.White);
+            t["LayerOnAcrylicFillColorDefaultBrush"] = A(0x13, Colors.White);
         }
         // WinUI's own accent when the palette has none.
         var accent = palette.Accent ?? C(0x4C, 0xC2, 0xFF);
-        var c1 = Mix(accent, Colors.White, 0.22);
-        var c3 = Mix(accent, Colors.White, 0.62);
-        RgbToHsl(c3, out var c3h, out var c3s, out var c3l);
-        if (c3s > 0.72) c3 = HslToRgb(c3h, 0.72, Math.Max(c3l, 0.72), 255);
+        RgbToHsl(accent, out var ah, out var asat, out var al);
+        // Preserve the true hue (do not wash crimson red into pink with raw white mixing) while keeping button red slightly calmer (~5-10% less saturated).
+        var c1 = HslToRgb(ah, Math.Min(asat, 0.74), Math.Clamp(al, 0.44, 0.62), 255);
+        var c3 = HslToRgb(ah, Math.Min(asat, 0.78), Math.Clamp(al + 0.14, 0.62, 0.74), 255);
         t["SystemAccentColor"] = accent;
         t["AccentFillColorDefaultBrush"] = c1;
         t["AccentTextFillColorPrimaryBrush"] = c3;
