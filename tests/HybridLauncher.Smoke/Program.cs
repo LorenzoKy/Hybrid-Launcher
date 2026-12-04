@@ -2446,14 +2446,14 @@ switch (cmd)
             // One saves folder per account (Spider-Man 2: Documents\Marvel's Spider-Man 2\<steam id>): the wiki's wildcard picks
             // the one the game wrote in last, not the first by name.
             var accounts = Directory.CreateDirectory(Path.Combine(root, "Documents", "Some Game")).FullName;
-            foreach (var (id, age) in new[] { ("76561197960271872", 300), ("76561198833423527", 0), ("76561199685111768", 30) })
+            foreach (var (id, age) in new[] { ("76561198000000001", 300), ("76561198000000002", 0), ("76561198000000003", 30) })
             {
                 var f = Path.Combine(Directory.CreateDirectory(Path.Combine(accounts, id)).FullName, "slot1.save");
                 File.WriteAllText(f, id);
                 File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-age));
             }
             var picked = HybridLauncher.Core.Media.Pcgw.ExistingFolder([new HybridLauncher.Core.Media.PcgwPath("Steam", Path.Combine(accounts, "*"))], GameStore.Steam);
-            Check(Path.GetFileName(picked) == "76561198833423527", $"several account folders: the one in use is synced ({Path.GetFileName(picked)})");
+            Check(Path.GetFileName(picked) == "76561198000000002", $"several account folders: the one in use is synced ({Path.GetFileName(picked)})");
 
             // Google Drive for desktop's G:\ takes no files at its root: its "My Drive" folder is used; any other folder as it is.
             Check(HybridLauncher.Core.Cloud.FolderStore.Resolve(savesA) == savesA, "a plain folder is used as picked");
