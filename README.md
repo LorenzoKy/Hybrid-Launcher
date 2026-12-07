@@ -166,21 +166,20 @@ Yes, it is GPL v3: see the [license](#license).
 
 ## Troubleshooting
 
-Every error in the app is shown in red with a **Possible causes** line under it and a **Troubleshooting** link to the
-right section of the [troubleshooting guide](docs/troubleshooting.md). The usual ones:
+Every error in the app is shown in red with a **Possible causes** line under it. The usual ones:
 
 | Problem | First thing to check |
 |---|---|
-| Cloud saves: *in OneDrive but not in MEGA yet* | One cloud missed this copy (offline, or MEGA's sign-in ended); it catches up at the next sync. [More](docs/troubleshooting.md#cloud-saves) |
-| Cloud button never says *Synced* | Press **Sync now** from the game's Cloud button; sign in to MEGA again if it asks. [More](docs/troubleshooting.md#cloud-saves) |
-| *Start with Windows* does nothing | It starts in the notification area (look under the arrow by the clock); check it is on in Windows' **Settings → Apps → Startup**. [More](docs/troubleshooting.md#start-with-windows) |
-| *Access denied* / *file in use* | Close the game and its launcher; let OneDrive or the antivirus finish with the folder. [More](docs/troubleshooting.md#common-windows-errors) |
-| OptiScaler does not show up in the game | Try another dll name (dxgi, winmm, version…) in the setup options. [More](docs/troubleshooting.md#mods-optiscaler-and-reshade) |
-| A game does not start | Is it still running? Is the right exe picked (gear beside Play → *Change game exe*)? [More](docs/troubleshooting.md#a-game-does-not-start) |
+| Cloud saves: *in OneDrive but not in MEGA yet* | One cloud missed this copy (offline, or MEGA's sign-in ended); it catches up at the next sync. |
+| Cloud button never says *Synced* | Press **Sync now** from the game's Cloud button; sign in to MEGA again if it asks. |
+| *Start with Windows* does nothing | It starts in the notification area (look under the arrow by the clock); check it is on in Windows' **Settings → Apps → Startup**. |
+| *Access denied* / *file in use* | Close the game and its launcher; let OneDrive or the antivirus finish with the folder. |
+| OptiScaler does not show up in the game | Try another dll name (dxgi, winmm, version…) in the setup options. |
+| A game does not start | Is it still running? Is the right exe picked (gear beside Play → *Change game exe*)? |
 
 ## Privacy
 
-What the app stores and sends: [Privacy and data](docs/privacy.md).
+Everything Hybrid Launcher writes outside your game folders stays in `%LOCALAPPDATA%\HybridLauncher` (sign-in tokens are encrypted with Windows DPAPI for your user only; passwords are never stored). There is no analytics, telemetry or account of the app's own.
 
 ## Reporting bugs
 
