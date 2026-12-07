@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { call, fire, setFriendsOpen, useStore } from "../bridge";
 import { Glyph, StoreMark } from "../icons";
 import { f, t } from "../strings";
@@ -32,9 +33,9 @@ export function FriendsModal() {
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div className="modal-scrim" onClick={(e) => { if (e.target === e.currentTarget) setFriendsOpen(false); }}>
-      <div className="modal-card friends-card">
+      <div className="modal-card friends-card" role="dialog" aria-modal="true" aria-label={t("friends")}>
         <div className="row" style={{ gap: 8, marginBottom: 8 }}>
           <StoreMark store="Steam" size={16} />
           <span className="grow" style={{ fontSize: fs(16), fontWeight: 600 }}>{t("friends")}</span>
@@ -103,6 +104,7 @@ export function FriendsModal() {
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

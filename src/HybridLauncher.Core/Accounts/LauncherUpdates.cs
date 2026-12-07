@@ -165,7 +165,11 @@ public static class LauncherUpdates
 
     /// <summary>The depots Steam put in whose public manifest is not the one installed (a depot Steam no longer lists is left alone).</summary>
     public static List<uint> ChangedDepots(LauncherInstall install, IReadOnlyDictionary<uint, ulong> latest) =>
-        install.Depots.Where(d => d.Value != 0 && latest.TryGetValue(d.Key, out var m) && m != d.Value).Select(d => d.Key).OrderBy(d => d).ToList();
+        ChangedDepots(install.Depots, latest);
+
+    /// <summary>The depots in <paramref name="installed"/> whose public manifest differs in <paramref name="latest"/>.</summary>
+    public static List<uint> ChangedDepots(IReadOnlyDictionary<uint, ulong> installed, IReadOnlyDictionary<uint, ulong> latest) =>
+        installed.Where(d => d.Value != 0 && latest.TryGetValue(d.Key, out var m) && m != d.Value).Select(d => d.Key).OrderBy(d => d).ToList();
 
     /// <summary>
     /// After Hybrid Launcher updated a launcher's game: the launcher's record says the new build where Hybrid Launcher can write it
@@ -186,9 +190,17 @@ public static class LauncherUpdates
         {
             var r = JsonNode.Parse(File.ReadAllText(item))!;
             r["AppVersionString"] = version;
-            var temp = item + ".hl-tmp";
-            File.WriteAllText(temp, r.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temp, item, overwrite: true);
+            var temp = item + "." + Guid.NewGuid().ToString("N") + ".hl-tmp";
+            try
+            {
+                File.WriteAllText(temp, r.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(temp, item, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(temp); } catch { }
+                throw;
+            }
             Log.Info($"Epic manifest brought to {version}: {item}");
             return true;
         }

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { fire, openCustomize, openMenu, openProps, useStore } from "../bridge";
 import { GI } from "../components/LIcon";
 import { Meter, TechTag, chipMetrics, groupTech } from "../components/bits";
-import { Glyph, Heart, Path16, StoreMark, Trophy, downloadPath, playPath, stopPath } from "../icons";
+import { Glyph, Heart, Path16, StoreMark, TabIcon, Trophy, downloadPath, playPath, stopPath } from "../icons";
 import { f, t } from "../strings";
 import type { GameState, GameTabInfo, SubTabInfo } from "../types";
 import { Button, Tabs, TabsList, TabsTrigger, Tip, TooltipProvider, cn } from "../shadcn/ui";
@@ -16,9 +16,8 @@ import { ShadcnAuto } from "../shadcn/Auto";
 import { ModsTab } from "./game/Mods";
 import { OptiTab } from "./game/Opti";
 import { UltraTab } from "./game/Ultra";
-import { TabIcon } from "./Game";
 import { QuickPanelIcon } from "./game/OptiIni";
-import { HeroMedia, HeroMirror, isWebmUrl } from "../components/HeroMedia";
+import { BannerAmbient, HeroMedia, HeroMirror, isWebmUrl } from "../components/HeroMedia";
 import { CloudBtn, HdrButton, Pop, barFlat } from "../shadcn/BarMenus";
 
 export function GameShadcn({ active }: { active: boolean }) {
@@ -31,7 +30,7 @@ export function GameShadcn({ active }: { active: boolean }) {
     <div className={"page" + (active ? "" : " hidden")} ref={ref}>
       <TooltipProvider>
         <div className="sh-root min-h-full select-none" style={{ containerType: "inline-size", containerName: "gp" }}>
-          {shown && game ? <Body game={game} scrollRef={ref} /> : <div className="center-pad"><div className="spinner" /></div>}
+          {shown && game ? <Body key={game.id} game={game} scrollRef={ref} /> : <div className="center-pad"><div className="spinner" /></div>}
         </div>
       </TooltipProvider>
     </div>
@@ -114,6 +113,7 @@ function Body({ game, scrollRef }: { game: GameState; scrollRef: React.RefObject
     <div className="relative flex min-h-full w-full flex-col">
       <Hero game={game} onOpenTab={open} />
       <div className="gp-steam-body relative flex flex-1 flex-col gap-3 pb-8">
+        {mirrorOn && <BannerAmbient hero={game.hero} hasHero={game.hasHero} />}
         {mirrorOn && <HeroMirror hero={game.hero} hasHero={game.hasHero} />}
         {mirrorOn && <div className="gp-steam-glass" aria-hidden />}
         <div className="gp-steam-tabs sticky top-0 z-30 px-5 pt-1">

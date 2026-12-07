@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { call, fire, useStore } from "../bridge";
 import { Glyph, PlatinumTrophy, StoreTile, TrophyGlyph } from "../icons";
 import { Combo, FlyConfirm } from "../components/Flyout";
@@ -197,10 +198,13 @@ export function Settings({ active }: { active: boolean }) {
   }, [pendingScroll, tabId, active]);
 
   useEffect(() => {
-    if (s?.achievements.previewGames.length && !previewGame) {
-      setPreviewGame(s.achievements.previewGames[0].id);
+    const list = s?.achievements.previewGames ?? [];
+    if (list.length === 0) {
+      if (previewGame) setPreviewGame("");
+    } else if (!list.some((g) => g.id === previewGame)) {
+      setPreviewGame(list[0].id);
     }
-  }, [s?.achievements.previewGames]);
+  }, [s?.achievements.previewGames, previewGame]);
 
   const searchIndex = useMemo(() => {
     if (!s) return [];
@@ -370,8 +374,8 @@ export function Settings({ active }: { active: boolean }) {
             ) : (
               <>
                 <header className="settings-tab-head">
-                  <span className="settings-intro-tile" style={{ background: `var(--tint${tabDef.tint}Wash)` }}>
-                    <TabIcon glyph={tabDef.glyph} size={22} color={`var(--tint${tabDef.tint})`} />
+                  <span className="settings-intro-icon" aria-hidden="true">
+                    <TabIcon glyph={tabDef.glyph} size={26} color={`var(--tint${tabDef.tint})`} />
                   </span>
                   <div className="grow">
                     <h1 className="hw-title">{tabDef.label()}</h1>
@@ -1515,9 +1519,7 @@ function NotifySourceRow({
   return (
     <div className="settings-row">
       <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
-        <span className="notify-icon-tile" style={{ background: `color-mix(in srgb, ${tint} 16%, transparent)`, color: tint }}>
-          <Glyph code={glyph} size={15} />
-        </span>
+        <Glyph code={glyph} size={18} style={{ color: tint, flex: "none" }} />
         <div className="settings-row-text">
           <div className="settings-row-title">{title}</div>
           <div className="settings-row-desc">{desc}</div>
@@ -1940,10 +1942,24 @@ function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
-  return (
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return createPortal(
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
         className="modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         style={{ width: wide ? "min(620px, 92vw)" : "min(440px, 90vw)" }}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -1955,7 +1971,8 @@ function Modal({
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -29,7 +29,10 @@ export function VirtualGrid<T>({
     setRange((r) => (r[0] === first && r[1] === last ? r : [first, last]));
   };
 
-  useLayoutEffect(measure, [rows, rowStep]);
+  const measureRef = useRef(measure);
+  measureRef.current = measure;
+
+  useLayoutEffect(() => { measureRef.current(); }, [rows, rowStep]);
 
   useEffect(() => {
     const page = box.current?.closest(".page");
@@ -39,7 +42,7 @@ export function VirtualGrid<T>({
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        measure();
+        measureRef.current();
       });
     };
     page.addEventListener("scroll", onScroll, { passive: true });
@@ -50,7 +53,7 @@ export function VirtualGrid<T>({
       resize.disconnect();
       cancelAnimationFrame(frame);
     };
-  });
+  }, []);
 
   const cells: ReactNode[] = [];
   for (let r = range[0]; r < range[1]; r++) {

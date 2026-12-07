@@ -242,9 +242,9 @@ function Xbox({ s, background, refs, ink }: { s: Spec; background: RGB | null; r
 
 // ---------- PlayStation ----------
 // Every number below is read from the two After Effects projects the looks are rebuilt from (PS5 AC.aep, ps4au.aep: layer
-// positions and scales with their parents applied, text sizes, gradient, drop shadow, keyframes; see docs/ui-calibration.md,
-// "PlayStation pop-ups", and Tools\media\inspect-aep.py). Lengths are pixels of the 1080p frames the projects are drawn in; the
-// toast's unit (<s.unit>) turns them into DIPs. Text is set by its baseline, as After Effects places it.
+// positions and scales with their parents applied, text sizes, gradient, drop shadow, keyframes). Lengths are pixels of the
+// 1080p frames the projects are drawn in; the toast's unit (<s.unit>) turns them into DIPs. Text is set by its baseline, as
+// After Effects places it.
 
 /** A length or position in DIPs on whole device pixels (edges between two pixels are drawn soft). */
 let PX = 1;

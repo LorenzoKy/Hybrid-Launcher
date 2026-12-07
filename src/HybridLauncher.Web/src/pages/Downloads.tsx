@@ -116,7 +116,7 @@ function Figure({ glyph, label, value }: { glyph: string; label: string; value: 
       <Glyph code={glyph} size={15} style={{ opacity: 0.7 }} />
       <div>
         <div style={{ fontSize: fs(10), fontWeight: 600, letterSpacing: "0.06em", opacity: 0.65, lineHeight: 1.3 }}>{label}</div>
-        <div style={{ fontSize: fs(17), fontWeight: 600, lineHeight: 1.294 }}>{value}</div>
+        <div style={{ fontSize: fs(17), fontWeight: 600, lineHeight: 1.294, fontVariantNumeric: "tabular-nums" }}>{value}</div>
       </div>
     </div>
   );
@@ -158,12 +158,12 @@ function Hero({ j }: { j: Job }) {
           <button className="ellipsis dl-name" style={{ fontSize: fs(28), lineHeight: 1.214, fontWeight: 700, marginTop: -4 }} onClick={() => fire("dl.open", { id: j.id })}>{j.name}</button>
           <div className="row" style={{ gap: 14 }}>
             <div className="grow"><Meter value={j.fraction} height={10} tone={j.barTone} busy={j.indeterminate} /></div>
-            <span style={{ fontSize: fs(22), fontWeight: 700 }}>{j.percent}</span>
+            <span style={{ fontSize: fs(22), fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{j.percent}</span>
           </div>
           <div className="muted ellipsis" style={{ marginTop: -6 }} title={j.words}>{j.words}</div>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
             <Figure glyph="E896" label={t("speed")} value={j.speed ?? "—"} />
-            {j.net && j.net !== "—" && <Figure glyph="E968" label="Network" value={j.net} />}
+            {j.net && j.net !== "—" && <Figure glyph="E968" label={tx("Network")} value={j.net} />}
             <Figure glyph="E916" label={t("timeLeft")} value={j.left ?? "—"} />
             <Figure glyph="E9D9" label={t("peak")} value={j.peak ?? "—"} />
           </div>
@@ -192,7 +192,7 @@ function JobRow({ j }: { j: Job }) {
         {!finished && <Meter value={j.fraction} height={6} tone={j.barTone} busy={j.indeterminate} />}
         <div className="muted ellipsis" title={j.words}>{j.words}</div>
       </div>
-      {!finished && <span style={{ fontSize: fs(15), fontWeight: 600, opacity: 0.85, marginLeft: 4 }}>{j.percent}</span>}
+      {!finished && <span style={{ fontSize: fs(15), fontWeight: 600, opacity: 0.85, marginLeft: 4, fontVariantNumeric: "tabular-nums" }}>{j.percent}</span>}
       <div className="grow" />
       <JobActions j={j} hero={false} />
     </div>
@@ -504,8 +504,14 @@ const YourGames = memo(function YourGames({ list, width }: { list: OwnedList | n
     <div className="reveal dl-games" style={{ gridTemplateColumns: `${RAIL}px minmax(0, 1fr)`, columnGap: RAIL_GAP }}>
       <aside className="dl-rail" aria-label={tx("Filters")}>
         <label className="search dl-rail-search">
-          <input value={search} placeholder={t("searchGames")} onChange={(e) => setSearch(e.target.value)} />
-          <Glyph code="E721" size={14} style={{ opacity: 0.7 }} />
+          <input data-search="true" value={search} placeholder={t("searchGames")} onChange={(e) => setSearch(e.target.value)} />
+          {search ? (
+            <button type="button" className="btn flat icon" style={{ width: 22, height: 22 }} title={t("clear")} aria-label={t("clear")} onClick={() => setSearch("")}>
+              <Glyph code="E711" size={10} />
+            </button>
+          ) : (
+            <Glyph code="E721" size={14} style={{ opacity: 0.7 }} />
+          )}
         </label>
 
         <div className="dl-rail-group">

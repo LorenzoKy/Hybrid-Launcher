@@ -67,22 +67,7 @@
 .dash-lightbox { position: fixed; inset: 0; z-index: 1500; display: flex; align-items: center; justify-content: center; padding: 32px; background: rgba(0, 0, 0, 0.82); backdrop-filter: blur(12px); }
 .dash-lightbox-box { display: flex; flex-direction: column; gap: 10px; max-width: min(88vw, 1340px); max-height: 84vh; padding: 12px; border-radius: 16px; background: rgba(18, 19, 26, 0.94); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72); }
 .dash-lightbox-img-wrap { position: relative; display: flex; align-items: center; justify-content: center; max-height: calc(84vh - 68px); border-radius: 12px; overflow: hidden; background: rgba(0, 0, 0, 0.4); }
-.dash-lightbox-img-wrap img { max-width: 100%; max-height: calc(84vh - 68px); object-fit: contain; display: block; }
-.dash-lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 20px; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 255, 255, 0.16); color: #fff; display: flex; align-items: center; justify-content: center; }
-.dash-lightbox-nav:hover { background: rgba(0, 0, 0, 0.85); }
-.dash-lightbox-nav.prev { left: 12px; }
-.dash-lightbox-nav.next { right: 12px; }
-.dash-lightbox-foot { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--text2); padding: 0 4px; }
-.dash-stage-play { position: absolute; inset: 0; margin: auto; width: 76px; height: 76px; border-radius: 38px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(12px); color: #fff; display: flex; align-items: center; justify-content: center; }
-.dash-stage-play:hover { background: rgba(0, 0, 0, 0.72); }
-.dash-strip-wrap { position: relative; }
-.dash-strip { display: flex; gap: 8px; padding: 4px 2px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
-.dash-thumb { position: relative; flex: none; width: calc((100% - 48px) / 7); min-width: 120px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; scroll-snap-align: start; opacity: 0.78; transition: opacity 0.15s; }
-.dash-thumb:hover, .dash-thumb.on { opacity: 1; }
-.dash-thumb.on::after { content: ""; position: absolute; inset: 0; border-radius: 8px; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 92%, transparent); pointer-events: none; }
-.dash-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.dash-thumb-play { position: absolute; inset: 0; margin: auto; width: 30px; height: 30px; border-radius: 15px; background: rgba(0, 0, 0, 0.55); color: #fff; display: flex; align-items: center; justify-content: center; }
-.dash-strip-next { position: absolute; right: 0; top: 0; bottom: 0; width: 28px; color: #fff; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.55)); border-radius: 0 6px 6px 0; display: flex; align-items: center; justify-content: center; }
+/* Media gallery and lightbox live in components/MediaGallery.tsx + media-gallery.css. */
 
 /* The Spotlight. */
 .spot-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: 20px; align-items: center; }
@@ -111,7 +96,7 @@
   justify-content: space-between;
   padding: 7px 16px;
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: calc(12.5px * (1 + var(--tsx, 0)));
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -120,7 +105,7 @@
   box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
 }
 .steam-spot-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
-.steam-spot-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text3); }
+.steam-spot-meta { display: flex; align-items: center; gap: 6px; font-size: calc(11.5px * (1 + var(--tsx, 0))); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text3); }
 [id^="sec-"] { scroll-margin-top: 120px; }
 
 .spot-tile b { font-size: calc(14.5px * (1 + var(--tsx, 0) * 1)); font-weight: 600; }

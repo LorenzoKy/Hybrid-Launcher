@@ -14,6 +14,8 @@ internal static class WebBridge
 
     public static void On(string cmd, Func<JsonObject, Task<JsonNode?>> run) => Commands[cmd] = run;
 
+    public static void On(string cmd, Func<JsonObject, Task> run) => Commands[cmd] = async a => { await run(a); return null; };
+
     public static void On(string cmd, Action<JsonObject> run) => Commands[cmd] = a => { run(a); return Task.FromResult<JsonNode?>(null); };
 
     public static Task<JsonNode?> RunAsync(string cmd, JsonObject args)
@@ -121,14 +123,21 @@ internal static class WebFeeds
     /// <summary>Runs <paramref name="run"/> once after the current burst of changes (same key = once).</summary>
     public static void Later(string key, Action run)
     {
-        _ui ??= DispatcherQueue.GetForCurrentThread();
-        if (_ui is null || !Waiting.Add(key)) return;
-        _ui.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        var ui = _ui ??= DispatcherQueue.GetForCurrentThread();
+        if (ui is null) return;
+        lock (Waiting)
         {
-            Waiting.Remove(key);
+            if (!Waiting.Add(key)) return;
+        }
+        if (!ui.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            lock (Waiting) Waiting.Remove(key);
             try { run(); }
             catch (Exception ex) { Log.Error($"Web feed {key}", ex); }
-        });
+        }))
+        {
+            lock (Waiting) Waiting.Remove(key);
+        }
     }
 
     // What each event last sent: the same state is not sent again (the page would draw nothing new).

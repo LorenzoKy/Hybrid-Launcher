@@ -145,7 +145,12 @@ public sealed class MegaStore : ICloudStore
         return attempt < 5;
     }
 
-    internal static void Adopt(MegaApiClient client) => _client = client;
+    internal static void Adopt(MegaApiClient client)
+    {
+        Lock.Wait();
+        try { _client = client; }
+        finally { Lock.Release(); }
+    }
 
     internal static string Explain(ApiException ex) => ex.ApiResultCode switch
     {

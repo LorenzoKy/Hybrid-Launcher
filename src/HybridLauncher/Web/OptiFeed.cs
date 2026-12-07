@@ -37,11 +37,11 @@ internal static partial class OptiFeed
     {
         WebBridge.On("opti.open", a => { Open(WebBridge.Str(a, "id")); return Task.FromResult<JsonNode?>(null); });
         WebBridge.On("opti.close", _ => { _open = false; return Task.FromResult<JsonNode?>(null); });
-        WebBridge.On("opti.do", a => DoAsync(WebBridge.Str(a, "action"), WebBridge.Str(a, "arg")));
-        WebBridge.On("opti.extras", _ => ExtrasAsync());
+        WebBridge.On("opti.do", a => DoAsync(WebBridge.Str(a, "action"), WebBridge.Str(a, "arg"), WebBridge.Str(a, "id")));
+        WebBridge.On("opti.extras", a => ExtrasAsync(WebBridge.Str(a, "id")));
         WebBridge.On("opti.customDlls", _ => Task.FromResult(CustomDllsJson()));
-        WebBridge.On("opti.ini", a => IniAsync(WebBridge.Str(a, "view"), WebBridge.Str(a, "q")));
-        WebBridge.On("opti.iniFind", a => Task.FromResult(IniFind(WebBridge.Str(a, "q"))));
+        WebBridge.On("opti.ini", a => IniAsync(WebBridge.Str(a, "view"), WebBridge.Str(a, "q"), WebBridge.Str(a, "id")));
+        WebBridge.On("opti.iniFind", a => Task.FromResult(IniFind(WebBridge.Str(a, "q"), WebBridge.Str(a, "id"))));
         WebBridge.On("opti.saved", a => SavedAsync(WebBridge.Bool(a, "refresh")));
         WebBridge.On("opti.savedDo", async a => { await SettingsFeed.SavedVersionDoAsync(WebBridge.Str(a, "action"), WebBridge.Str(a, "arg")); Changed(); return await SavedAsync(true); });
         WebBridge.On("opti.wiki", _ => WikiAsync());
@@ -136,8 +136,9 @@ internal static partial class OptiFeed
         _open = true;
         if (!Is(id))
         {
-            _cts.Cancel();
+            var oldCts = _cts;
             _cts = new();
+            try { oldCts.Cancel(); oldCts.Dispose(); } catch { }
             _gameId = id;
             _patcher = null;
             _files = "";
@@ -492,7 +493,7 @@ internal static partial class OptiFeed
             ["installHint"] = installHint,
             ["canInstall"] = !busy && SelectedRelease is not null,
             ["canUninstall"] = m is not null,
-            ["ini"] = target is not null && File.Exists(Path.Combine(target, "OptiScaler.ini")),
+            ["ini"] = IniFileFor(g, s) is not null,
             ["busy"] = busy,
             ["job"] = job is null ? null : new JsonObject
             {
@@ -549,13 +550,15 @@ internal static partial class OptiFeed
 
     // ---------- what was clicked ----------
 
-    static async Task<JsonNode?> DoAsync(string action, string arg)
+    static async Task<JsonNode?> DoAsync(string action, string arg, string gameIdArg = "")
     {
-        if (_gameId is null || G is null) return null;
+        var effId = !string.IsNullOrEmpty(gameIdArg) ? gameIdArg : _gameId;
+        if (effId is null || AppState.Find(effId) is null) return null;
         var ct = _cts.Token;
         try
         {
-            if (await ExtrasDoAsync(action, arg) || await CustomDllsDoAsync(action, arg) || await IniDoAsync(action, arg)) return null;
+            if (await ExtrasDoAsync(action, arg, effId) || await CustomDllsDoAsync(action, arg) || await IniDoAsync(action, arg, effId)) return null;
+            if (_gameId is null || G is null) return null;
             switch (action)
             {
                 case "channel":
@@ -648,7 +651,7 @@ internal static partial class OptiFeed
                 case "update": await UpdateAsync(ct); break;
                 case "uninstall": await UninstallAsync(); break;
                 case "cancel": GameJobs.For(_gameId)?.Cts.Cancel(); break;
-                case "openIni": if (Target is { } t) GameLauncher.OpenWith(Path.Combine(t, "OptiScaler.ini")); break;
+                case "openIni": if (IniFile is { } iniPath) GameLauncher.OpenWith(iniPath); break;
                 case "openFolder": if (Target is { } tf) GameLauncher.OpenFolder(tf); break;
                 case "retry": await LoadReleasesAsync(true, ct); break;
                 case "discord":

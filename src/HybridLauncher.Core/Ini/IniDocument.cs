@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -37,6 +38,9 @@ public sealed class IniEntry
 /// </summary>
 public sealed partial class IniDocument
 {
+    static readonly ConcurrentDictionary<string, object> FileLocks = new(StringComparer.OrdinalIgnoreCase);
+    static object LockFor(string path) => FileLocks.GetOrAdd(Path.GetFullPath(path), _ => new object());
+
     readonly List<string> _lines;
     readonly string _newLine;
     readonly Encoding _encoding;
@@ -53,12 +57,54 @@ public sealed partial class IniDocument
         Index();
     }
 
+    static byte[] ReadBytesShared(string path)
+    {
+        const int maxAttempts = 6;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var ms = new MemoryStream((int)Math.Min(fs.Length, 1024 * 1024));
+                fs.CopyTo(ms);
+                return ms.ToArray();
+            }
+            catch (IOException) when (attempt < maxAttempts)
+            {
+                Thread.Sleep(25 * attempt);
+            }
+        }
+    }
+
     public static IniDocument Load(string path)
     {
-        var bytes = File.ReadAllBytes(path);
-        bool bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-        var encoding = new UTF8Encoding(bom);
-        var text = encoding.GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
+        byte[] bytes;
+        lock (LockFor(path))
+            bytes = ReadBytesShared(path);
+
+        Encoding encoding;
+        int offset = 0;
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        {
+            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+            offset = 3;
+        }
+        else if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+        {
+            encoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: true);
+            offset = 2;
+        }
+        else if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+        {
+            encoding = new UnicodeEncoding(bigEndian: true, byteOrderMark: true);
+            offset = 2;
+        }
+        else
+        {
+            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+
+        var text = encoding.GetString(bytes, offset, bytes.Length - offset);
         var newLine = text.Contains("\r\n") ? "\r\n" : "\n";
         var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
         if (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
@@ -79,15 +125,24 @@ public sealed partial class IniDocument
     /// <summary>Sets a value. Returns false when the key does not exist in this OptiScaler version (nothing is added).</summary>
     public bool Set(string section, string key, string value)
     {
-        var e = Find(section, key);
-        if (e is null) return false;
+        var matches = Entries.Where(x => x.Section.Equals(section, StringComparison.OrdinalIgnoreCase) && x.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count == 0) return false;
         value = value.Replace("\r", "").Replace("\n", "");
-        var line = _lines[e.LineIndex];
-        var eq = line.IndexOf('=');
-        // A note after the value ("Key=1 ; 0 = off") stays where it was.
-        var inline = InlineComment().Match(line[(eq + 1)..]);
-        _lines[e.LineIndex] = line[..(eq + 1)] + value + (inline.Success ? inline.Groups["c"].Value : "");
-        e.Value = value;
+        foreach (var e in matches)
+        {
+            var line = _lines[e.LineIndex];
+            var eq = line.IndexOf('=');
+            if (eq < 0) continue;
+            var afterEq = line[(eq + 1)..];
+            // Keep leading horizontal whitespace after '=' if the file had "Key = value".
+            int wsLen = 0;
+            while (wsLen < afterEq.Length && (afterEq[wsLen] == ' ' || afterEq[wsLen] == '\t')) wsLen++;
+            var lead = wsLen > 0 ? afterEq[..wsLen] : "";
+            // A note after the value ("Key=1 ; 0 = off") stays where it was.
+            var inline = InlineComment().Match(afterEq);
+            _lines[e.LineIndex] = line[..(eq + 1)] + lead + value + (inline.Success ? inline.Groups["c"].Value : "");
+            e.Value = value;
+        }
         return true;
     }
 
@@ -99,12 +154,56 @@ public sealed partial class IniDocument
 
     public void Save()
     {
-        var tmp = FilePath + ".self.tmp";
-        File.WriteAllText(tmp, string.Join(_newLine, _lines) + _newLine, _encoding);
-        File.Move(tmp, FilePath, overwrite: true);
+        var content = string.Join(_newLine, _lines) + _newLine;
+        lock (LockFor(FilePath))
+        {
+            var tmp = $"{FilePath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var sw = new StreamWriter(fs, _encoding))
+                {
+                    sw.Write(content);
+                    sw.Flush();
+                    fs.Flush(flushToDisk: true);
+                }
+
+                const int maxAttempts = 6;
+                for (int attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        File.Move(tmp, FilePath, overwrite: true);
+                        return;
+                    }
+                    catch (IOException) when (attempt < maxAttempts)
+                    {
+                        Thread.Sleep(30 * attempt);
+                    }
+                    catch (UnauthorizedAccessException) when (attempt < maxAttempts)
+                    {
+                        Thread.Sleep(30 * attempt);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Fallback when atomic rename is blocked (e.g. symlink/hardlink or transient handle on the target file).
+                try { File.Delete(tmp); } catch { }
+                using var fs = new FileStream(FilePath, FileMode.Create, FileAccess.Write, FileShare.Read);
+                using var sw = new StreamWriter(fs, _encoding);
+                sw.Write(content);
+                sw.Flush();
+                fs.Flush(flushToDisk: true);
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+        }
     }
 
-    [GeneratedRegex(@"^\s*\[(?<s>[^\]]+)\]\s*$")]
+    [GeneratedRegex(@"^\s*\[(?<s>[^\]]+)\]\s*(?:[;#].*)?$")]
     private static partial Regex SectionLine();
 
     // Forks write keys with dashes too, and some indent them.

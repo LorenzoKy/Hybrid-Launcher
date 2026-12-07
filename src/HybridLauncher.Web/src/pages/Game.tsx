@@ -3,7 +3,7 @@
 // with dialogs (install, mods, Ultra+) open the classic page for now (docs/web-pages.md).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, fire, openCustomize, openMenu, openProps, useStore } from "../bridge";
-import { Glyph, Heart, HomeGlyph, Path16, StoreMark, playPath, stopPath, downloadPath, TrophyGlyph } from "../icons";
+import { Glyph, Heart, Path16, StoreMark, TabIcon, playPath, stopPath, downloadPath } from "../icons";
 import { Meter, TechTag } from "../components/bits";
 import { f, t, tx } from "../strings";
 import type { CloudMenuItem, GameCloudState, GameState, GameTabInfo, SubTabInfo } from "../types";
@@ -166,14 +166,6 @@ function Hero({ game, onOpenTab }: { game: GameState; onOpenTab: (id: string) =>
   const [badgeCtx, setBadgeCtx] = useState<{ name: string; tab: string; x: number; y: number } | null>(null);
   useEffect(() => { setLogoOk(true); }, [game.logo]);
   useEffect(() => { setHeroOk(true); }, [game.hero]);
-  useEffect(() => {
-    if (!linkCtx && !eyeCtx && !badgeCtx) return;
-    const close = () => { setLinkCtx(null); setEyeCtx(null); setBadgeCtx(null); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
-  }, [linkCtx, eyeCtx, badgeCtx]);
   const showLinksArea = !game.notInstalled && game.linksPartShown !== false;
   return (
     <div className="gp-hero" data-hero-video={isWebmUrl(game.hero) ? "1" : undefined}>
@@ -499,15 +491,6 @@ function TabRow({ tabs, tab, tabColored, showTabIcons, showSubIcons, onOpen, stu
   const [overId, setOverId] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: GameTabInfo; x: number; y: number } | null>(null);
 
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
-  }, [menu]);
-
   const canDrop = (fromId: string | null, to: GameTabInfo) => {
     if (!fromId || fromId === to.id || fromId === "overview" || to.id === "overview") return false;
     const from = tabs.find((x) => x.id === fromId);
@@ -596,12 +579,7 @@ function TabRow({ tabs, tab, tabColored, showTabIcons, showSubIcons, onOpen, stu
 }
 
 /** A tab's icon as TabStrip draws it (Icons.Make): a Segoe Fluent glyph, the custom Home hub mark, or the trophy path. */
-export function TabIcon({ glyph, size }: { glyph: string; size: number }) {
-  if (glyph === "trophy") return <TrophyGlyph size={size} />;
-  if (glyph === "\uE80F") return <HomeGlyph size={size} />;
-  // A fixed size: the tab strip's glyphs stay at 16 / 22 under Windows' text size (measured on the XAML strip at 130 %).
-  return <Glyph code={glyph.codePointAt(0)!.toString(16)} size={size} style={{ fontSize: size }} />;
-}
+export { TabIcon } from "../icons";
 
 /** The launch bar's Cloud button and its menu (GamePage.Cloud: CloudButton, CloudButton_Click). */
 export function CloudButton({ cloud, icons }: { cloud: GameCloudState | null; icons: boolean }) {

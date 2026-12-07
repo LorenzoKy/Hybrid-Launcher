@@ -60,14 +60,21 @@ public static class GameSessions
         StopWaiting(s);
         var h = OpenProcess(0x00100000, false, pid);
         if (h == 0) return;
+        ProcessHandle? handle = null;
         try
         {
-            var handle = new ProcessHandle(h);
+            handle = new ProcessHandle(h);
             s.WaitPid = pid;
             s.WaitObject = handle;
             s.Wait = ThreadPool.RegisterWaitForSingleObject(handle, (_, _) => _ = QuickChecksAsync(), null, Timeout.Infinite, executeOnlyOnce: true);
         }
-        catch (Exception ex) { Log.Warn($"Session wait: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            s.WaitObject = null;
+            s.WaitPid = 0;
+            try { handle?.Dispose(); } catch { }
+            Log.Warn($"Session wait: {ex.Message}");
+        }
     }
 
     static void StopWaiting(Session s)
@@ -153,6 +160,7 @@ public static class GameSessions
         else if (EffectiveAutoBrightness(settings, out var pct)) BrightnessOn(game, pct);
         lock (Sessions)
         {
+            if (Sessions.TryGetValue(game.Id, out var prev)) StopWaiting(prev);
             Sessions[game.Id] = new Session { Game = game, Settings = settings, Dir = WatchDir(game, dir), State = GameRunState.Starting, StartedAt = DateTime.UtcNow, Launched = true };
             Intent[game.Id] = DateTime.UtcNow + IntentFor;
         }
@@ -175,7 +183,11 @@ public static class GameSessions
             if (running is null) return;
             lock (Sessions)
             {
-                if (Sessions.TryGetValue(game.Id, out var s) && s.State != GameRunState.Stopped) return;
+                if (Sessions.TryGetValue(game.Id, out var s))
+                {
+                    if (s.State != GameRunState.Stopped) return;
+                    StopWaiting(s);
+                }
                 Sessions[game.Id] = new Session
                 {
                     Game = game, Settings = settings, Dir = dir, State = GameRunState.Running, StartedAt = DateTime.UtcNow,
@@ -255,6 +267,7 @@ public static class GameSessions
                 {
                     if (!Sessions.TryGetValue(id, out var s) || s.State == GameRunState.Stopped)
                     {
+                        if (s is not null) StopWaiting(s);
                         Sessions[id] = new Session
                         {
                             Game = game, Settings = settings, Dir = WatchDir(game, Path.GetDirectoryName(exe)!), State = GameRunState.Running,

@@ -165,8 +165,8 @@ internal static class OptiIni
         ["Upscalers/Dx12Upscaler"] = ["xess", "fsr21", "fsr22", "fsr31", "ffx", "dlss"],
         ["Upscalers/Dx11Upscaler"] = ["fsr22", "fsr31", "xess", "xess_12", "fsr21_12", "fsr22_12", "ffx_12", "dlss"],
         ["Upscalers/VulkanUpscaler"] = ["fsr21", "fsr22", "fsr31", "xess", "xess_12", "fsr21_12", "fsr22_12", "ffx_12", "dlss"],
-        ["FrameGen/FGInput"] = ["nofg", "dlssg", "fsrfg30", "upscaler"],
-        ["FrameGen/FGOutput"] = ["nofg", "dlssg", "fsrfg", "xefg", "nvngxfg"],
+        ["FrameGen/FGInput"] = ["nofg", "dlssg", "nvngxfg", "fsrfg", "upscaler", "fsrfg30", "xefg"],
+        ["FrameGen/FGOutput"] = ["nofg", "fsrfg", "xefg", "dlssg", "flipmeter"],
     };
 
     /// <summary>Slider ranges for the numbers people tune most; other numbers get one when the file's comment gives a range.</summary>
@@ -248,10 +248,10 @@ internal static class OptiIni
         return ratios?.Select(m => (m.Groups[1].Value, m.Groups[2].Value)).DistinctBy(v => v.Item1).ToList();
     }
 
-    /// <summary>"0 = Trace / 1 = Debug / 2 = Info" in the comment: numbered choices with names.</summary>
+    /// <summary>"0 = Trace / 1 = Debug / 2 = Info" or "0: Input | 1: Present | 2: Zero" in the comment: numbered choices with names.</summary>
     public static List<(string Value, string Label)>? NumberedChoices(IniEntry e)
     {
-        var line = e.Comment.Split('\n').FirstOrDefault(l => Regex.Matches(l, @"\b\d+\s*=\s*[A-Za-z]").Count >= 2);
+        var line = e.Comment.Split('\n').FirstOrDefault(l => Regex.Matches(l, @"\b\d+\s*[=:]\s*[A-Za-z]").Count >= 2);
         if (line is null)
         {
             // Forks also write "0 bilinear, 1 Catmull-Rom, 2 Lanczos 2": numbers then names, comma separated, at least three.
@@ -264,7 +264,7 @@ internal static class OptiIni
             }
             return null;
         }
-        var list = Regex.Matches(line, @"\b(\d+)\s*=\s*([A-Za-z][A-Za-z0-9 +\-]*?)\s*(?=/|,|;|\b\d+\s*=|$)")
+        var list = Regex.Matches(line, @"\b(\d+)\s*[=:]\s*([A-Za-z][A-Za-z0-9 +\-/()]*?)\s*(?=\||,|;|\s+/\s+|\b\d+\s*[=:]|$)")
             .Select(m => (m.Groups[1].Value, $"{m.Groups[2].Value.Trim()}")).DistinctBy(v => v.Item1).ToList();
         return list.Count >= 2 ? list : null;
     }

@@ -3,6 +3,7 @@
 // with a switch, a button, a text box. Customization starts with the artwork picker (components/Artwork.tsx), as Hydra's
 // game options have it in their Customization page; the rail shows each page's icon as Hydra's sidebar does.
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { call, openCustomize, openProps, useStore } from "../bridge";
 import { Combo } from "./Flyout";
 import { Glyph } from "../icons";
@@ -39,12 +40,20 @@ export function Properties() {
     setChoosingPage(false);
     if (!target) return;
     setPage(target.page);
-    call<PropsData | null>("props.get", { id: target.id }).then(setData).catch(() => {});
+    let alive = true;
+    call<PropsData | null>("props.get", { id: target.id })
+      .then((res) => { if (alive) setData(res); })
+      .catch(() => {});
+    return () => { alive = false; };
   }, [target]);
   useEffect(() => {
     if (!target || !artAt) return;
-    call<PropsData | null>("props.get", { id: target.id }).then(setData).catch(() => {});
-  }, [artAt]);
+    let alive = true;
+    call<PropsData | null>("props.get", { id: target.id })
+      .then((res) => { if (alive) setData(res); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [target, artAt]);
   useEffect(() => {
     if (!target) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") openProps(null); };
@@ -70,12 +79,12 @@ export function Properties() {
     if (res) setData(res);
   };
   const shown = data.pages.find((p) => p.id === page) ?? data.pages[0];
-  return (
+  return createPortal(
     <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) openProps(null); }}>
       {choosingPage ? (
         <ChoosePageCard id={data.id} onClose={() => setChoosingPage(false)} onSaved={() => { setChoosingPage(false); openProps(null); }} />
       ) : (
-        <div className={"props-window" + (shown.id === "custom" ? " wide" : "")} role="dialog" aria-label={data.title}>
+        <div className={"props-window" + (shown.id === "custom" ? " wide" : "")} role="dialog" aria-modal="true" aria-label={data.title}>
           <nav className="props-rail">
             <div className="props-name">{data.title.toUpperCase()}</div>
             {data.pages.map((p) => (
@@ -94,7 +103,8 @@ export function Properties() {
           </div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 

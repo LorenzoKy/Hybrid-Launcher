@@ -73,6 +73,7 @@ public sealed partial class MainWindow
                 if (AppState.Find(id) is null) return;
                 AppState.Settings.GameTab = "ultra";
                 OpenGame(id);
+                Web.GameFeed.ShowTab("ultra");
             });
     }
 
@@ -108,6 +109,7 @@ public sealed partial class MainWindow
                 if (AppState.Find(id) is null) return;
                 AppState.Settings.GameTab = "ultra";
                 OpenGame(id);
+                Web.GameFeed.ShowTab("ultra");
             });
     }
 

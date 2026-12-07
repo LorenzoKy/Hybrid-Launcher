@@ -195,7 +195,7 @@ export function UltraTab({ game }: { game: GameState }) {
             <div className="muted small">{t("upPresetNote")}</div>
 
             <div className="row wrap" style={{ gap: 12 }}>
-              <input className="text-box" style={{ minWidth: 280 }} placeholder={f("upSearchSettings", u.settings.count)} value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input data-search="true" className="text-box" style={{ minWidth: 280 }} placeholder={f("upSearchSettings", u.settings.count)} value={query} onChange={(e) => setQuery(e.target.value)} />
               <label className="row small" style={{ gap: 6, cursor: "pointer" }}>
                 <input type="checkbox" checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)} />
                 <span>{t("upChangedOnly")}</span>

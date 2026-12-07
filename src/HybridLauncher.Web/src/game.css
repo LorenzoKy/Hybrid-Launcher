@@ -16,30 +16,30 @@
   container-name: gp;
 }
 
-/* Subtle static ambient color wash bleeding from the viewed game's hero banner into the Desktop background. */
+/* Subtle static ambient color wash bleeding from the viewed game's hero banner into the Desktop background (Steam-style color leaking). */
 .gp-ambient {
   position: absolute;
   inset: 0 0 auto 0;
-  height: min(940px, 92vh);
+  height: min(1120px, 108vh);
   pointer-events: none;
   z-index: 0;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.54) 44%, rgba(0, 0, 0, 0.14) 76%, transparent 100%);
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.54) 44%, rgba(0, 0, 0, 0.14) 76%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.68) 36%, rgba(0, 0, 0, 0.24) 70%, transparent 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.68) 36%, rgba(0, 0, 0, 0.24) 70%, transparent 100%);
 }
 .gp-ambient-media {
   position: absolute;
-  inset: -40px -60px -20px -60px;
-  width: calc(100% + 120px);
-  height: calc(100% + 60px);
+  inset: -48px -72px -24px -72px;
+  width: calc(100% + 144px);
+  height: calc(100% + 72px);
   object-fit: cover;
-  object-position: center 26%;
-  filter: blur(56px) saturate(1.26);
+  object-position: center 70%;
+  filter: blur(78px) saturate(1.55) brightness(0.92);
   opacity: 0;
   transition: opacity 280ms ease;
 }
-.gp-ambient-media.in { opacity: 0.24; }
-:root[data-theme="light"] .gp-ambient-media.in { opacity: 0.14; }
+.gp-ambient-media.in { opacity: 0.30; }
+:root[data-theme="light"] .gp-ambient-media.in { opacity: 0.16; }
 .gp-tabs-wrap, .gp-content { position: relative; z-index: 1; }
 
 /* Steam-style crisp seam + transparent lower page body so the active theme backdrop flows edge-to-edge with zero cutoff. */
@@ -65,26 +65,26 @@
 .gp-mirror {
   position: absolute;
   inset: 0 0 auto 0;
-  height: min(clamp(580px, 52cqw, 1020px), 100%);
+  height: min(clamp(740px, 64cqw, 1280px), 100%);
   pointer-events: none;
   z-index: 0;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(
     180deg,
     rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0.84) 22%,
-    rgba(0, 0, 0, 0.50) 48%,
-    rgba(0, 0, 0, 0.18) 74%,
-    rgba(0, 0, 0, 0.04) 90%,
+    rgba(0, 0, 0, 0.88) 20%,
+    rgba(0, 0, 0, 0.58) 44%,
+    rgba(0, 0, 0, 0.24) 72%,
+    rgba(0, 0, 0, 0.06) 89%,
     transparent 100%
   );
   mask-image: linear-gradient(
     180deg,
     rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0.84) 22%,
-    rgba(0, 0, 0, 0.50) 48%,
-    rgba(0, 0, 0, 0.18) 74%,
-    rgba(0, 0, 0, 0.04) 90%,
+    rgba(0, 0, 0, 0.88) 20%,
+    rgba(0, 0, 0, 0.58) 44%,
+    rgba(0, 0, 0, 0.24) 72%,
+    rgba(0, 0, 0, 0.06) 89%,
     transparent 100%
   );
 }
@@ -97,7 +97,7 @@
   width: 100%;
   height: clamp(340px, 32.258cqw, 640px);
   overflow: hidden;
-  transform: scale(1.03, 1.55);
+  transform: scale(1.04, 1.75);
   transform-origin: center top;
 }
 @container (max-width: 759px) {
@@ -113,30 +113,30 @@
   object-fit: cover;
   object-position: center;
   transform: scaleY(-1);
-  filter: blur(26px) saturate(0.92) brightness(0.78);
+  filter: blur(42px) saturate(1.42) brightness(0.84);
   opacity: 0;
   transition: opacity 280ms ease;
 }
-.gp-mirror-media.in { opacity: 0.44; }
-:root[data-theme="light"] .gp-mirror-media.in { opacity: 0.20; }
+.gp-mirror-media.in { opacity: 0.54; }
+:root[data-theme="light"] .gp-mirror-media.in { opacity: 0.22; }
 .gp-steam-glass {
   position: absolute;
   inset: 0 0 auto 0;
-  height: min(clamp(580px, 52cqw, 1020px), 100%);
+  height: min(clamp(740px, 64cqw, 1280px), 100%);
   pointer-events: none;
   z-index: 0;
-  /* Theme-dependent frosted veil that fades cleanly to transparent so the real theme backdrop is never clipped. */
+  /* Theme-dependent frosted veil that lets the banner's color bleed warmly through while fading smoothly into the page base. */
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--backdropBase, var(--solidBase, #181a20)) 26%, transparent) 0%,
-    color-mix(in srgb, var(--backdropBase, var(--solidBase, #181a20)) 38%, transparent) 30%,
-    color-mix(in srgb, var(--backdropBase, var(--solidBase, #181a20)) 22%, transparent) 68%,
+    color-mix(in srgb, var(--backdropBase, var(--solidBase, #100b0d)) 16%, transparent) 0%,
+    color-mix(in srgb, var(--backdropBase, var(--solidBase, #100b0d)) 26%, transparent) 34%,
+    color-mix(in srgb, var(--backdropBase, var(--solidBase, #100b0d)) 14%, transparent) 70%,
     transparent 100%
   );
   -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 62%, transparent 100%);
   mask-image: linear-gradient(180deg, #000 0%, #000 62%, transparent 100%);
-  backdrop-filter: blur(12px) saturate(1.08);
-  -webkit-backdrop-filter: blur(12px) saturate(1.08);
+  backdrop-filter: blur(12px) saturate(1.22);
+  -webkit-backdrop-filter: blur(12px) saturate(1.22);
 }
 :root[data-theme="light"] .gp-steam-glass {
   background: linear-gradient(
@@ -153,9 +153,9 @@
 
 /* Integrated clean Tab Strip: darker than the page background while still adapting to the active theme and softly blending with the banner reflection. */
 .gp-steam-tabs {
-  background: color-mix(in srgb, color-mix(in srgb, var(--backdropBase, var(--solidBase, #14161c)) 80%, #000000) 68%, transparent);
-  backdrop-filter: blur(22px) saturate(1.12);
-  -webkit-backdrop-filter: blur(22px) saturate(1.12);
+  background: color-mix(in srgb, color-mix(in srgb, var(--backdropBase, var(--solidBase, #100b0d)) 76%, #000000) 56%, transparent);
+  backdrop-filter: blur(22px) saturate(1.32);
+  -webkit-backdrop-filter: blur(22px) saturate(1.32);
   border-top: 1px solid rgba(255, 255, 255, 0.09);
   border-bottom: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);

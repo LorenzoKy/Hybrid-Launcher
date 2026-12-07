@@ -2,6 +2,7 @@
 // app's update. One look for all: title, text, points with an icon, the notes of a release, a link, one text box, the support
 // card, buttons. Enter presses the default button, Esc closes.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { answerModal, fire, useStore } from "../bridge";
 import { Glyph, StoreMark } from "../icons";
 import { Combo } from "./Flyout";
@@ -77,9 +78,9 @@ function Modal({ spec }: { spec: ModalSpec }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [spec, text, values]);
 
-  return (
+  return createPortal(
     <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !spec.buttons.some((b) => b.keep)) answerModal(spec.id, "close", text); }}>
-      <div className={"modal-card" + (spec.wide ? " wide" : "") + (spec.kind ? " kind-" + spec.kind : "")} role="dialog" aria-label={spec.title}>
+      <div className={"modal-card" + (spec.wide ? " wide" : "") + (spec.kind ? " kind-" + spec.kind : "")} role="dialog" aria-modal="true" aria-label={spec.title}>
         {spec.kind === "install" ? (
           <InstallHead spec={spec} onClose={() => answerModal(spec.id, "close", text, false, values)} />
         ) : spec.kind === "signin" ? (
@@ -160,7 +161,8 @@ function Modal({ spec }: { spec: ModalSpec }) {
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -1046,6 +1046,7 @@ internal static class SettingsFeed
                 Changed();
                 var found = await AppUpdater.CheckAsync(quiet: false);
                 _appUpdateState = found is null ? L.F("You have the newest version ({0}).", AppUpdates.FriendlyVersion) : null;
+                Push();
                 if (found is not null && WebDialogs.Available) await AppUpdater.OfferAsync(found);
                 return new JsonObject { ["found"] = found is not null };
             case "reportBug":
@@ -1079,7 +1080,7 @@ internal static class SettingsFeed
                 S.HardwareAcceleration = d.HardwareAcceleration;
                 MediaPolicy.NotifyEffectsChanged();
                 S.CloseToTray = d.CloseToTray;
-                if (S.StartWithWindows != d.StartWithWindows) { Startup.Set(d.StartWithWindows); S.StartWithWindows = d.StartWithWindows; }
+                if (S.StartWithWindows != d.StartWithWindows) { try { Startup.Set(d.StartWithWindows); S.StartWithWindows = d.StartWithWindows; } catch (Exception ex) { Log.Warn($"RestoreDefaults Startup.Set: {ex.Message}"); } }
                 S.ShowHltb = d.ShowHltb;
                 S.ShowMetacritic = d.ShowMetacritic;
                 (S.ScanSteam, S.ScanEpic, S.ScanGog, S.ScanXbox) = (d.ScanSteam, d.ScanEpic, d.ScanGog, d.ScanXbox);

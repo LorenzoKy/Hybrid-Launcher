@@ -83,13 +83,16 @@ var cmd = args.Length > 0 ? args[0] : "scan";
 // Never the user's own data folder (2.0.0-rc.13): with no HL_DATA every test runs on a fresh scratch folder. Some tests delete
 // and rewrite settings files; run by hand without HL_DATA, "settings" once deleted the real settings.json. A test that needs
 // real sign-ins takes a copy through HL_DATA, as the comments above say.
-if (!AppInfo.SeparateData)
+string? autoScratch = null;
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HL_DATA")))
 {
-    var scratch = Path.Combine(Path.GetTempPath(), "hl-smoke-" + Guid.NewGuid().ToString("N")[..8]);
-    Directory.CreateDirectory(scratch);
-    Environment.SetEnvironmentVariable("HL_DATA", scratch);
-    Console.WriteLine($"HL_DATA not set: using {scratch}");
+    autoScratch = Path.Combine(Path.GetTempPath(), "hl-smoke-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(autoScratch);
+    Environment.SetEnvironmentVariable("HL_DATA", autoScratch);
+    Console.WriteLine($"HL_DATA not set: using {autoScratch}");
 }
+try
+{
 switch (cmd)
 {
     case "steamcommunity":
@@ -2213,12 +2216,122 @@ switch (cmd)
     case "wiki":
     {
         foreach (var (name, slug) in new[] {
+            ("Red Dead Redemption 2", "Red-Dead-Redemption-II"),
+            ("Red Dead Redemption", "Red-Dead-Redemption"),
+            ("Alan Wake 2", "Alan-Wake-II"),
             ("Marvel's Spider-Man 2", "Marvels-Spider%E2%80%90Man-2"),
             ("Cyberpunk 2077", "Cyberpunk-2077"),
+            ("Cyberpunk 2077: Phantom Liberty", "Cyberpunk-2077"),
+            ("Control", "Control-Ultimate-Edition"),
+            ("Dead Space", "Dead-Space-(2023)"),
+            ("Resident Evil 2", "Resident-Evil-2-(2019)"),
+            ("God of War", "God-of-War-2018"),
+            ("God of War Ragnarök", "God-of-War-Ragnarok"),
+            ("SILENT HILL 2", "Silent-Hill-2-Remake"),
+            ("The Witcher 3: Wild Hunt", "The-Witcher-3-Wild-Hunt-%E2%80%90-Remastered"),
             ("Some Game That Does Not Exist 9", "Compatibility-List") })
         {
             var url = await CompatWiki.PageForAsync(name);
             Check(url.EndsWith("/" + slug), $"{name} -> {url}");
+        }
+        break;
+    }
+    case "rc11":
+    {
+        // 1. Offline CompatWiki matching matrix (Roman <-> Arabic, sequel protection, housekeeping exclusion, editions)
+        var slugs = new[]
+        {
+            "Red-Dead-Redemption", "Red-Dead-Redemption-II", "Alan-Wake-II", "Control-Ultimate-Edition",
+            "CONTROL-Resonant", "Cyberpunk-2077", "Dead-Space-(2023)", "Resident-Evil-2-(2019)",
+            "God-of-War-2018", "God-of-War-Ragnarok", "Silent-Hill-2-Remake", "Ghostrunner", "Ghostrunner-2",
+            "Horizon-Zero-Dawn", "Horizon-Zero-Dawn-Remastered", "The-Last-of-Us-Part-I",
+            "The-Last-of-Us-Part-II-Remastered", "Kingdom-Come-Deliverance-II", "Elden-Ring-(ERSS%E2%80%90FG)",
+            "The-Witcher-3-Wild-Hunt-%E2%80%90-Remastered", "Installation", "Known-Issues", "Compatibility-List",
+        };
+        var idx = CompatWiki.BuildIndex(slugs.Select(s => (s, (string?)null)));
+        Check(CompatWiki.MatchSlug("Red Dead Redemption 2", idx) == "Red-Dead-Redemption-II", "RDR2 -> Red-Dead-Redemption-II");
+        Check(CompatWiki.MatchSlug("Red Dead Redemption", idx) == "Red-Dead-Redemption", "RDR1 -> Red-Dead-Redemption");
+        Check(CompatWiki.MatchSlug("Red Dead Redemption 3", idx) is null, "RDR3 does not wrongly match RDR1");
+        Check(CompatWiki.MatchSlug("Alan Wake 2", idx) == "Alan-Wake-II", "Alan Wake 2 -> Alan-Wake-II");
+        Check(CompatWiki.MatchSlug("Alan Wake", idx) is null, "Alan Wake does not match Alan Wake II");
+        Check(CompatWiki.MatchSlug("Control", idx) == "Control-Ultimate-Edition", "Control -> Control-Ultimate-Edition");
+        Check(CompatWiki.MatchSlug("CONTROL Resonant", idx) == "CONTROL-Resonant", "Control Resonant -> CONTROL-Resonant");
+        Check(CompatWiki.MatchSlug("Cyberpunk 2077: Phantom Liberty", idx) == "Cyberpunk-2077", "Expansion after ':' matches base");
+        Check(CompatWiki.MatchSlug("Horizon Zero Dawn", idx) == "Horizon-Zero-Dawn", "Original beats Remastered");
+        Check(CompatWiki.MatchSlug("Horizon Zero Dawn Remastered", idx) == "Horizon-Zero-Dawn-Remastered", "Remastered matches Remastered");
+        Check(CompatWiki.MatchSlug("The Last of Us Part 1", idx) == "The-Last-of-Us-Part-I", "Part 1 -> Part I");
+        Check(CompatWiki.MatchSlug("The Last of Us Part 2 Remastered", idx) == "The-Last-of-Us-Part-II-Remastered", "Part 2 -> Part II");
+        Check(CompatWiki.MatchSlug("Kingdom Come: Deliverance 2", idx) == "Kingdom-Come-Deliverance-II", "KCD 2 -> KCD II");
+        Check(CompatWiki.MatchSlug("ELDEN RING", idx) == "Elden-Ring-(ERSS%E2%80%90FG)", "Elden Ring strips parenthetical");
+        Check(CompatWiki.MatchSlug("God of War", idx) == "God-of-War-2018", "God of War -> 2018");
+        Check(CompatWiki.MatchSlug("God of War Ragnarök", idx) == "God-of-War-Ragnarok", "Diacritics folded");
+        Check(CompatWiki.MatchSlug("SILENT HILL 2", idx) == "Silent-Hill-2-Remake", "Silent Hill 2 -> Remake");
+        Check(CompatWiki.MatchSlug("Ghostrunner 3", idx) is null, "Ghostrunner 3 never falls back to Ghostrunner");
+        Check(CompatWiki.MatchSlug("Installation", idx) is null, "Housekeeping page excluded");
+        Check(CompatWiki.MatchSlug("Known Issues", idx) is null, "Known-Issues excluded");
+
+        // 2. IniDocument: concurrent load/save stress, UTF-16 LE BOM, inline section comments, spacing & duplicate keys
+        var tmpDir = Path.Combine(Path.GetTempPath(), "hl-rc11-ini-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var utf16Ini = Path.Combine(tmpDir, "OptiScaler-utf16.ini");
+            var sampleIni = "[Upscalers] ; comment on section\r\nDx12Upscaler = auto\r\n[FrameGen]\r\nEnabled=auto\r\nFGInput=auto\r\nFGInput=auto\r\n";
+            File.WriteAllText(utf16Ini, sampleIni, new System.Text.UnicodeEncoding(false, true));
+            var loaded16 = IniDocument.Load(utf16Ini);
+            Check(loaded16.Find("Upscalers/Dx12Upscaler") is not null, "UTF-16 LE BOM + inline section comment parsed");
+            Check(loaded16.Set("Upscalers", "Dx12Upscaler", "fsr31"), "UTF-16 Set succeeded");
+            Check(loaded16.Set("FrameGen", "FGInput", "dlssg"), "Duplicate key Set succeeded");
+            loaded16.Save();
+            var reloaded16 = IniDocument.Load(utf16Ini);
+            Check(reloaded16.Get("Upscalers", "Dx12Upscaler") == "fsr31", "UTF-16 reloaded value preserved");
+            Check(reloaded16.Entries.Where(e => e.Path == "FrameGen/FGInput").All(e => e.Value == "dlssg"), "All duplicate keys updated");
+            var rawBytes = File.ReadAllBytes(utf16Ini);
+            Check(rawBytes.Length >= 2 && rawBytes[0] == 0xFF && rawBytes[1] == 0xFE, "UTF-16 LE BOM preserved on save");
+
+            var raceIni = Path.Combine(tmpDir, "OptiScaler-race.ini");
+            File.WriteAllText(raceIni, "[Upscalers]\r\nDx12Upscaler=auto\r\n[FrameGen]\r\nEnabled=auto\r\n");
+            int ioErrors = 0;
+            var tasks = Enumerable.Range(0, 24).Select(i => Task.Run(() =>
+            {
+                try
+                {
+                    if (i % 2 == 0)
+                    {
+                        var d = IniDocument.Load(raceIni);
+                        d.Set("Upscalers", "Dx12Upscaler", i % 4 == 0 ? "dlss" : "fsr31");
+                        d.Save();
+                    }
+                    else
+                    {
+                        var d = IniDocument.Load(raceIni);
+                        if (d.Entries.Count < 2) Interlocked.Increment(ref ioErrors);
+                    }
+                }
+                catch { Interlocked.Increment(ref ioErrors); }
+            })).ToArray();
+            await Task.WhenAll(tasks);
+            Check(ioErrors == 0, $"Concurrent IniDocument read/write stress (errors={ioErrors})");
+
+            // 3. StoreDetails.Parse extracts HLS + MP4 + WebM URLs upgraded to HTTPS
+            var storeJson = """
+            {"1174180":{"success":true,"data":{
+              "name":"Red Dead Redemption 2",
+              "screenshots":[{"path_thumbnail":"http://cdn/t.jpg","path_full":"http://cdn/f.jpg"}],
+              "movies":[
+                {"name":"Trailer 1","thumbnail":"http://cdn/m1.jpg","hls_h264":"http://video/master.m3u8","dash_h264":"http://video/dash.mpd"},
+                {"name":"Legacy MP4","thumbnail":"http://cdn/m2.jpg","mp4":{"480":"http://video/480.mp4","max":"http://video/max.mp4"},"webm":{"max":"http://video/max.webm"}}
+              ]
+            }}}
+            """;
+            var parsedStore = StoreDetails.Parse("1174180", storeJson);
+            Check(parsedStore is not null && parsedStore.Movies.Count == 2, "StoreDetails parses both HLS and MP4/WebM trailers");
+            Check(parsedStore?.Movies[0].Hls == "https://video/master.m3u8", "HLS URL upgraded to HTTPS");
+            Check(parsedStore?.Movies[1].Mp4Max == "https://video/max.mp4" && parsedStore.Movies[1].WebmMax == "https://video/max.webm", "MP4 & WebM preserved");
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, true); } catch { }
         }
         break;
     }
@@ -2675,7 +2788,11 @@ switch (cmd)
                 Check(r.Completed && r.Transcript.Contains("Setup done"), $"bat runs under hi-IN ({r.Failure ?? "ok"})");
             }
             catch (Exception ex) { Check(false, $"bat runs under hi-IN: {ex.GetType().Name}: {ex.Message}"); }
-            finally { System.Globalization.CultureInfo.CurrentCulture = saved; }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = saved;
+                try { if (Directory.Exists(batDir)) Directory.Delete(batDir, recursive: true); } catch { }
+            }
         }
         {
             // Whatever Windows' format, the app runs in one it is tested in, without the user's own separators.
@@ -2953,6 +3070,78 @@ switch (cmd)
         HybridLauncher.Core.Net.Http.NoteOnline();
         break;
     }
+    case "audit":
+    {
+        var dataDir = Path.GetDirectoryName(AppInfo.SettingsFile)!;
+        if (!dataDir.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase)) { Check(false, "audit needs a scratch HL_DATA under %TEMP%"); break; }
+        foreach (var old in Directory.GetFiles(dataDir, "settings*")) File.Delete(old);
+
+        // 1. Custom palette ("My colours") survives SettingsStore.Load + null collections & LauncherUpdates CI comparer.
+        File.WriteAllText(AppInfo.SettingsFile, """
+            {"Palette":"Custom","CustomAccent":"#112233","Accounts":null,"OptiForks":null,"OptiFollow":null,
+             "LocalAchievementFolders":null,"DashboardOrder":null,"HdrRestore":null,"BrightnessRestore":null,
+             "LauncherUpdates":{"Steam:10":{"Build":"42"}},
+             "Games":{"steam:10":{"NoteSections":null,"ModNotify":null}}}
+            """);
+        var st = SettingsStore.Load();
+        Check(st.Palette == "Custom", $"Custom palette preserved on reload (got '{st.Palette}')");
+        Check(st.Accounts is not null && st.OptiForks is not null && st.OptiFollow is not null && st.LocalAchievementFolders is not null && st.DashboardOrder is not null && st.HdrRestore is not null && st.BrightnessRestore is not null,
+            "Null top-level collections/objects normalized cleanly");
+        Check(st.LauncherUpdates.ContainsKey("steam:10"), "LauncherUpdates preserves case-insensitive comparer");
+        var g = st.Games["STEAM:10"];
+        Check(g.NoteSections is not null && g.ModNotify is not null, "Per-game NoteSections and ModNotify normalized cleanly");
+        foreach (var old in Directory.GetFiles(dataDir, "settings*")) File.Delete(old);
+
+        // 2. RunCheck.CpuIndex & GpuIndex match laptop, handheld, Core Ultra, and Ryzen AI hardware.
+        foreach (var cpu in new[]
+        {
+            "AMD Ryzen 7 6800H", "AMD Ryzen 7 7840HS", "AMD Ryzen 7 7840U",
+            "AMD Ryzen 7 8840HS", "AMD Ryzen 7 8840U", "AMD Ryzen 9 7940HS",
+            "Intel Core i5-1135G7", "Intel Core i7-1165G7",
+            "Intel Core Ultra 7 155H", "Intel Core Ultra 7 258V", "Intel Core Ultra 9 285K",
+            "AMD Ryzen Z1 Extreme", "AMD Ryzen Z2 Extreme",
+            "AMD Ryzen AI 9 HX 370", "AMD Ryzen AI Max+ 395",
+        })
+        {
+            var idx = HybridLauncher.Core.Hardware.RunCheck.CpuIndex(cpu);
+            Check(idx is > 0, $"RunCheck.CpuIndex resolves '{cpu}' (got {idx})");
+        }
+        foreach (var gpu in new[] { "AMD Radeon 880M", "Intel Arc 130V", "NVIDIA GeForce RTX 5070 Ti Super" })
+        {
+            var idx = HybridLauncher.Core.Hardware.RunCheck.GpuIndex(gpu);
+            Check(idx is > 0, $"RunCheck.GpuIndex resolves '{gpu}' (got {idx})");
+        }
+
+        // 3. DirectInstall.Depots round-trip & ChangedDepots parity for GameUpdates.
+        var di = new DirectInstall { Id = "steam:1172470", Store = GameStore.Steam, Name = "Apex Legends", InstallDir = @"C:\Games\Apex", Version = "100", Depots = new() { [1172471] = 111, [1172472] = 222 } };
+        var latestDepots = new Dictionary<uint, ulong> { [1172471] = 111, [1172472] = 333 };
+        var changedDepots = LauncherUpdates.ChangedDepots(di.Depots, latestDepots);
+        Check(changedDepots.Count == 1 && changedDepots[0] == 1172472, "ChangedDepots detects same-build depot manifest update on DirectInstall");
+
+        // 4. RunCheck.Check returns Great when parseable recommended specs are exceeded even if CPU req is prose.
+        var pc = new HybridLauncher.Core.Hardware.RunCheck.Pc("NVIDIA GeForce RTX 4080", "AMD Ryzen 7 7800X3D", 32);
+        var minReqs = new List<HybridLauncher.Core.Media.Requirement>
+        {
+            new("Processor", "Dual-core 2.4 GHz"),
+            new("Memory", "8 GB RAM"),
+            new("Graphics", "NVIDIA GeForce GTX 1060"),
+        };
+        var recReqs = new List<HybridLauncher.Core.Media.Requirement>
+        {
+            new("Processor", "Quad-core 3.0 GHz"),
+            new("Memory", "16 GB RAM"),
+            new("Graphics", "NVIDIA GeForce RTX 2060"),
+        };
+        var res = HybridLauncher.Core.Hardware.RunCheck.Check(minReqs, recReqs, pc, freeGb: 200, installed: true);
+        Check(res.Verdict == HybridLauncher.Core.Hardware.RunVerdict.Great, $"RunCheck prose CPU does not block Great verdict (got {res.Verdict})");
+        break;
+    }
+}
+}
+finally
+{
+    if (autoScratch is not null)
+        try { if (Directory.Exists(autoScratch)) Directory.Delete(autoScratch, recursive: true); } catch { }
 }
 
 Console.WriteLine(failures == 0 ? "OK" : $"{failures} FAILED");

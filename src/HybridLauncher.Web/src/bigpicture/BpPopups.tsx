@@ -43,6 +43,12 @@ export function BpPopups() {
   const seenInbox = useRef<Set<string> | null>(null);
   const sysSince = useRef<number>(Date.now());
   const seenSys = useRef<Set<string>>(new Set());
+  const timers = useRef<Set<number>>(new Set());
+
+  useEffect(() => () => {
+    for (const id of timers.current) window.clearTimeout(id);
+    timers.current.clear();
+  }, []);
 
   useEffect(() => {
     const sync = () => setPrefs({ on: bpPopupPrefs.on, windows: bpPopupPrefs.windows });
@@ -53,8 +59,16 @@ export function BpPopups() {
   const show = (p: Pop) => {
     setPops((cur) => [p, ...cur.filter((x) => x.id !== p.id)].slice(0, 3));
     playBpSound("notify");
-    window.setTimeout(() => setPops((cur) => cur.map((x) => (x.id === p.id ? { ...x, leaving: true } : x))), 5200);
-    window.setTimeout(() => setPops((cur) => cur.filter((x) => x.id !== p.id)), 5500);
+    const t1 = window.setTimeout(() => {
+      timers.current.delete(t1);
+      setPops((cur) => cur.map((x) => (x.id === p.id ? { ...x, leaving: true } : x)));
+    }, 5200);
+    const t2 = window.setTimeout(() => {
+      timers.current.delete(t2);
+      setPops((cur) => cur.filter((x) => x.id !== p.id));
+    }, 5500);
+    timers.current.add(t1);
+    timers.current.add(t2);
   };
 
   useEffect(() => {

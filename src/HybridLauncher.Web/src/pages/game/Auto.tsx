@@ -171,15 +171,6 @@ function AutoRow({ it, running, onOpenTab }: { it: AutoItemState; running: boole
   const look = MOD_LOOK[it.id] ?? { glyph: "EA86", tint: "var(--accentText)", openKey: "auOpenMods" as const };
   const [buildMenu, setBuildMenu] = useState<{ x: number; y: number } | null>(null);
 
-  useEffect(() => {
-    if (!buildMenu) return;
-    const close = () => setBuildMenu(null);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setBuildMenu(null); };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
-  }, [buildMenu]);
-
   const handleCardClick = (e: MouseEvent<HTMLElement>) => {
     if (!it.canTick) return;
     const target = e.target as HTMLElement | null;

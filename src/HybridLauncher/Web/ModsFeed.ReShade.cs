@@ -433,17 +433,26 @@ internal static partial class ModsFeed
 
     static void WatchReShadeInstall()
     {
-        _rsWatch?.Dispose();
-        var before = Target is { } d ? Core.Mods.ReShade.Detect(d)?.Version : null;
+        var watchDir = Target;
+        if (watchDir is null) return;
+        var before = Core.Mods.ReShade.Detect(watchDir)?.Version;
         int ticks = 0;
-        _rsWatch = new System.Threading.Timer(_ =>
+        lock (WatchLock)
         {
-            if (++ticks > 200 || !_open || G is null) { _rsWatch?.Dispose(); _rsWatch = null; return; }
-            var now = Target is { } dir ? Core.Mods.ReShade.Detect(dir)?.Version : null;
-            if (now == before) return;
-            _rsWatch?.Dispose(); _rsWatch = null;
-            WebFeeds.Later("mods.rs", () => { RefreshAll(); if (G is { } gg) GameFeed.RefreshMods(gg.Id); OptiFeed.Changed(); });
-        }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+            _rsWatch?.Dispose();
+            _rsWatch = new System.Threading.Timer(_ =>
+            {
+                if (++ticks > 200 || !_open)
+                {
+                    lock (WatchLock) { _rsWatch?.Dispose(); _rsWatch = null; }
+                    return;
+                }
+                var now = Core.Mods.ReShade.Detect(watchDir)?.Version;
+                if (now == before) return;
+                lock (WatchLock) { _rsWatch?.Dispose(); _rsWatch = null; }
+                WebFeeds.Later("mods.rs", () => { RefreshAll(); if (G is { } gg) GameFeed.RefreshMods(gg.Id); OptiFeed.Changed(); });
+            }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+        }
     }
 
     static async Task RemoveReShadeAsync()

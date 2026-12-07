@@ -92,7 +92,11 @@ internal static class WebTheme
         var palette = Palettes.Get(AppState.Settings.Palette);
         // As CSS gradients (BackdropPainter.Css): drawn by the browser at full resolution, no stretched noise.
         o["backdrop"] = null;
-        var baseColor = palette.Key == "TotalDark" ? Windows.UI.Color.FromArgb(255, 0, 0, 0) : Windows.UI.Color.FromArgb(255, 22, 22, 27);
+        var baseColor = palette.Key == "TotalDark"
+            ? Windows.UI.Color.FromArgb(255, 0, 0, 0)
+            : palette.Backdrop is { } bd
+                ? bd.Bottom
+                : Windows.UI.Color.FromArgb(255, 22, 22, 27);
         o["backdropBase"] = $"rgb({baseColor.R},{baseColor.G},{baseColor.B})";
         o["backdropTint"] = BackdropPainter.Css(BackdropPainter.For(palette), baseColor);
         // The app's fixed tints (section icons) and their faint washes, as the palette left them (Palettes.ApplyResources).

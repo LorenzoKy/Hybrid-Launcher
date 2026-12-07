@@ -119,7 +119,9 @@ export function BpDownloads({ onOpenOwned }: { onOpenOwned: (id: string) => void
                       x: job.queued ? { label: tx("Start Now"), run: () => fire("dl.startNow", { id: job.id }) }
                         : job.state === "paused" ? { label: tx("Resume"), run: () => fire("dl.resume", { id: job.id }) }
                         : { label: tx("Pause"), run: () => fire("dl.pause", { id: job.id }) },
-                    }) : undefined}
+                    }) : padActions({
+                      x: { label: job.launcherLabel || tx("Open"), run: () => fire("dl.launcher", { id: job.id }) },
+                    })}
                   >
                     {job.cover ? <img src={job.cover} alt="" className="bp-dl2-cover" /> : <span className="bp-dl2-cover blank" />}
                     <div className="bp-dl2-job-copy">
@@ -131,12 +133,12 @@ export function BpDownloads({ onOpenOwned }: { onOpenOwned: (id: string) => void
                         <span style={{ width: `${Math.round(job.fraction * 100)}%` }} />
                       </div>
                       <div className="bp-dl2-job-meta">
-                        <span>{job.queued ? tx("Waiting") : job.speed || job.stateText}</span>
-                        {job.left && <span>{ftx("{0} left", job.left)}</span>}
+                        <span>{job.queued ? tx("Waiting") : (job.speed && job.speed !== "—" ? job.speed : job.stateText)}</span>
+                        {job.left && job.left !== "—" && <span>{ftx("{0} left", job.left)}</span>}
                         <span className="ellipsis">{job.words}</span>
                       </div>
                     </div>
-                    {job.direct && (
+                    {job.direct ? (
                       <div className="bp-dl2-job-acts">
                         {job.queued ? (
                           <button type="button" className="bp-chip-btn primary" onClick={() => { playBpSound("select"); fire("dl.startNow", { id: job.id }); }}>{tx("Start Now")}</button>
@@ -146,6 +148,13 @@ export function BpDownloads({ onOpenOwned }: { onOpenOwned: (id: string) => void
                           <button type="button" className="bp-chip-btn" onClick={() => { playBpSound("select"); fire("dl.pause", { id: job.id }); }}>{tx("Pause")}</button>
                         )}
                         <button type="button" className="bp-chip-btn" onClick={() => { playBpSound("back"); fire("dl.cancel", { id: job.id }); }}>{tx("Cancel")}</button>
+                      </div>
+                    ) : (
+                      <div className="bp-dl2-job-acts">
+                        {job.launcherLabel && (
+                          <button type="button" className="bp-chip-btn" onClick={() => { playBpSound("select"); fire("dl.launcher", { id: job.id }); }}>{job.launcherLabel}</button>
+                        )}
+                        <button type="button" className="bp-chip-btn" onClick={() => { playBpSound("back"); fire("dl.remove", { id: job.id }); }}>{t("stopFollowing")}</button>
                       </div>
                     )}
                   </div>

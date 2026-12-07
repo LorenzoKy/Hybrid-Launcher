@@ -1,6 +1,6 @@
 // The web pages. Each page is made the first time it is shown and then kept: going from one to the other, or back to one,
 // only changes which shows (the snappy rule "a return never rebuilds"), and each keeps its scroll where it was left.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fire, routeAt, useStore } from "./bridge";
 import { ContextMenu } from "./components/ContextMenu";
 import { CustomizeModal } from "./components/CustomizeModal";
@@ -14,8 +14,6 @@ import { ToastStack } from "./components/ToastStack";
 import { ModJobBar } from "./components/ModJobBar";
 import { TooltipHost } from "./components/TooltipHost";
 import { Downloads } from "./pages/Downloads";
-import { Game } from "./pages/Game";
-import { GameFluent } from "./pages/GameFluent";
 import { GameShadcn } from "./pages/GameShadcn";
 import { Home } from "./pages/Home";
 import { Modals } from "./components/Modal";
@@ -26,11 +24,16 @@ import { Library } from "./pages/Library";
 import { ModsHub } from "./pages/ModsHub";
 import { Profile } from "./pages/Profile";
 import { Settings } from "./pages/Settings";
-import { BigPicture } from "./bigpicture/BigPicture";
-import { BpProperties } from "./bigpicture/BpProperties";
 import { initBpAudio, playBpSound } from "./bigpicture/bpAudio";
 import { measureShow } from "./timing";
 import { onScaleChange, pageWidth } from "./scale";
+
+const Game = lazy(() => import("./pages/Game").then((m) => ({ default: m.Game })));
+const GameFluent = lazy(() => import("./pages/GameFluent").then((m) => ({ default: m.GameFluent })));
+const loadBigPicture = () => import("./bigpicture/BigPicture");
+const loadBpProperties = () => import("./bigpicture/BpProperties");
+const BigPicture = lazy(() => loadBigPicture().then((m) => ({ default: m.BigPicture })));
+const BpProperties = lazy(() => loadBpProperties().then((m) => ({ default: m.BpProperties })));
 
 // Which drawing of the game page: the build's VITE_GAME_STYLE (fluent, shadcn or classic), or ?style= in the browser.
 const gameStyle = new URLSearchParams(location.search).get("style") ?? (import.meta.env.VITE_GAME_STYLE as string | undefined) ?? "shadcn";
@@ -85,6 +88,12 @@ export function App() {
   useEffect(() => {
     if (!ready) return;
     initBpAudio();
+    // Preload Big Picture chunks during idle time after initial Desktop paint so opening BP stays instant.
+    const id = window.setTimeout(() => {
+      void loadBigPicture();
+      void loadBpProperties();
+    }, 2500);
+    return () => window.clearTimeout(id);
   }, [ready]);
 
   useEffect(() => {
@@ -125,19 +134,25 @@ export function App() {
           {made.has("hardware") && <Hardware active={route === "hardware"} />}
           {made.has("profile") && <Profile active={route === "profile"} />}
           {made.has("settings") && <Settings active={route === "settings"} />}
-          {made.has("game") && (gameStyle === "classic" ? <Game active={route === "game"} /> : gameStyle === "shadcn" ? <GameShadcn active={route === "game"} /> : <GameFluent active={route === "game"} />)}
+          {made.has("game") && (
+            gameStyle === "shadcn"
+              ? <GameShadcn active={route === "game"} />
+              : <Suspense fallback={<div className="center-pad"><div className="spinner" /></div>}>
+                  {gameStyle === "classic" ? <Game active={route === "game"} /> : <GameFluent active={route === "game"} />}
+                </Suspense>
+          )}
           {made.has("home") && <Home active={route === "home"} />}
           <ScrollToTop stageRef={stageRef} route={route} routeId={routeId} />
         </main>
       </div>
-      {bigPicture && <BigPicture />}
+      {bigPicture && <Suspense fallback={null}><BigPicture /></Suspense>}
       <ContextMenu />
       <FiltersPopover />
       <FriendsModal />
       <ToastStack />
       <ModJobBar bigPicture={bigPicture} />
       <TooltipHost bigPicture={bigPicture} />
-      {bigPicture ? <BpProperties /> : <Properties />}
+      {bigPicture ? <Suspense fallback={null}><BpProperties /></Suspense> : <Properties />}
       <CustomizeModal />
       <FeaturePicker />
       <Modals />

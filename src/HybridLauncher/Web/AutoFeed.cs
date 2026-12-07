@@ -96,8 +96,9 @@ internal static class AutoFeed
         _open = true;
         if (!Is(id))
         {
-            _cts.Cancel();
+            var oldCts = _cts;
             _cts = new();
+            try { oldCts.Cancel(); oldCts.Dispose(); } catch { }
             _gameId = id;
             _facts = null;
             _plan = null;

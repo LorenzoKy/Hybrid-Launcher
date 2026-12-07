@@ -9,7 +9,7 @@
     <AssemblyName>HybridLauncher</AssemblyName>
     <Product>Hybrid Launcher</Product>
     <Version>3.0.0</Version>
-    <InformationalVersion>3.0.0-rc.11</InformationalVersion>
+    <InformationalVersion>3.0.0-rc.12</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
@@ -62,8 +62,16 @@
     <TrimmerRootAssembly Include="Newtonsoft.Json" />
   </ItemGroup>
 
-  <!-- The web pages (Library, Downloads) are a React app in ..\HybridLauncher.Web: built into wwwroot\ before the app, only when
-       its sources changed. Needs Node.js (npm) on the PC that builds; the packages are installed the first time. -->
+  <!-- Drop unused WPF and WinForms WebView2 wrappers added unconditionally by Microsoft.Web.WebView2's NuGet targets:
+       Hybrid Launcher 3.0 uses only Microsoft.Web.WebView2.Core on a plain Win32 HWND, and the WPF wrapper triggers MSB3277. -->
+  <Target Name="RemoveUnusedWebView2Wrappers" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The web UI (Desktop, Big Picture, achievement pop-ups) is a React app in ..\HybridLauncher.Web: built into wwwroot\ before
+       the app, only when its sources changed. Needs Node.js (npm) on the PC that builds; the packages are installed the first time. -->
   <PropertyGroup>
     <WebPagesDir>$(MSBuildThisFileDirectory)..\HybridLauncher.Web\</WebPagesDir>
   </PropertyGroup>

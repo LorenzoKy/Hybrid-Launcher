@@ -65,8 +65,10 @@ internal sealed class OverlayHost
         {
             var env = await WebHost.EnvironmentAsync();
             // DirectComposition: a device, a target for the window (topmost in its own visual tree) and the visual the browser draws into.
-            DCompositionCreateDevice(IntPtr.Zero, typeof(IDCompositionDevice).GUID, out var dev);
-            _device = (IDCompositionDevice)dev;
+            var iid = typeof(IDCompositionDevice).GUID;
+            Check(DCompositionCreateDevice(IntPtr.Zero, in iid, out var devPtr));
+            try { _device = (IDCompositionDevice)Marshal.GetObjectForIUnknown(devPtr); }
+            finally { if (devPtr != IntPtr.Zero) Marshal.Release(devPtr); }
             Check(_device.CreateTargetForHwnd(_hwnd, true, out _target));
             Check(_device.CreateVisual(out _visual));
             Check(_target!.SetRoot(_visual!));
@@ -354,8 +356,8 @@ internal sealed class OverlayHost
     [ComImport, Guid("4d93059d-097b-4651-9a60-f0f25116e2f3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IDCompositionVisual { }
 
-    [DllImport("dcomp.dll", PreserveSig = false)]
-    static extern void DCompositionCreateDevice(IntPtr dxgiDevice, [MarshalAs(UnmanagedType.LPStruct)] Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object device);
+    [DllImport("dcomp.dll")]
+    static extern int DCompositionCreateDevice(IntPtr dxgiDevice, in Guid iid, out IntPtr device);
 
     // ---------- Win32 ----------
 

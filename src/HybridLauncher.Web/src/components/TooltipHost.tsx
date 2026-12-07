@@ -3,9 +3,11 @@
 // restores `title` on pointer leave, and renders a crisp Flyout-consistent tooltip inside viewport bounds.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { toPage } from "../scale";
 
-const DELAY_MS = 1000;
+const DELAY_MS = 1500;
 const PAD = 10;
+const SUPPRESS_SEL = '.hl-fly, .hl-combo, [role="combobox"], [role="listbox"], [role="option"], [role="switch"]';
 
 interface TipState {
   text: string;
@@ -51,6 +53,7 @@ export function TooltipHost({ bigPicture }: { bigPicture: boolean }) {
     const findTitled = (node: EventTarget | null): HTMLElement | null => {
       let cur = node instanceof HTMLElement ? node : null;
       while (cur) {
+        if (cur.matches(SUPPRESS_SEL)) return null;
         const t = cur.getAttribute("title") ?? cur.getAttribute("data-hl-tip");
         if (t && t.trim().length > 0) return cur;
         cur = cur.parentElement;
@@ -70,8 +73,8 @@ export function TooltipHost({ bigPicture }: { bigPicture: boolean }) {
       // Suppress the native OS tooltip cleanly while hovered.
       target.removeAttribute("title");
       target.setAttribute("data-hl-tip", text);
-      lastX = e.clientX;
-      lastY = e.clientY;
+      lastX = toPage(e.clientX);
+      lastY = toPage(e.clientY);
       timer = window.setTimeout(() => {
         timer = 0;
         if (activeEl === target && document.contains(target)) {
@@ -81,8 +84,8 @@ export function TooltipHost({ bigPicture }: { bigPicture: boolean }) {
     };
 
     const onMove = (e: MouseEvent) => {
-      lastX = e.clientX;
-      lastY = e.clientY;
+      lastX = toPage(e.clientX);
+      lastY = toPage(e.clientY);
     };
 
     const onOut = (e: MouseEvent) => {
@@ -123,10 +126,12 @@ export function TooltipHost({ bigPicture }: { bigPicture: boolean }) {
       const el = tipRef.current;
       const w = el ? el.offsetWidth : 220;
       const h = el ? el.offsetHeight : 36;
+      const vw = toPage(window.innerWidth);
+      const vh = toPage(window.innerHeight);
       let left = tip.x + 12;
       let top = tip.y + 18;
-      if (left + w + PAD > window.innerWidth) left = Math.max(PAD, tip.x - w - 10);
-      if (top + h + PAD > window.innerHeight) top = Math.max(PAD, tip.y - h - 12);
+      if (left + w + PAD > vw) left = Math.max(PAD, tip.x - w - 10);
+      if (top + h + PAD > vh) top = Math.max(PAD, tip.y - h - 12);
       setPos({ left: Math.round(left), top: Math.round(top) });
     };
     measure();

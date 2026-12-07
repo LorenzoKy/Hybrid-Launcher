@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fire, useStore } from "../bridge";
+import { flyStack } from "../flyStack";
 import { Glyph } from "../icons";
 import { f, t } from "../strings";
 import type { InboxItem } from "../types";
@@ -16,33 +17,35 @@ export function TitleBar({ paneWidth, paneOpen, compact }: { paneWidth: number; 
 
   const unread = title?.unread ?? 0;
   useEffect(() => {
-    if (prevUnread.current !== null && unread > prevUnread.current && title?.bellVisible) {
+    const grew = prevUnread.current !== null && unread > prevUnread.current && title?.bellVisible;
+    prevUnread.current = unread;
+    if (grew) {
       setSwing(true);
       const id = window.setTimeout(() => setSwing(false), 900);
       return () => window.clearTimeout(id);
     }
-    prevUnread.current = unread;
   }, [unread, title?.bellVisible]);
 
   useEffect(() => {
     if (!inboxOpen) return;
+    const closeInbox = () => {
+      setInboxOpen(false);
+      fire("shell.inbox", { action: "readAll" });
+      fire("shell.inbox", { action: "dropUndo" });
+    };
+    const entry = { close: closeInbox, el: () => bellRef.current };
+    flyStack.push(entry);
     const onDown = (e: MouseEvent) => {
-      if (bellRef.current && !bellRef.current.contains(e.target as Node)) {
-        setInboxOpen(false);
-        fire("shell.inbox", { action: "readAll" });
-        fire("shell.inbox", { action: "dropUndo" });
-      }
+      if (bellRef.current && !bellRef.current.contains(e.target as Node)) closeInbox();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setInboxOpen(false);
-        fire("shell.inbox", { action: "readAll" });
-        fire("shell.inbox", { action: "dropUndo" });
-      }
+      if (e.key === "Escape") closeInbox();
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
     return () => {
+      const idx = flyStack.indexOf(entry);
+      if (idx >= 0) flyStack.splice(idx, 1);
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };

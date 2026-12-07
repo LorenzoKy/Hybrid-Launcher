@@ -173,7 +173,7 @@ export function VersionHistoryModal({
                     )}
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-[28px] font-bold leading-none">{list.length}</span>
+                    <span className="text-f28 font-bold leading-none">{list.length}</span>
                     <span className="text-f14 text-[var(--text2)]">
                       {list.length === 1 ? t("vhUpdateOne") : t("vhUpdatesMany")}
                     </span>
@@ -201,7 +201,7 @@ export function VersionHistoryModal({
                       return (
                         <div key={monthNum} className="flex h-full flex-col items-center justify-end" title={tip}>
                           <div className="w-full rounded-[3px]" style={{ height: h, background: barColor }} />
-                          <span className="mt-1 text-[10.5px] leading-none text-[var(--text3)]">{initial}</span>
+                          <span className="mt-1 text-f10_5 leading-none text-[var(--text3)]">{initial}</span>
                         </div>
                       );
                     })}

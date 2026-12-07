@@ -64,7 +64,7 @@ internal static class GameFeed
         Downloads.Changed += Changed;
         GameUpdater.Changed += Changed;
         AchievementWatcher.Changed += changed => { if (_x.Id.Length > 0) _ = ReadAchievementsAsync(_x); };
-        GameInfo.ArtChanged += id => { if (IsCurrent(id)) _ = ReadArtAsync(_x); };
+        GameInfo.ArtChanged += id => WebFeeds.Later("game.art", () => { if (IsCurrent(id)) _ = ReadArtAsync(_x); });
 
         WebBridge.On("game.play", a => { if (IsCurrent(WebBridge.Str(a, "id"))) LibraryFeed.Launch(_x.Id); });
         WebBridge.On("game.update", a =>
@@ -1013,7 +1013,19 @@ internal static class GameFeed
                 var shots = new JsonArray();
                 foreach (var sc in (store?.Screenshots ?? []).Take(24)) shots.Add((JsonNode)new JsonObject { ["thumb"] = WebFiles.Img(sc.Thumbnail, "media"), ["full"] = WebFiles.Img(sc.Full, "media") });
                 var movies = new JsonArray();
-                foreach (var m in (store?.Movies ?? []).Take(6)) movies.Add((JsonNode)new JsonObject { ["name"] = m.Name, ["thumb"] = WebFiles.Img(m.Thumbnail, "media"), ["hls"] = m.Hls, ["dash"] = m.Dash, ["url"] = $"https://store.steampowered.com/app/{appId}" });
+                foreach (var m in (store?.Movies ?? []).Take(10))
+                    movies.Add((JsonNode)new JsonObject
+                    {
+                        ["name"] = m.Name,
+                        ["thumb"] = WebFiles.Img(m.Thumbnail, "media"),
+                        ["hls"] = m.Hls,
+                        ["dash"] = m.Dash,
+                        ["mp4"] = m.Mp4Max,
+                        ["mp4_480"] = m.Mp4_480,
+                        ["webm"] = m.WebmMax,
+                        ["webm_480"] = m.Webm_480,
+                        ["url"] = $"https://store.steampowered.com/app/{appId}",
+                    });
                 return new JsonObject { ["shots"] = shots, ["movies"] = movies };
             }
             case "requirements":
@@ -1633,7 +1645,8 @@ internal static class GameFeed
 
     static JsonNode Notes(JsonObject a)
     {
-        var g = Game();
+        var gid = WebBridge.Str(a, "gameId");
+        var g = gid.Length > 0 ? AppState.Games.FirstOrDefault(x => x.Id == gid) : Game();
         if (g is null) return new JsonObject { ["items"] = new JsonArray() };
         var s = AppState.Settings.For(g.Id);
         if (s.NoteSections.Count == 0 && s.Notes.Trim().Length > 0)

@@ -7,9 +7,14 @@
   gap: 10px;
 }
 
-/* The tokens also reach the windows put on <body> (Properties). */
+/* The tokens also reach the windows put on <body> (Properties, lightbox, modals). Big Picture is always dark console-style,
+   so pin light ink variables here so selecting Desktop Light theme never renders dark-on-dark text in Big Picture. */
 .bp-root,
-.bp-props-modal {
+.bp-props-modal,
+.bp-modal-backdrop {
+  --text: #f4f6fb;
+  --text2: rgba(255, 255, 255, 0.78);
+  --text3: rgba(255, 255, 255, 0.56);
   --bp-base: color-mix(in srgb, #141620 90%, var(--accent, #e8234a) 10%);
   --bp-surface: color-mix(in srgb, #1a1c28 86%, var(--accent, #e8234a) 8%);
   --bp-surface-hi: color-mix(in srgb, #232636 82%, var(--accentText, #ff7d97) 10%);
@@ -1151,37 +1156,6 @@ body.in-bp * {
 .bp-action-circle:hover {
   background: rgba(255, 255, 255, 0.2);
   border-color: rgba(255, 255, 255, 0.28);
-}
-
-/* ---------- Cards & Widgets ---------- */
-
-.bp-info-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-  gap: 18px;
-  animation: bp-hero-glide 480ms 60ms var(--bp-ease) both;
-}
-
-.bp-info-card {
-  text-align: left;
-  padding: 22px 24px;
-  min-height: 156px;
-  border-radius: 20px;
-  background: rgba(14, 16, 25, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 28px rgba(0, 0, 0, 0.32);
-  color: var(--text, #fff);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-  transition: border-color var(--bp-dur-ui) var(--bp-ease), background var(--bp-dur-ui) var(--bp-ease), transform 300ms var(--bp-ease);
-}
-
-.bp-info-card:hover {
-  border-color: var(--bp-border-accent);
-  background: rgba(22, 26, 39, 0.86);
-  transform: translateY(-2px);
 }
 
 /* ---------- Lower-Stage Game Spotlight & Media Deck ---------- */
@@ -3075,18 +3049,6 @@ body.in-bp * {
 .bp-qam-item-sub.ingame { color: #69e286; }
 .bp-qam-item-meta { font-size: 13.5px; color: rgba(255, 255, 255, 0.56); margin-top: 3px; }
 
-.bp-qam-card {
-  padding: 18px;
-  border-radius: 15px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.bp-qam-card-title { font-size: 19px; font-weight: 700; }
-
 .bp-qam-toggle {
   width: 100%;
   text-align: left;
@@ -4530,22 +4492,6 @@ body.pad-focus .bp-props-modal [data-bp-ring] {
   white-space: nowrap;
   pointer-events: none;
   z-index: 5;
-}
-
-.bp-info-cards {
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 16px;
-}
-
-.bp-info-card {
-  min-height: 126px;
-  padding: 18px 20px;
-  justify-content: flex-start;
-  gap: 12px;
-}
-
-.bp-info-card.bp-info-ach {
-  justify-content: center;
 }
 
 .bp-viz-mod-list {

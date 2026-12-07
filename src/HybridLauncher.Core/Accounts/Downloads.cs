@@ -427,11 +427,15 @@ public static class Downloads
     /// <summary>Pauses a direct download (or takes it out of the queue): what is finished stays on disk, Resume goes on from there.</summary>
     public static void Pause(DownloadJob job)
     {
-        if (!job.Direct || job.State is DownloadState.Done or DownloadState.Failed) return;
-        job.Queued = false;
-        job.Cts?.Cancel();
-        job.State = DownloadState.Paused;
-        job.Speed = 0;
+        if (!job.Direct) return;
+        lock (Jobs)
+        {
+            if (job.State is DownloadState.Done or DownloadState.Failed) return;
+            job.Queued = false;
+            job.Cts?.Cancel();
+            job.State = DownloadState.Paused;
+            job.Speed = 0;
+        }
         Raise();
     }
 
@@ -470,12 +474,18 @@ public static class Downloads
 
     static void Run(DownloadJob job)
     {
-        job.Cts?.Cancel();
-        var cts = job.Cts = new CancellationTokenSource();
-        job.State = DownloadState.Waiting;
-        job.Queued = false;
-        job.Error = null;
-        job.LastBytes = -1;
+        CancellationTokenSource cts;
+        CancellationTokenSource? oldCts;
+        lock (Jobs)
+        {
+            oldCts = job.Cts;
+            oldCts?.Cancel();
+            cts = job.Cts = new CancellationTokenSource();
+            job.State = DownloadState.Waiting;
+            job.Queued = false;
+            job.Error = null;
+            job.LastBytes = -1;
+        }
         Raise();
         var game = job.Source!;
         // The run before this one (a Pause, then Resume at once; StartNow) may still be writing its last chunks: wait for it.
@@ -486,6 +496,7 @@ public static class Downloads
             {
                 try { await previous; } catch { }
             }
+            try { oldCts?.Dispose(); } catch { }
             try
             {
                 cts.Token.ThrowIfCancellationRequested();
@@ -511,11 +522,15 @@ public static class Downloads
                             // appmanifest rewritten and Steam restarted, 2.1-rc.3 audit).
                             if (!IsMine(game.Id)) plan.Finish = null;
                         }
-                        job.Folder = plan.InstallDir;
-                        job.Total = plan.TotalBytes;
-                        job.Done = 0;
-                        job.Error = null;
-                        job.State = DownloadState.Downloading;
+                        lock (Jobs)
+                        {
+                            cts.Token.ThrowIfCancellationRequested();
+                            job.Folder = plan.InstallDir;
+                            job.Total = plan.TotalBytes;
+                            job.Done = 0;
+                            job.Error = null;
+                            job.State = DownloadState.Downloading;
+                        }
                         Raise();
                         // Chunks finish in any order on several threads: the count only goes up.
                         await DirectDownloader.RunAsync(plan, bytes => { lock (job) if (bytes > job.Done) job.Done = bytes; }, cts.Token);
@@ -535,17 +550,25 @@ public static class Downloads
                         // The connection dropped (Wi-Fi, a store server): wait a little and go on where it stopped, like Steam.
                         int wait = attempt * 10;
                         Log.Warn($"Direct download of {game.Name}, try {attempt}: {ex.Message}; again in {wait} s");
-                        job.State = DownloadState.Waiting;
-                        job.Speed = 0;
-                        job.Error = L.F("The connection dropped. Trying again in {0} s…", wait);
+                        lock (Jobs)
+                        {
+                            cts.Token.ThrowIfCancellationRequested();
+                            job.State = DownloadState.Waiting;
+                            job.Speed = 0;
+                            job.Error = L.F("The connection dropped. Trying again in {0} s…", wait);
+                        }
                         Raise();
                         await Task.Delay(TimeSpan.FromSeconds(wait), cts.Token);
                     }
                 }
-                job.State = DownloadState.Done;
-                job.Done = job.Total;
-                job.Speed = 0;
-                job.Error = null;
+                lock (Jobs)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    job.State = DownloadState.Done;
+                    job.Done = job.Total;
+                    job.Speed = 0;
+                    job.Error = null;
+                }
                 Log.Info($"Direct download done: {game.Name} ({job.Folder})");
                 Raise();
                 RaiseInstalled(job);
@@ -559,9 +582,15 @@ public static class Downloads
             catch (Exception ex)
             {
                 Log.Error($"Direct download of {game.Name} failed", ex);
-                job.Error = ex.Message;
-                job.State = DownloadState.Paused;
-                job.Speed = 0;
+                lock (Jobs)
+                {
+                    if (!cts.IsCancellationRequested)
+                    {
+                        job.Error = ex.Message;
+                        job.State = DownloadState.Paused;
+                        job.Speed = 0;
+                    }
+                }
                 Raise();
             }
             finally
@@ -594,7 +623,9 @@ public static class Downloads
             s.DirectInstalls.Add(new DirectInstall
             {
                 Id = game.Id, Store = game.Store, Name = game.Name, InstallDir = plan.InstallDir,
-                Exe = plan.Exe, Args = plan.Args, WorkingDir = plan.WorkingDir, Version = plan.Version, Size = plan.TotalBytes,
+                Exe = plan.Exe, Args = plan.Args, WorkingDir = plan.WorkingDir, Version = plan.Version,
+                Depots = plan.Depots is { Count: > 0 } dep ? new Dictionary<uint, ulong>(dep) : [],
+                Size = plan.TotalBytes,
             });
         }
         SettingsStore.Save();
@@ -723,7 +754,7 @@ public static class Downloads
         if (running)
         {
             if (steamExe is null) return L.T("Steam is running but steam.exe was not found: close Steam and try again.");
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(steamExe, "-shutdown") { UseShellExecute = false }); }
+            try { using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(steamExe, "-shutdown") { UseShellExecute = false }); }
             catch (Exception ex) { return ex.Message; }
             var until = DateTime.UtcNow.AddSeconds(60);
             while (SteamRunning() && DateTime.UtcNow < until) Thread.Sleep(500);
@@ -759,7 +790,7 @@ public static class Downloads
 
         if (running && steamExe is not null)
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(steamExe, "-silent") { UseShellExecute = true }); }
+            try { using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(steamExe, "-silent") { UseShellExecute = true }); }
             catch (Exception ex) { Log.Warn($"Steam restart: {ex.Message}"); }
         }
         Log.Info($"Download cancelled: {job.Name}" + (failed is null ? "" : $" (some files left: {failed})"));

@@ -3,7 +3,6 @@ import { App } from "./App";
 import { callWithFiles, connect, fire } from "./bridge";
 import "./test";
 import { watchStalls } from "./timing";
-import { startTooltips } from "./tooltips";
 import "./styles.css";
 import "./game.css";
 import "./dash.css";
@@ -18,7 +17,6 @@ if (popup) {
   createRoot(document.getElementById("root")!).render(<App />);
   connect();
   watchStalls();
-  startTooltips();
 }
 
 // The browser's own keys that make no sense in an app page (reload, find, print, zoom) do nothing; the app's own shortcuts:
@@ -30,13 +28,34 @@ window.addEventListener("keydown", (e) => {
     fire(e.key === "ArrowLeft" ? "shell.back" : "shell.forward");
     return;
   }
-  if (e.ctrlKey && k === "f") {
-    e.preventDefault();
+  const focusSearch = () => {
     const own = document.querySelector<HTMLInputElement>(".page:not(.hidden) .settings-search input, .page:not(.hidden) input[data-search]");
-    const box = own ?? document.querySelector<HTMLInputElement>(".sidebar input");
-    box?.focus();
-    box?.select();
+    if (own) {
+      own.focus();
+      own.select();
+    } else {
+      window.dispatchEvent(new CustomEvent("hl-focus-sidebar-search"));
+    }
+  };
+  if ((e.ctrlKey || e.metaKey) && k === "f") {
+    e.preventDefault();
+    focusSearch();
     return;
+  }
+  if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector(".bp-root")) {
+    const el = e.target as HTMLElement | null;
+    const editable = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+    if (!editable) {
+      e.preventDefault();
+      focusSearch();
+      return;
+    }
+  }
+  if (e.key === "Escape") {
+    const el = e.target as HTMLElement | null;
+    if (el instanceof HTMLInputElement && el.matches(".settings-search input, input[data-search], .sidebar input")) {
+      el.blur();
+    }
   }
   if (e.key === "F5" || (e.ctrlKey && ["r", "p", "g", "+", "-", "=", "0"].includes(k))) e.preventDefault();
 });

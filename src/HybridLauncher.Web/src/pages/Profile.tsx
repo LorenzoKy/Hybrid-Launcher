@@ -1,5 +1,6 @@
 import { Divider } from "../components/bits";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { FlyItem, FlySep, Flyout } from "../components/Flyout";
 import { call, fire, setEditProfileOpen, useStore } from "../bridge";
 import { Glyph, StoreTile, Trophy } from "../icons";
@@ -19,9 +20,21 @@ export function Profile({ active }: { active: boolean }) {
   const [hideMenu, setHideMenu] = useState<{ id: string; hidden: boolean; fromList: boolean; x: number; y: number } | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!removeId && !listModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (removeId) setRemoveId(null);
+      else if (listModal) setListModal(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [removeId, listModal]);
+
   const openList = async (which: "played" | "weeks" | "progress") => {
-    const res = await call<ProfileListData>("profile.list", { which });
-    setListModal(res);
+    const res = await call<ProfileListData>("profile.list", { which }).catch(() => null);
+    if (res) setListModal(res);
   };
 
   const p = data?.profile ?? null;
@@ -269,9 +282,9 @@ export function Profile({ active }: { active: boolean }) {
 
       <EditProfileModal mode={editMode} />
 
-      {removeId && (
+      {removeId && createPortal(
         <div className="modal-scrim" onClick={(e) => { if (e.target === e.currentTarget) setRemoveId(null); }}>
-          <div className="modal-card" style={{ width: 400 }}>
+          <div className="modal-card" role="dialog" aria-modal="true" style={{ width: 400 }}>
             <h3 style={{ margin: "0 0 8px" }}>{f("removeProfileTitle", removeId.name)}</h3>
             <p className="muted" style={{ margin: "0 0 18px" }}>{t("removeProfileBody")}</p>
             <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
@@ -279,12 +292,13 @@ export function Profile({ active }: { active: boolean }) {
               <button className="btn" onClick={() => setRemoveId(null)}>{t("cancel")}</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {listModal && (
+      {listModal && createPortal(
         <div className="modal-scrim" onClick={(e) => { if (e.target === e.currentTarget) setListModal(null); }}>
-          <div className="modal-card prof-list-modal">
+          <div className="modal-card prof-list-modal" role="dialog" aria-modal="true" aria-label={listModal.title}>
             <div className="row" style={{ marginBottom: 12 }}>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div style={{ fontSize: fs(20), fontWeight: 600 }}>{listModal.title}</div>
@@ -329,7 +343,7 @@ export function Profile({ active }: { active: boolean }) {
                       className="btn flat icon"
                       title={item.hidden ? t("showInMostPlayed") : t("hideFromMostPlayed")}
                       onClick={async () => {
-                        await call("profile.toggleHidden", { id: item.id });
+                        await call("profile.toggleHidden", { id: item.id }).catch(() => {});
                         await openList("played");
                       }}
                     >
@@ -340,7 +354,8 @@ export function Profile({ active }: { active: boolean }) {
               ))}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {hideMenu && (
@@ -349,7 +364,7 @@ export function Profile({ active }: { active: boolean }) {
             glyph={hideMenu.hidden ? "E890" : "ED1A"}
             onSelect={async () => {
               const target = hideMenu;
-              await call("profile.toggleHidden", { id: target.id });
+              await call("profile.toggleHidden", { id: target.id }).catch(() => {});
               if (target.fromList) await openList("played");
             }}
           >

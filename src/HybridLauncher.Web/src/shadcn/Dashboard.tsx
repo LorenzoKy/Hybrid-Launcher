@@ -1,7 +1,8 @@
 // The game page's Home tab (Overview) in the shadcn/ui style: the same sections and data as pages/game/Dashboard.tsx (the app's
 // game.dash / game.section / game.achievements / game.activity calls), drawn with shadcn Card, Button, Tabs and Tailwind classes.
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { call, fire, useStore } from "../bridge";
+import { MediaGallery } from "../components/MediaGallery";
 import { LastSessionPanel } from "../components/PostGameSummary";
 import { ReviewsSection } from "../components/ReviewsSection";
 import { RequirementsCard } from "../components/RequirementsCard";
@@ -57,7 +58,7 @@ function Part({ card, title, extra, children, wash, onToggle }: { card: DashCard
   const tint = TINT[card.id] ?? "#3FC26A";
   const toggle = () => { const next = !isOpen; setOpen(next); card.open = next; onToggle?.(next); fire("game.dashFold", { id: card.id, open: next }); };
   const head = (
-    <div className={cn("flex min-h-8 items-center gap-2.5 cursor-pointer rounded-md px-1 transition-colors hover:bg-white/[.04]", untitled && "min-h-6", media && "justify-end mx-auto w-full max-w-[min(860px,calc(54vh*16/9))]")} onPointerDown={(e) => { if (e.button === 0 && !(e.target as HTMLElement).closest("[data-extra]")) toggle(); }}>
+    <div className={cn("flex min-h-8 items-center gap-2.5 cursor-pointer rounded-md px-1 transition-colors hover:bg-white/[.04]", untitled && "min-h-6", media && "justify-end mx-auto w-full max-w-[min(900px,calc(56vh*16/9))]")} onPointerDown={(e) => { if (e.button === 0 && !(e.target as HTMLElement).closest("[data-extra]")) toggle(); }}>
       {!untitled && (card.id === "achievements" && !flat ? <Trophy size={24} /> : flat && GLYPH[card.id] ? <Tile glyph={GLYPH[card.id]} tint={tint} size={26} /> : null)}
       {!untitled && <span className={cn("grow truncate", flat ? "text-f20 font-semibold" : "text-f19 font-semibold")}>{title ?? card.name}</span>}
       {extra && <span data-extra className="flex items-center">{extra}</span>}
@@ -89,7 +90,7 @@ function Part({ card, title, extra, children, wash, onToggle }: { card: DashCard
           }}
           onClick={toggle}
         >
-          <span className="text-[12.5px] font-semibold uppercase tracking-[0.08em] text-white/95">
+          <span className="text-f12_5 font-semibold uppercase tracking-[0.08em] text-white/95">
             {title ?? card.name}
           </span>
           <span className={cn("text-white/75 opacity-0 transition-[opacity,transform] duration-150 group-hover/card:opacity-100 group-focus-within/card:opacity-100", isOpen && "rotate-180")} title={t("dashFold")}><Glyph code="E70D" size={11} /></span>
@@ -107,154 +108,6 @@ function Part({ card, title, extra, children, wash, onToggle }: { card: DashCard
 
 // ---------- main column ----------
 
-function MediaLightbox({
-  shots,
-  index,
-  onChange,
-  onClose,
-}: {
-  shots: { thumb: string; full: string }[];
-  index: number;
-  onChange: (next: number) => void;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); onClose(); }
-      else if (e.key === "ArrowLeft" && shots.length > 1) { e.preventDefault(); onChange((index - 1 + shots.length) % shots.length); }
-      else if (e.key === "ArrowRight" && shots.length > 1) { e.preventDefault(); onChange((index + 1) % shots.length); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [index, shots.length, onChange, onClose]);
-
-  const shot = shots[index];
-  if (!shot) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-[1500] flex items-center justify-center bg-black/80 p-6 backdrop-blur-md sm:p-10"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("gpScreenshots")}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div className="relative flex max-h-[84vh] max-w-[min(88vw,1340px)] flex-col items-center gap-3 rounded-2xl border border-white/15 bg-[#12131a]/92 p-3 shadow-[0_28px_72px_rgba(0,0,0,0.72)]">
-        <div className="relative flex max-h-[calc(84vh-68px)] w-full items-center justify-center overflow-hidden rounded-xl bg-black/40">
-          <img
-            src={shot.full}
-            alt=""
-            draggable={false}
-            className="max-h-[calc(84vh-68px)] max-w-full rounded-xl object-contain select-none"
-          />
-          {shots.length > 1 && (
-            <>
-              <button
-                type="button"
-                aria-label="Previous screenshot"
-                onClick={() => onChange((index - 1 + shots.length) % shots.length)}
-                className="absolute left-3 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md transition hover:bg-black/85"
-              >
-                <Glyph code="E76B" size={16} />
-              </button>
-              <button
-                type="button"
-                aria-label="Next screenshot"
-                onClick={() => onChange((index + 1) % shots.length)}
-                className="absolute right-3 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md transition hover:bg-black/85"
-              >
-                <Glyph code="E76C" size={16} />
-              </button>
-            </>
-          )}
-        </div>
-        <div className="flex w-full items-center justify-between px-2 text-f13 text-white/75">
-          <span>{t("gpScreenshots")}</span>
-          <div className="flex items-center gap-3">
-            <span>{index + 1} / {shots.length}</span>
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/10 px-3 py-1 text-f12_5 font-medium text-white transition hover:bg-white/20"
-            >
-              <Glyph code="E711" size={11} /> {t("close") || "Close"}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function MediaViewer({ media }: { media: Media }) {
-  type Item = { kind: "movie"; thumb: string; hls: string | null; url: string; name: string } | { kind: "shot"; thumb: string; full: string; shotIdx: number };
-  const items: Item[] = [
-    ...media.movies.map((m) => ({ kind: "movie" as const, thumb: m.thumb, hls: m.hls ?? null, url: m.url, name: m.name })),
-    ...media.shots.map((s, shotIdx) => ({ kind: "shot" as const, thumb: s.thumb, full: s.full, shotIdx })),
-  ];
-  const first = Math.max(0, items.findIndex((i) => i.kind === "shot"));
-  const [at, setAt] = useState(first);
-  const [playing, setPlaying] = useState(false);
-  const [lightboxAt, setLightboxAt] = useState<number | null>(null);
-  const strip = useRef<HTMLDivElement>(null);
-  const cur = items[at];
-  if (!cur) return null;
-  const pick = (i: number) => { setAt(i); setPlaying(items[i].kind === "movie"); };
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="relative mx-auto aspect-video w-full max-w-[min(860px,calc(54vh*16/9))] overflow-hidden rounded-xl bg-black/25 shadow-[0_18px_40px_-22px_rgba(0,0,0,0.75)]">
-        {cur.kind === "movie" && playing && cur.hls ? (
-          <video
-            className="ls-media-video h-full w-full object-cover"
-            key={cur.hls}
-            src={cur.hls}
-            autoPlay
-            controls
-            playsInline
-            onError={() => { setPlaying(false); open(cur.url); }}
-          />
-        ) : cur.kind === "shot" ? (
-          <button
-            type="button"
-            className="group/shot relative block h-full w-full cursor-zoom-in overflow-hidden p-0 text-left"
-            title={t("gpScreenshots")}
-            onClick={() => setLightboxAt(cur.shotIdx)}
-          >
-            <img className="h-full w-full object-cover transition-transform duration-300 group-hover/shot:scale-[1.015]" key={cur.full} decoding="async" src={cur.full} alt="" draggable={false} />
-            <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/60 px-2.5 py-1 text-f12 text-white opacity-0 backdrop-blur-md transition-opacity group-hover/shot:opacity-100">
-              <Glyph code="E740" size={12} />
-            </span>
-          </button>
-        ) : (
-          <>
-            <img className="h-full w-full object-cover" key={cur.thumb} decoding="async" src={cur.thumb} alt="" draggable={false} />
-            <Button variant="glass" size="icon" className="absolute left-1/2 top-1/2 size-14 -translate-x-1/2 -translate-y-1/2 rounded-full" onClick={() => (cur.hls ? setPlaying(true) : open(cur.url))}><Glyph code="E768" size={28} /></Button>
-          </>
-        )}
-      </div>
-      <div className="relative mx-auto w-full max-w-[min(860px,calc(54vh*16/9))]">
-        <div ref={strip} className="flex gap-2 overflow-x-auto px-1 py-1.5">
-          {items.map((it, i) => (
-            <button key={i} className={cn("relative h-[52px] w-[92px] shrink-0 overflow-hidden rounded-lg opacity-72 transition hover:opacity-100", i === at && "opacity-100 ring-2 ring-[var(--accent)]")} onClick={() => pick(i)} title={it.kind === "movie" ? it.name : undefined}>
-              <img className="h-full w-full object-cover" decoding="async" loading="lazy" src={it.thumb} alt="" draggable={false} />
-              {it.kind === "movie" && <span className="absolute inset-0 flex items-center justify-center bg-black/35"><Glyph code="E768" size={14} /></span>}
-            </button>
-          ))}
-        </div>
-        <Button variant="glass" size="icon" className="absolute right-0 top-3.5 size-8 rounded-full" onClick={() => strip.current?.scrollBy({ left: strip.current.clientWidth * 0.8, behavior: "smooth" })}><Glyph code="E76C" size={12} /></Button>
-      </div>
-      {lightboxAt !== null && media.shots.length > 0 && (
-        <MediaLightbox
-          shots={media.shots}
-          index={lightboxAt}
-          onChange={setLightboxAt}
-          onClose={() => setLightboxAt(null)}
-        />
-      )}
-    </div>
-  );
-}
-
 /** The Spotlight modeled after Steam's "In evidenza": gradient top bar, 16:9 capsule beside uppercase metadata, crisp title & calm summary. */
 function Spotlight({ spot, feed }: { spot: Ev; feed: Ev[] }) {
   const tint = KIND_TINT[spot.kind] ?? "#8B94A8";
@@ -266,7 +119,7 @@ function Spotlight({ spot, feed }: { spot: Ev; feed: Ev[] }) {
       <div className="grid cursor-pointer grid-cols-1 gap-4 [@container(min-width:640px)]:[grid-template-columns:minmax(0,304px)_minmax(0,1fr)] [@container(min-width:640px)]:gap-x-5" onClick={() => read()}>
         {spot.image && <img className="aspect-video w-full self-start rounded-[2px] border border-white/[0.08] bg-black/50 object-cover shadow-[0_6px_18px_rgba(0,0,0,0.48)]" decoding="async" src={spot.image} alt="" draggable={false} />}
         <div className="flex min-w-0 flex-col justify-start gap-1.5 pt-0.5 text-[var(--text)]">
-          <div className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text3)]">
+          <div className="flex items-center gap-1.5 text-f11_5 font-semibold uppercase tracking-[0.06em] text-[var(--text3)]">
             <span>{spot.kindName}</span>
             <span>-</span>
             <span>{spot.day}</span>
@@ -556,7 +409,17 @@ function ScoreBox({ color, badge, round, k, v, sub, onClick, wide }: { color: st
 export const ShadcnDashboard = memo(function ShadcnDashboard({ game, onOpenTab }: { game: GameState; onOpenTab: (id: string) => void }) {
   const dashAt = useStore((s) => s.dashAt);
   const [cards, setCards] = useState<DashCard[] | null>(dashCache);
-  useEffect(() => { call<{ cards: DashCard[] }>("game.dash").then((r) => { dashCache = r.cards; setCards(r.cards); }).catch(() => {}); }, [game.id, dashAt]);
+  useEffect(() => {
+    let alive = true;
+    call<{ cards: DashCard[] }>("game.dash")
+      .then((r) => {
+        if (!alive) return;
+        dashCache = r.cards;
+        setCards(r.cards);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [game.id, dashAt]);
   const about = useSection<About>(game.id, "about");
   const media = useSection<Media>(game.id, "media");
   const events = useSection<Events>(game.id, "events");
@@ -576,8 +439,8 @@ export const ShadcnDashboard = memo(function ShadcnDashboard({ game, onOpenTab }
   const part = (c: DashCard): ReactNode => {
     switch (c.id) {
       case "media":
-        if (media === undefined) return <Part key={c.id} card={c}><div className="ls-media-slot"><div className="mx-auto aspect-video w-full max-w-[min(860px,calc(54vh*16/9))] animate-pulse rounded-xl bg-white/5" /></div></Part>;
-        return media && (media.shots.length > 0 || media.movies.length > 0) ? <Part key={c.id} card={c}><div className="ls-media-slot"><MediaViewer media={media} /></div></Part> : null;
+        if (media === undefined) return <Part key={c.id} card={c}><div className="ls-media-slot"><div className="mx-auto aspect-video w-full max-w-[min(900px,calc(56vh*16/9))] animate-pulse rounded-xl bg-white/5" /></div></Part>;
+        return media && (media.shots.length > 0 || media.movies.length > 0) ? <Part key={c.id} card={c}><div className="ls-media-slot"><MediaGallery media={media} /></div></Part> : null;
       case "spotlight":
         return events?.spotlight ? <Part key={c.id} card={c} wash={KIND_TINT[events.spotlight.kind]}><Spotlight spot={events.spotlight} feed={events.items} /></Part> : null;
       case "news": {

@@ -25,9 +25,13 @@ export function FiltersPopover() {
   if (!target || !data) return null;
 
   const set = async (op: string, value?: string, on?: boolean, closeAfter = false) => {
-    await call("shell.setFilter", { list: data.list, op, value: value ?? "", on: !!on });
-    if (closeAfter) openFilterPopover(null);
-    else await load(data.list);
+    try {
+      await call("shell.setFilter", { list: data.list, op, value: value ?? "", on: !!on });
+      if (closeAfter) openFilterPopover(null);
+      else await load(data.list);
+    } catch {
+      /* ignore transient bridge errors */
+    }
   };
 
   const showSection = (kind: "collection" | "launchers" | "sort" | "filters") =>

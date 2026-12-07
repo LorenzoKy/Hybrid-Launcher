@@ -407,7 +407,17 @@ internal static class WebFiles
                 reader.ReadBytes(bytes);
             }
             Directory.CreateDirectory(dir);
-            await File.WriteAllBytesAsync(cached, bytes);
+            var tmp = cached + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await File.WriteAllBytesAsync(tmp, bytes);
+                File.Move(tmp, cached, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(tmp); } catch { }
+                // If another parallel request already placed the cached file, keep returning our bytes cleanly.
+            }
             return (cached, bytes);
         }
         catch (Exception ex)
@@ -417,49 +427,75 @@ internal static class WebFiles
         }
     }
 
-    /// <summary>Serves a GPU-decoded WebM video with proper HTTP Range (206 Partial Content), Content-Length, and non-locking reads.</summary>
+    /// <summary>Serves a GPU-decoded WebM video with proper HTTP Range (206 Partial Content), Content-Length, and non-locking sliced reads.</summary>
     static async Task<CoreWebView2WebResourceResponse> CreateVideoResponseAsync(
         CoreWebView2Environment env, CoreWebView2WebResourceRequest req, string path, string cacheControl)
     {
+        const long MaxRangeChunk = 4 * 1024 * 1024;
         string? rangeHdr = null;
         try { if (req.Headers.Contains("Range")) rangeHdr = req.Headers.GetHeader("Range"); } catch { }
 
-        byte[] all = await Task.Run(() =>
+        var (status, reason, start, end, total, bytes) = await Task.Run(() =>
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var buf = new byte[fs.Length];
-            fs.ReadExactly(buf);
-            return buf;
+            long len = fs.Length;
+            if (len == 0)
+            {
+                if (!string.IsNullOrEmpty(rangeHdr) && rangeHdr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
+                    return (416, "Range Not Satisfiable", 0L, 0L, 0L, Array.Empty<byte>());
+                return (200, "OK", 0L, 0L, 0L, Array.Empty<byte>());
+            }
+
+            if (!string.IsNullOrEmpty(rangeHdr) && rangeHdr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
+            {
+                var spec = rangeHdr[6..].Split(',')[0].Trim();
+                var dash = spec.IndexOf('-');
+                if (dash >= 0)
+                {
+                    long s0 = 0, e0 = len - 1;
+                    bool hasStart = long.TryParse(spec[..dash], out var s);
+                    bool hasEnd = long.TryParse(spec[(dash + 1)..], out var e);
+                    if (hasStart)
+                    {
+                        if (s < 0 || s >= len)
+                            return (416, "Range Not Satisfiable", 0L, 0L, len, Array.Empty<byte>());
+                        s0 = s;
+                        e0 = hasEnd ? Math.Clamp(e, s0, len - 1) : Math.Min(len - 1, s0 + MaxRangeChunk - 1);
+                    }
+                    else if (hasEnd && e > 0)
+                    {
+                        s0 = Math.Max(0, len - e);
+                        e0 = len - 1;
+                    }
+                    else
+                    {
+                        return (416, "Range Not Satisfiable", 0L, 0L, len, Array.Empty<byte>());
+                    }
+                    int sliceLen = (int)(e0 - s0 + 1);
+                    var slice = new byte[sliceLen];
+                    fs.Seek(s0, SeekOrigin.Begin);
+                    fs.ReadExactly(slice);
+                    return (206, "Partial Content", s0, e0, len, slice);
+                }
+            }
+
+            var full = new byte[len];
+            fs.ReadExactly(full);
+            return (200, "OK", 0L, len - 1, len, full);
         });
 
-        long total = all.Length;
-        if (!string.IsNullOrEmpty(rangeHdr) && rangeHdr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
+        if (status == 416)
         {
-            var spec = rangeHdr[6..].Split(',')[0].Trim();
-            var dash = spec.IndexOf('-');
-            if (dash >= 0)
-            {
-                long start = 0, end = total - 1;
-                bool hasStart = long.TryParse(spec[..dash], out var s);
-                bool hasEnd = long.TryParse(spec[(dash + 1)..], out var e);
-                if (hasStart)
-                {
-                    start = Math.Clamp(s, 0, Math.Max(0, total - 1));
-                    end = hasEnd ? Math.Clamp(e, start, total - 1) : total - 1;
-                }
-                else if (hasEnd && e > 0)
-                {
-                    start = Math.Max(0, total - e);
-                    end = total - 1;
-                }
-                int len = (int)Math.Max(0, end - start + 1);
-                var slice = new MemoryStream(all, (int)start, len, writable: false);
-                return env.CreateWebResourceResponse(slice, 206, "Partial Content",
-                    $"Content-Type: video/webm\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {len}\r\nCache-Control: {cacheControl}\r\nAccess-Control-Allow-Origin: https://app.hl");
-            }
+            return env.CreateWebResourceResponse(new MemoryStream(Array.Empty<byte>(), writable: false), 416, reason,
+                $"Content-Range: bytes */{total}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: https://app.hl");
+        }
+        if (status == 206)
+        {
+            return env.CreateWebResourceResponse(new MemoryStream(bytes, writable: false), 206, reason,
+                $"Content-Type: video/webm\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {bytes.Length}\r\nCache-Control: {cacheControl}\r\nAccess-Control-Allow-Origin: https://app.hl");
         }
 
-        return env.CreateWebResourceResponse(new MemoryStream(all, writable: false), 200, "OK",
+        return env.CreateWebResourceResponse(new MemoryStream(bytes, writable: false), 200, reason,
             $"Content-Type: video/webm\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nCache-Control: {cacheControl}\r\nAccess-Control-Allow-Origin: https://app.hl");
     }
 

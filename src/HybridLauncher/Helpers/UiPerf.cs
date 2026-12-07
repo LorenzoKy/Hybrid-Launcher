@@ -128,7 +128,7 @@ public static class UiPerf
             else { idleStops = 0; cpuMark = -1; }
             if (hidden && ms < 5000) { SleepMs(timer, 8); continue; }
             // A UI thread stopped for good: a small dump of every thread's stack next to the log, once per run, to find
-            // where it waits (open it with a debugger, or Tools\windows\minidump-stack-scan.py --all-threads).
+            // where it waits (open it with a debugger or minidump stack scanner).
             if (ms >= 19000 && !_dumped && !App.ShuttingDown)
             {
                 _dumped = true;

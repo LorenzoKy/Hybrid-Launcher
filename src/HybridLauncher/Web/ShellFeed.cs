@@ -52,6 +52,10 @@ internal static class ShellFeed
             ProfileFeed.Shown();
             SettingsFeed.Shown();
         }
+        else if (!string.Equals(WebHost.Route, "downloads", StringComparison.OrdinalIgnoreCase))
+        {
+            DownloadsFeed.Hidden();
+        }
         SyncBpTimer();
         Changed();
     }
@@ -803,7 +807,12 @@ internal static class ShellFeed
             case "launcher":
                 if (f.Launchers.Count == 0) f.Launchers.Add(val);
                 else if (!f.Launchers.Remove(val)) f.Launchers.Add(val);
-                var allKeys = Library.Groups(AppState.VisibleGames.Where(g => !g.NotInstalled)).Select(g => g.Key).ToList();
+                var allKeys = Library.Groups(AppState.VisibleGames.Where(g => !g.NotInstalled))
+                    .Select(g => g.Key)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (f.ShowNotInstalled && OwnedLibrary.IsLoaded)
+                    foreach (var o in OwnedLibrary.NotInstalled())
+                        allKeys.Add("store:" + o.Store);
                 if (allKeys.Count > 0 && allKeys.All(f.Launchers.Contains)) f.Launchers.Clear();
                 break;
             case "sort":

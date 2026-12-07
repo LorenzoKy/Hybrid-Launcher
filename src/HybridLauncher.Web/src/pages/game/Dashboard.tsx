@@ -2,8 +2,9 @@
 // Spotlight, news and updates, the description, requirements, reviews) beside the side column of coloured cards
 // (Achievements, Activity, Mods, Controllers, How long to beat, Scores, Details), in the user's order with the hidden cards
 // out (Customize stays the XAML dialog behind the tab gear) and each card folding as it did, remembered in CollapsedCards.
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { call, fire, useStore } from "../../bridge";
+import { MediaGallery } from "../../components/MediaGallery";
 import { Glyph, PlatinumTrophy, StoreMark, Trophy } from "../../icons";
 import { TechTag } from "../../components/bits";
 import { fs } from "../../scale";
@@ -100,86 +101,6 @@ function Part({ card, title, extra, children, wash }: { card: DashCard; title?: 
 }
 
 // ---------- the main column ----------
-
-/** The trailer and screenshots: one large picture (or the trailer playing) over a strip of thumbnails. */
-function MediaViewer({ media }: { media: Media }) {
-  type Item = { kind: "movie"; thumb: string; hls: string | null; url: string; name: string } | { kind: "shot"; thumb: string; full: string; shotIdx: number };
-  const items: Item[] = [
-    ...media.movies.map((m) => ({ kind: "movie" as const, thumb: m.thumb, hls: m.hls ?? null, url: m.url, name: m.name })),
-    ...media.shots.map((s, shotIdx) => ({ kind: "shot" as const, thumb: s.thumb, full: s.full, shotIdx })),
-  ];
-  // The first screenshot opens the viewer (as XAML shows the picture until the trailer is asked for).
-  const first = Math.max(0, items.findIndex((i) => i.kind === "shot"));
-  const [at, setAt] = useState(first);
-  const [playing, setPlaying] = useState(false);
-  const [lightboxAt, setLightboxAt] = useState<number | null>(null);
-  const strip = useRef<HTMLDivElement>(null);
-  const cur = items[at];
-  useEffect(() => {
-    if (lightboxAt === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); setLightboxAt(null); }
-      else if (e.key === "ArrowLeft" && media.shots.length > 1) { e.preventDefault(); setLightboxAt((lightboxAt - 1 + media.shots.length) % media.shots.length); }
-      else if (e.key === "ArrowRight" && media.shots.length > 1) { e.preventDefault(); setLightboxAt((lightboxAt + 1) % media.shots.length); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [lightboxAt, media.shots.length]);
-  if (!cur) return null;
-  const pick = (i: number) => { setAt(i); setPlaying(items[i].kind === "movie"); };
-  return (
-    <div className="dash-media">
-      <div className="dash-stage">
-        {cur.kind === "movie" && playing && cur.hls ? (
-          <video key={cur.hls} src={cur.hls} autoPlay controls playsInline onError={() => { setPlaying(false); open(cur.url); }} />
-        ) : cur.kind === "shot" ? (
-          <button type="button" className="dash-shot-btn" title={t("gpScreenshots")} onClick={() => setLightboxAt(cur.shotIdx)}>
-            <img key={cur.full} decoding="async" src={cur.full} alt="" draggable={false} />
-            <span className="dash-shot-zoom"><Glyph code="E740" size={12} /></span>
-          </button>
-        ) : (
-          <>
-            <img key={cur.thumb} decoding="async" src={cur.thumb} alt="" draggable={false} />
-            <button className="dash-stage-play" onClick={() => setPlaying(true)}><Glyph code="E768" size={28} /></button>
-          </>
-        )}
-      </div>
-      <div className="dash-strip-wrap">
-        <div className="dash-strip" ref={strip}>
-          {items.map((it, i) => (
-            <button key={i} className={"dash-thumb" + (i === at ? " on" : "")} onClick={() => pick(i)} title={it.kind === "movie" ? it.name : undefined}>
-              <img decoding="async" loading="lazy" src={it.thumb} alt="" draggable={false} />
-              {it.kind === "movie" && <span className="dash-thumb-play"><Glyph code="E768" size={14} /></span>}
-            </button>
-          ))}
-        </div>
-        <button className="dash-strip-next" onClick={() => strip.current?.scrollBy({ left: strip.current.clientWidth * 0.8, behavior: "smooth" })}><Glyph code="E76C" size={12} /></button>
-      </div>
-      {lightboxAt !== null && media.shots[lightboxAt] && (
-        <div className="dash-lightbox" role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) setLightboxAt(null); }}>
-          <div className="dash-lightbox-box">
-            <div className="dash-lightbox-img-wrap">
-              <img src={media.shots[lightboxAt].full} alt="" draggable={false} />
-              {media.shots.length > 1 && (
-                <>
-                  <button type="button" className="dash-lightbox-nav prev" onClick={() => setLightboxAt((lightboxAt - 1 + media.shots.length) % media.shots.length)}><Glyph code="E76B" size={16} /></button>
-                  <button type="button" className="dash-lightbox-nav next" onClick={() => setLightboxAt((lightboxAt + 1) % media.shots.length)}><Glyph code="E76C" size={16} /></button>
-                </>
-              )}
-            </div>
-            <div className="dash-lightbox-foot">
-              <span>{t("gpScreenshots")}</span>
-              <span className="row" style={{ gap: 10 }}>
-                <span>{lightboxAt + 1} / {media.shots.length}</span>
-                <button type="button" className="btn small" onClick={() => setLightboxAt(null)}><Glyph code="E711" size={11} /> {t("close") || "Close"}</button>
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function Spotlight({ spot }: { spot: Ev }) {
   const tint = KIND_TINT[spot.kind] ?? "#8B94A8";
@@ -527,7 +448,7 @@ export const Dashboard = memo(function Dashboard({ game, onOpenTab }: { game: Ga
     switch (c.id) {
       case "media":
         if (media === undefined) return <Part key={c.id} card={c}><div className="dash-stage skeleton" /></Part>;
-        return media && (media.shots.length > 0 || media.movies.length > 0) ? <Part key={c.id} card={c}><MediaViewer media={media} /></Part> : null;
+        return media && (media.shots.length > 0 || media.movies.length > 0) ? <Part key={c.id} card={c}><MediaGallery media={media} /></Part> : null;
       case "spotlight":
         return events?.spotlight ? <Part key={c.id} card={c} wash={KIND_TINT[events.spotlight.kind]}><Spotlight spot={events.spotlight} /></Part> : null;
       case "news": {

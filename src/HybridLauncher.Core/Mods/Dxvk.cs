@@ -185,32 +185,44 @@ public static class Dxvk
     /// The release unpacked under Hybrid Launcher's data (downloaded and unpacked the first time): the folder holding its
     /// x64 and x32 (or x86) folders.
     /// </summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> PrepareLocks = new(StringComparer.OrdinalIgnoreCase);
+
     public static async Task<string> PrepareAsync(DxvkRelease release, IProgress<double>? progress, CancellationToken ct)
     {
         var root = Path.Combine(Dir, release.Flavor.ToString().ToLowerInvariant(), Safe(release.Version));
         var done = Path.Combine(root, ".unpacked");
         if (File.Exists(done) && LayerRoot(root) is { } ready) return ready;
-        var archive = Path.Combine(Dir, "downloads", release.ArchiveName);
-        if (!File.Exists(archive) || release.Size > 0 && new FileInfo(archive).Length != release.Size)
-            await Http.DownloadFileAsync(release.Url, archive, release.Size, progress, ct);
-        var temp = root + ".tmp";
+        var gate = PrepareLocks.GetOrAdd(root, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
         try
         {
-            await ArchiveExtractor.ExtractAsync(archive, temp, ct);
-            if (Directory.Exists(root)) Directory.Delete(root, true);
-            Directory.Move(temp, root);
-        }
-        catch
-        {
-            try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
-            // A broken download is fetched again next time.
+            if (File.Exists(done) && LayerRoot(root) is { } readyNow) return readyNow;
+            var archive = Path.Combine(Dir, "downloads", release.ArchiveName);
+            if (!File.Exists(archive) || release.Size > 0 && new FileInfo(archive).Length != release.Size)
+                await Http.DownloadFileAsync(release.Url, archive, release.Size, progress, ct);
+            var temp = root + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await ArchiveExtractor.ExtractAsync(archive, temp, ct);
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+                Directory.Move(temp, root);
+            }
+            catch
+            {
+                try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
+                // A broken download is fetched again next time.
+                try { File.Delete(archive); } catch { }
+                throw;
+            }
+            var layer = LayerRoot(root) ?? throw new InvalidDataException(L.F("{0} {1}: the archive has no x64 folder.", Name(release.Flavor), release.Version));
+            File.WriteAllText(done, release.Url);
             try { File.Delete(archive); } catch { }
-            throw;
+            return layer;
         }
-        var layer = LayerRoot(root) ?? throw new InvalidDataException(L.F("{0} {1}: the archive has no x64 folder.", Name(release.Flavor), release.Version));
-        File.WriteAllText(done, release.Url);
-        try { File.Delete(archive); } catch { }
-        return layer;
+        finally
+        {
+            gate.Release();
+        }
     }
 
     static string Safe(string s) => string.Concat(s.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));

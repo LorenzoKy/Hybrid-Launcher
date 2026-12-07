@@ -58,9 +58,7 @@ export function ShadcnAuto({ game, info, onOpenTab }: { game: GameState; info: G
   if (a && a.id === game.id && a.missingDir) {
     return (
       <Card className="flex items-start gap-3 rounded-[10px] border-0 p-5" style={{ background: "var(--cardGrad, var(--card))" }}>
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px]" style={{ background: `color-mix(in srgb, ${MY} 16%, rgba(255,255,255,0.03))`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${MY} 32%, transparent)` }}>
-          <Glyph code="E9F5" size={18} style={{ color: MY }} />
-        </span>
+        <Glyph code="E9F5" size={22} className="mt-0.5 shrink-0" style={{ color: MY }} />
         <div><div className="text-f16 font-semibold">{t("auTitle")}</div><div className="mt-1 text-f13 text-[var(--partial)]">{t("auPickExe")}</div></div>
       </Card>
     );
@@ -84,16 +82,7 @@ function Plan({ a, onOpenTab }: { a: AutoState; onOpenTab: (id: string) => void 
       <Card className="flex flex-col gap-3.5 rounded-[10px] border-0 p-5" style={{ background: "var(--cardGrad, var(--card))" }}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-[260px] flex-1 items-center gap-3.5">
-            <span
-              className="flex size-9 shrink-0 items-center justify-center rounded-[10px]"
-              style={{
-                color: `color-mix(in srgb, ${MY} 85%, white)`,
-                background: `color-mix(in srgb, ${MY} 16%, rgba(255,255,255,0.03))`,
-                boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${MY} 32%, transparent)`,
-              }}
-            >
-              <Glyph code="E9F5" size={18} />
-            </span>
+            <Glyph code="E9F5" size={24} className="shrink-0" style={{ color: `color-mix(in srgb, ${MY} 85%, white)` }} />
             <div className="min-w-0 flex-1">
               <h2 className="m-0 text-f18 font-semibold leading-snug text-[var(--text)]">{t("auTitle")}</h2>
               <p className="m-0 mt-1 text-f13 leading-relaxed text-[var(--text2)]">{t("auSub")}</p>

@@ -45,22 +45,43 @@ export function ModJobBar({ bigPicture }: { bigPicture: boolean }) {
   const [ended, setEnded] = useState<ShownMod[]>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const prevMods = useRef<LiveModJob[]>([]);
+  const doneTimers = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => () => {
+    for (const id of doneTimers.current.values()) window.clearTimeout(id);
+    doneTimers.current.clear();
+  }, []);
 
   useEffect(() => {
     const now = mods ?? [];
+    for (const m of now) {
+      const k = `${m.gameId}:${m.kind}`;
+      const existing = doneTimers.current.get(k);
+      if (existing !== undefined) {
+        window.clearTimeout(existing);
+        doneTimers.current.delete(k);
+      }
+    }
     const gone = prevMods.current.filter((p) => !now.some((m) => m.gameId === p.gameId && m.kind === p.kind));
     prevMods.current = now;
     if (gone.length === 0) return;
-    setEnded((e) => [...e.filter((x) => !gone.some((g) => g.gameId === x.gameId)), ...gone.map((g) => ({ ...g, done: true }))]);
-    const timer = window.setTimeout(() => {
-      setEnded((e) => e.filter((x) => !gone.some((g) => g.gameId === x.gameId && g.kind === x.kind)));
-      setDismissed((d) => {
-        const next = new Set(d);
-        for (const g of gone) next.delete(`mod:${g.gameId}:${g.kind}`);
-        return next;
-      });
-    }, DONE_MS);
-    return () => window.clearTimeout(timer);
+    setEnded((e) => [...e.filter((x) => !gone.some((g) => g.gameId === x.gameId && g.kind === x.kind)), ...gone.map((g) => ({ ...g, done: true }))]);
+    for (const g of gone) {
+      const k = `${g.gameId}:${g.kind}`;
+      const prev = doneTimers.current.get(k);
+      if (prev !== undefined) window.clearTimeout(prev);
+      const timer = window.setTimeout(() => {
+        doneTimers.current.delete(k);
+        setEnded((e) => e.filter((x) => !(x.gameId === g.gameId && x.kind === g.kind)));
+        setDismissed((d) => {
+          if (!d.has(`mod:${k}`)) return d;
+          const next = new Set(d);
+          next.delete(`mod:${k}`);
+          return next;
+        });
+      }, DONE_MS);
+      doneTimers.current.set(k, timer);
+    }
   }, [mods]);
 
   // Clear dismissed download keys once those downloads disappear so a future download shows up again.

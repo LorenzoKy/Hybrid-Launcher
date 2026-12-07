@@ -113,6 +113,7 @@ public sealed partial class MainWindow
         {
             AppState.Settings.GameTab = "opti";
             OpenGame(gameId);
+            Web.GameFeed.ShowTab("opti");
         }
     }
 }

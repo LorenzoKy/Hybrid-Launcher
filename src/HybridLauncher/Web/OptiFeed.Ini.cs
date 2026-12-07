@@ -17,29 +17,37 @@ namespace HybridLauncher.Web;
 /// </summary>
 internal static partial class OptiFeed
 {
-    static bool ForkBuild => S.Install?.Channel is OptiChannel.Fork or OptiChannel.Custom;
+    static bool ForkBuildFor(GameSettings s) => s.Install?.Channel is OptiChannel.Fork or OptiChannel.Custom;
 
-    static async Task<JsonNode?> IniAsync(string view, string q)
+    static async Task<JsonNode?> IniAsync(string view, string q, string gameIdArg = "")
     {
-        if (_gameId is null || G is null) return null;
-        var path = IniFile;
-        var settings = S;
-        var title = G.Title;
-        bool fork = ForkBuild;
+        var id = !string.IsNullOrEmpty(gameIdArg) ? gameIdArg : _gameId;
+        if (id is null || AppState.Find(id) is not { } game) return null;
+        var settings = AppState.Settings.For(id);
+        var path = IniFileFor(game, settings);
+        var title = game.Title;
+        bool fork = ForkBuildFor(settings);
         if (view is not ("essentials" or "restart" or "changed" or "all"))
             view = AppState.Settings.IniView switch { "restart" => "restart", "changed" => "changed", var k when k == "all" || k.StartsWith("sec:") => "all", _ => "essentials" };
         return await Task.Run(() =>
         {
             IniDocument? doc = null;
+            string? readError = null;
             if (path is not null)
             {
                 try { doc = IniDocument.Load(path); }
-                catch (Exception ex) { Log.Warn($"Reading {path} failed: {ex.Message}"); }
+                catch (Exception ex)
+                {
+                    readError = ex.Message;
+                    Log.Warn($"Reading {path} failed: {ex.Message}");
+                }
             }
             var o = new JsonObject
             {
+                ["gameId"] = id,
                 ["has"] = doc is not null,
                 ["path"] = path ?? L.T("OptiScaler is not installed"),
+                ["error"] = readError,
                 ["view"] = view,
                 ["profiles"] = Profiles(),
                 ["quick"] = QuickJson(doc, settings, title, fork),
@@ -149,8 +157,8 @@ internal static partial class OptiFeed
         }
         else if (e.Kind == IniValueKind.Bool && numbered is null)
         {
-            bool? def = e.DefaultText?.Trim().ToLowerInvariant() switch { var d when d is not null && d.StartsWith("true") => true, var d when d is not null && d.StartsWith("false") => false, _ => null };
-            bool on = auto ? def == true : e.Value.Equals("true", StringComparison.OrdinalIgnoreCase);
+            bool? def = e.DefaultText?.Trim().ToLowerInvariant() switch { var d when d is not null && (d.StartsWith("true") || d == "1") => true, var d when d is not null && (d.StartsWith("false") || d == "0") => false, _ => null };
+            bool on = auto ? def == true : e.Value.Equals("true", StringComparison.OrdinalIgnoreCase) || e.Value == "1";
             ctl = new JsonObject
             {
                 ["t"] = "switch",
@@ -247,14 +255,17 @@ internal static partial class OptiFeed
         return o;
     }
 
-    static JsonNode? IniFind(string q)
+    static JsonNode? IniFind(string q, string gameIdArg = "")
     {
         q = q.Trim();
-        if (_gameId is null || IniFile is not { } path || q.Length < 2) return new JsonArray();
+        var id = !string.IsNullOrEmpty(gameIdArg) ? gameIdArg : _gameId;
+        if (id is null || AppState.Find(id) is not { } game || q.Length < 2) return new JsonArray();
+        var settings = AppState.Settings.For(id);
+        if (IniFileFor(game, settings) is not { } path) return new JsonArray();
         try
         {
             var doc = IniDocument.Load(path);
-            var taken = QuickEntries(doc, S).Select(t => t.Entry).ToHashSet();
+            var taken = QuickEntries(doc, settings).Select(t => t.Entry).ToHashSet();
             return new JsonArray(doc.Entries
                 .Where(en => !taken.Contains(en) && (FriendlyName(en).Contains(q, StringComparison.CurrentCultureIgnoreCase) || en.Path.Contains(q, StringComparison.OrdinalIgnoreCase)))
                 .Take(30).Select(en => (JsonNode)new JsonObject { ["path"] = en.Path, ["name"] = FriendlyName(en), ["key"] = $"[{en.Section}] {en.Key}" }).ToArray());
@@ -272,34 +283,60 @@ internal static partial class OptiFeed
 
     // ---------- actions ----------
 
-    static bool WriteIniValue(string keyPath, string value)
+    static readonly SemaphoreSlim IniWriteGate = new(1, 1);
+
+    static async Task<bool> WriteIniValueAsync(string gameId, string keyPath, string value)
     {
-        if (IniFile is not { } path) return false;
+        if (AppState.Find(gameId) is not { } game) return false;
+        var settings = AppState.Settings.For(gameId);
+        if (IniFileFor(game, settings) is not { } path) return false;
         var where = keyPath.Split('/', 2);
         if (where.Length != 2) return false;
+        await IniWriteGate.WaitAsync();
         try
         {
-            var doc = IniDocument.Load(path);
-            if (doc.Find(keyPath) is { } now && now.Value.Equals(value, StringComparison.OrdinalIgnoreCase)) return false;
-            if (!doc.Set(where[0], where[1], value)) return false;
-            doc.Save();
-            if (value.Equals("auto", StringComparison.OrdinalIgnoreCase)) S.IniOverrides.Remove(keyPath);
-            else S.IniOverrides[keyPath] = value;
-            SettingsStore.Save();
-            return true;
+            var status = await Task.Run(() =>
+            {
+                var doc = IniDocument.Load(path);
+                if (doc.Find(keyPath) is not { } now) return -1;
+                if (now.Value.Equals(value, StringComparison.OrdinalIgnoreCase)) return 0;
+                if (!doc.Set(where[0], where[1], value)) return -1;
+                doc.Save();
+                return 1;
+            });
+            if (status < 0) return false;
+            bool overridesChanged = false;
+            lock (AppState.Settings)
+            {
+                if (value.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                    overridesChanged = settings.IniOverrides.Remove(keyPath);
+                else if (!settings.IniOverrides.TryGetValue(keyPath, out var existing) || !existing.Equals(value, StringComparison.OrdinalIgnoreCase))
+                {
+                    settings.IniOverrides[keyPath] = value;
+                    overridesChanged = true;
+                }
+            }
+            if (status > 0 || overridesChanged) SettingsStore.Save();
+            return status > 0 || overridesChanged;
         }
         catch (Exception ex)
         {
             App.Window?.ShowError(L.T("Could not save OptiScaler.ini"), ex.Message + (OptiInstaller.RunningGameProcess(Path.GetDirectoryName(path)!) is { } p ? " " + L.F("({0} is running)", p) : ""));
             return false;
         }
+        finally
+        {
+            IniWriteGate.Release();
+        }
     }
 
     /// <summary>What the profile keeps: every key not on Auto, plus the saved choices when the ini is not there.</summary>
-    static Dictionary<string, string> CurrentIniValues()
+    static Dictionary<string, string> CurrentIniValues(string gameId)
     {
-        var values = new Dictionary<string, string>(S.IniOverrides, StringComparer.OrdinalIgnoreCase);
-        if (IniFile is { } path)
+        var game = AppState.Find(gameId);
+        var settings = AppState.Settings.For(gameId);
+        var values = new Dictionary<string, string>(settings.IniOverrides, StringComparer.OrdinalIgnoreCase);
+        if (IniFileFor(game, settings) is { } path)
             foreach (var e in IniDocument.Load(path).Entries)
             {
                 if (IsAuto(e.Value)) values.Remove(e.Path);
@@ -308,17 +345,22 @@ internal static partial class OptiFeed
         return values;
     }
 
-    static async Task<bool> IniDoAsync(string action, string arg)
+    static async Task<bool> IniDoAsync(string action, string arg, string gameId)
     {
+        var game = AppState.Find(gameId);
+        var settings = AppState.Settings.For(gameId);
         switch (action)
         {
             case "iniSet":
             {
                 var eq = arg.IndexOf('=');
-                if (eq > 0) WriteIniValue(arg[..eq], arg[(eq + 1)..]);
+                if (eq > 0) await WriteIniValueAsync(gameId, arg[..eq], arg[(eq + 1)..]);
                 ExtrasChanged();
                 return true;
             }
+            case "iniRefresh":
+                ExtrasChanged();
+                return true;
             case "iniView":
                 if (AppState.Settings.IniView != arg) { AppState.Settings.IniView = arg; SettingsStore.Save(); }
                 return true;
@@ -333,7 +375,7 @@ internal static partial class OptiFeed
                 return true;
             }
             case "quickAdd":
-                if (!QuickExtras(S).Contains(arg, StringComparer.OrdinalIgnoreCase)) QuickExtras(S).Add(arg);
+                if (!QuickExtras(settings).Contains(arg, StringComparer.OrdinalIgnoreCase)) QuickExtras(settings).Add(arg);
                 SettingsStore.Save();
                 ExtrasChanged();
                 return true;
@@ -343,38 +385,36 @@ internal static partial class OptiFeed
                 var bar = arg.IndexOf('|');
                 var slot = bar < 0 ? "" : arg[..bar];
                 var p = bar < 0 ? arg : arg[(bar + 1)..];
-                if (slot.Length > 0) QuickHidden(S).Add(slot);
-                else QuickExtras(S).RemoveAll(x => x.Equals(p, StringComparison.OrdinalIgnoreCase));
+                if (slot.Length > 0) QuickHidden(settings).Add(slot);
+                else QuickExtras(settings).RemoveAll(x => x.Equals(p, StringComparison.OrdinalIgnoreCase));
                 SettingsStore.Save();
                 ExtrasChanged();
                 return true;
             }
             case "quickReset":
-                QuickExtras(S).Clear();
-                QuickHidden(S).Clear();
+                QuickExtras(settings).Clear();
+                QuickHidden(settings).Clear();
                 SettingsStore.Save();
                 ExtrasChanged();
                 return true;
             case "quickScope":
             {
                 bool own = arg == "own";
-                var s = S;
-                if (own == s.QuickPanelOwn) return true;
-                if (own && !s.QuickPanelOwnMade)
+                if (own == settings.QuickPanelOwn) return true;
+                if (own && !settings.QuickPanelOwnMade)
                 {
-                    s.QuickPanelExtras = [.. AppState.Settings.QuickPanelExtras];
-                    s.QuickPanelHidden = new HashSet<string>(AppState.Settings.QuickPanelHidden, StringComparer.OrdinalIgnoreCase);
-                    s.QuickPanelOwnMade = true;
+                    settings.QuickPanelExtras = [.. AppState.Settings.QuickPanelExtras];
+                    settings.QuickPanelHidden = new HashSet<string>(AppState.Settings.QuickPanelHidden, StringComparer.OrdinalIgnoreCase);
+                    settings.QuickPanelOwnMade = true;
                 }
-                s.QuickPanelOwn = own;
+                settings.QuickPanelOwn = own;
                 SettingsStore.Save();
                 ExtrasChanged();
                 return true;
             }
             case "restoreDefaults":
             {
-                if (IniFile is not { } path) return true;
-                var settings = S;
+                if (IniFileFor(game, settings) is not { } path) return true;
                 var snapshot = settings.Install?.DefaultIni is { } d && File.Exists(d) ? d : null;
                 if (!await WebDialogs.ConfirmAsync(L.T("Restore the default settings?"),
                         snapshot is not null
@@ -398,7 +438,7 @@ internal static partial class OptiFeed
             {
                 try
                 {
-                    var values = CurrentIniValues();
+                    var values = await Task.Run(() => CurrentIniValues(gameId));
                     if (values.Count == 0)
                     {
                         App.Window?.ShowInfo(L.T("Every setting is on Auto: change something first, then save it as a profile."));
@@ -410,7 +450,7 @@ internal static partial class OptiFeed
                         var form = await WebDialogs.FormAsync(L.T("Save as a profile"),
                         [
                             WebDialogs.Field("note", "note", L.F("{0} setting(s) that are not on Auto will be saved. Apply them to any game later from Profiles.", values.Count)),
-                            WebDialogs.Field("name", "text", null, G?.Title ?? L.T("My profile"), placeholder: L.T("Profile name")),
+                            WebDialogs.Field("name", "text", null, game?.Title ?? L.T("My profile"), placeholder: L.T("Profile name")),
                         ], L.T("Save"), v => WebDialogs.Val(v, "name").Trim().Length == 0 ? L.T("Give the profile a name.") : null);
                         if (form is null) return true;
                         var name = WebDialogs.Val(form, "name").Trim();
@@ -442,9 +482,8 @@ internal static partial class OptiFeed
             }
             case "profileApply":
             {
-                if (AppState.Settings.IniProfiles.FirstOrDefault(p => p.Name == arg) is not { } profile || G is not { } game) return true;
-                var settings = S;
-                var path = IniFile;
+                if (AppState.Settings.IniProfiles.FirstOrDefault(p => p.Name == arg) is not { } profile || game is null) return true;
+                var path = IniFileFor(game, settings);
                 try
                 {
                     int written = 0;

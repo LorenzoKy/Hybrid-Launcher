@@ -295,11 +295,10 @@ public static class SettingsStore
         s.CollapsedCards = new HashSet<string>(s.CollapsedCards ?? [], StringComparer.OrdinalIgnoreCase);
         s.InboxOff = new HashSet<string>(s.InboxOff ?? [], StringComparer.OrdinalIgnoreCase);
         s.PopupOff = new HashSet<string>(s.PopupOff ?? [], StringComparer.OrdinalIgnoreCase);
-        // 2.1: five themes (Windows, Total Dark, Dark, Gray, Hybrid); every earlier one carries on as Dark (the plain dark
-        // ones), Windows (2.0's own Windows accent, or none saved) or Hybrid.
+        // Themes: Windows, Total Dark, Dark, Gray, Hybrid, Custom ("My colours"). Legacy names map cleanly.
         s.Palette = s.Palette switch
         {
-            "Windows" or "TotalDark" or "Dark" or "Gray" or "Hybrid" => s.Palette,
+            "Windows" or "TotalDark" or "Dark" or "Gray" or "Hybrid" or "Custom" => s.Palette,
             "Graphite" or "Cozy" => "Dark",
             null or "" => "Windows",
             _ => "Hybrid",
@@ -341,6 +340,14 @@ public static class SettingsStore
         s.HiddenFromStats = CI(s.HiddenFromStats);
         s.HiddenCoverTags = CI(s.HiddenCoverTags);
         s.DashboardHidden = CI(s.DashboardHidden);
+        s.DashboardOrder ??= [];
+        s.Accounts ??= new LinkedAccounts();
+        s.OptiForks ??= [];
+        s.OptiFollow ??= [];
+        s.LocalAchievementFolders ??= [];
+        s.HdrRestore ??= [];
+        s.BrightnessRestore ??= [];
+        s.LauncherUpdates = CI(s.LauncherUpdates);
         s.OptiSeen = CI(s.OptiSeen);
         s.UltraPlusSeen = CI(s.UltraPlusSeen);
         s.ModSeen = CI(s.ModSeen);
@@ -382,6 +389,7 @@ public static class SettingsStore
         s.GameLibraries ??= [];
         s.CustomGames ??= [];
         s.DirectInstalls = (s.DirectInstalls ?? []).Where(d => !string.IsNullOrWhiteSpace(d.Id) && !string.IsNullOrWhiteSpace(d.InstallDir)).ToList();
+        foreach (var d in s.DirectInstalls) d.Depots ??= [];
         s.IniProfiles = (s.IniProfiles ?? []).Where(p => !string.IsNullOrWhiteSpace(p.Name)).ToList();
         foreach (var p in s.IniProfiles) p.Values = new Dictionary<string, string>(p.Values ?? [], StringComparer.OrdinalIgnoreCase);
         foreach (var g in s.Games.Values)
@@ -398,6 +406,8 @@ public static class SettingsStore
             }
             g.QuickLinks = (g.QuickLinks ?? []).Where(l => !string.IsNullOrWhiteSpace(l.Path)).ToList();
             g.Notes ??= "";
+            g.NoteSections ??= [];
+            g.ModNotify ??= new ModNotifySettings();
             g.QuickPanelExtras = (g.QuickPanelExtras ?? []).Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             g.QuickPanelHidden = new HashSet<string>(g.QuickPanelHidden ?? [], StringComparer.OrdinalIgnoreCase);
             // Settings from before the flag: a game that had its own panel (or anything in it) keeps it.

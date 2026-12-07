@@ -2,10 +2,10 @@
 // tools to keep. The starting points as rows, then every feature in one list with its switch, and beside them a live preview
 // of a game's page: the launch bar items and the tabs that stay. Leaving a feature out only hides it; Settings → Features opens
 // the sheet again. The same layout and words as the XAML sheet it replaces.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { closeFeatures, fire, useStore } from "../bridge";
-import { Glyph, TrophyGlyph, playPath, Path16 } from "../icons";
-import { TabIcon } from "../pages/Game";
+import { Glyph, TabIcon, TrophyGlyph, playPath, Path16 } from "../icons";
 import { fs } from "../scale";
 
 export interface FeatureSpec {
@@ -48,14 +48,20 @@ export function FeaturePicker() {
     window.addEventListener("hl-features-test", onTest);
     return () => window.removeEventListener("hl-features-test", onTest);
   }, [spec]);
+  const onRef = useRef(on);
+  onRef.current = on;
   useEffect(() => {
     if (!spec) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !spec.firstStart) { e.preventDefault(); done(false); }
+      if (e.key === "Escape" && !spec.firstStart) {
+        e.preventDefault();
+        fire("features.done", { apply: false, on: Array.from(onRef.current) });
+        closeFeatures();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [spec]);
   const match = useMemo(() => spec?.presets.find((p) => same(on, p.on)) ?? null, [spec, on]);
   if (!spec) return null;
   const w = spec.words;
@@ -67,8 +73,8 @@ export function FeaturePicker() {
   const toggle = (id: string) => setOn((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const mix = match ? w.matchFormat.replace("{name}", match.name).replace("{count}", String(on.size)) : w.mix;
 
-  return (
-    <div className="feature-sheet" role="dialog" aria-label={w.title}>
+  return createPortal(
+    <div className="feature-sheet" role="dialog" aria-modal="true" aria-label={w.title}>
       <div className="fp-scroll">
         <div className="fp-card">
           <div className="fp-head">
@@ -155,6 +161,7 @@ export function FeaturePicker() {
           <button className="btn accent" style={{ minWidth: 180, height: 40 }} onClick={() => done(true)}>{w.go}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -154,7 +154,7 @@ export function BannerAmbient({ hero, hasHero }: { hero?: string | null; hasHero
  * (flipped with scaleY(-1)) and captures a crisp single frame for .webm banners so it costs ~0 GPU/CPU per frame.
  */
 export function HeroMirror({ hero, hasHero }: { hero?: string | null; hasHero?: boolean }) {
-  const mayLoop = useStore((s) => s.shell?.window.mayLoop ?? true);
+  const mayLoop = useStore((s) => (s.shell?.window.mayLoop ?? true) && !s.shell?.window.bigPicture && s.route === "game");
   const [ready, setReady] = useState(false);
   const vidRef = useRef<HTMLVideoElement>(null);
   const isVideo = isWebmUrl(hero);
@@ -220,7 +220,7 @@ export function HeroMedia({
   className?: string;
   onError?: () => void;
 }) {
-  const mayLoop = useStore((s) => s.shell?.window.mayLoop ?? true);
+  const mayLoop = useStore((s) => (s.shell?.window.mayLoop ?? true) && !s.shell?.window.bigPicture && s.route === "game");
   const vidRef = useRef<HTMLVideoElement>(null);
   const isVideo = isWebmUrl(src);
 

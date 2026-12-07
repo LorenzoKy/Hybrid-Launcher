@@ -160,7 +160,7 @@ public sealed record Palette(string Key, string Name, string Description, Color?
 public static class Palettes
 {
     /// <summary>
-    /// The looks since 2.1. Windows (the default since 2.1-rc.11) takes the accent colour set in Windows and keeps a trace of
+    /// The looks since 2.1. Hybrid is the default in 3.0; Windows takes the accent colour set in Windows and keeps a trace of
     /// Mica, so the wallpaper's tone shows faintly through a dark window; its colours are read from Windows when applied (see
     /// <see cref="Get"/>), the entry here is only its name. The others paint their own opaque background: Total Dark is pure
     /// black (OLED), Dark a soft near-black, Gray a graphite grey, Hybrid the brand's night crimson.
@@ -171,7 +171,7 @@ public static class Palettes
         new("TotalDark", "Total Dark", "Pure black background, white accent. Best on OLED screens", C(0xEC, 0xEC, 0xF0), C(0x2A, 0x2A, 0x30), (C(0x00, 0x00, 0x00), C(0x00, 0x00, 0x00))),
         new("Dark", "Dark", "Soft near-black background, silver accent", C(0xC9, 0xCE, 0xD6), C(0x5A, 0x60, 0x6A), (C(0x14, 0x14, 0x18), C(0x07, 0x07, 0x09))),
         new("Gray", "Gray", "Graphite grey background, steel blue accent", C(0x8F, 0xB4, 0xE6), C(0x6A, 0x7C, 0x96), (C(0x2B, 0x2D, 0x32), C(0x1B, 0x1C, 0x20))),
-        new("Hybrid", "Hybrid", "Dark background, the logo's red accent", C(0xDE, 0x31, 0x52), C(0xA6, 0x1E, 0x39), (C(0x23, 0x18, 0x1C), C(0x17, 0x11, 0x14))),
+        new("Hybrid", "Hybrid", "Dark background, the logo's red accent", C(0xDE, 0x31, 0x52), C(0xA6, 0x1E, 0x39), (C(0x12, 0x0C, 0x0E), C(0x09, 0x06, 0x08))),
         new("Custom", "My colours", "Your own accent, glow, background and text colours (Settings, Look)", C(0x9A, 0x5C, 0xFF), C(0x8A, 0x4D, 0xFF)),
     ];
 

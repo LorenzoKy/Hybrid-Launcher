@@ -39,12 +39,13 @@ public static class AppInfo
     public static bool SeparateData { get { _ = DataRoot; return !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HL_DATA")); } }
 
     /// <summary>
-    /// A test instance that nobody gave a data folder (2.1.3): a build started from inside a source checkout (bin or dist next
-    /// to a .git folder), or one started for a test (--selftest, HL_SELFTEST_ONLY, HL_PERF, HL_DEMO, HL_SHOTS). It gets
-    /// %TEMP%\HybridLauncher-test through HL_DATA instead of the user's real settings.
-    /// HL_REAL_DATA=1 (3.0.0-rc.4) no longer opens the real folder: it gets a fresh copy of it (%TEMP%\HybridLauncher-realcopy),
-    /// so a test can look at the user's real library and settings while nothing it does reaches them. Ground rule: a test
-    /// instance never writes the user's real data folder.
+    /// A test instance that nobody gave a data folder (2.1.3): a dev build started from inside src\bin of a source checkout,
+    /// or any build started for an automated/agent test (HL_MUTE_SOUNDS=1, --selftest, HL_SELFTEST_ONLY, HL_PERF, HL_DEMO,
+    /// HL_SHOTS). It gets %TEMP%\HybridLauncher-test through HL_DATA instead of the user's real settings.
+    /// Published release candidates under dist\ opened personally by the user (without test flags/env vars) use the real
+    /// %LOCALAPPDATA%\HybridLauncher folder just like a downloaded release.
+    /// HL_REAL_DATA=1 (3.0.0-rc.4) gets a fresh throw-away copy (%TEMP%\HybridLauncher-realcopy) so automated tests can
+    /// inspect real library data without ever writing to the real folder.
     /// </summary>
     static void GuardTestInstance()
     {
@@ -57,14 +58,23 @@ public static class AppInfo
             Environment.SetEnvironmentVariable("HL_DATA", copy);
             return;
         }
-        bool cliTest = Environment.GetCommandLineArgs().Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase))
-            || new[] { "HL_SELFTEST_ONLY", "HL_PERF", "HL_DEMO", "HL_SHOTS" }.Any(v => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(v)));
+        bool cliTest = AgentTest;
         bool test = cliTest;
         if (!test)
             try
             {
-                for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-                    if (Directory.Exists(Path.Combine(dir.FullName, ".git")) && Directory.Exists(Path.Combine(dir.FullName, "src", "HybridLauncher"))) { test = true; break; }
+                var baseFull = Path.GetFullPath(AppContext.BaseDirectory);
+                for (var dir = new DirectoryInfo(baseFull); dir is not null; dir = dir.Parent)
+                {
+                    if (Directory.Exists(Path.Combine(dir.FullName, ".git")) && Directory.Exists(Path.Combine(dir.FullName, "src", "HybridLauncher")))
+                    {
+                        // Published RC builds under <repo>\dist\ opened interactively by the user use the real data folder;
+                        // dev builds under src\ (bin\) always stay isolated in %TEMP%\HybridLauncher-test.
+                        var distRoot = Path.GetFullPath(Path.Combine(dir.FullName, "dist")) + Path.DirectorySeparatorChar;
+                        test = !baseFull.StartsWith(distRoot, StringComparison.OrdinalIgnoreCase);
+                        break;
+                    }
+                }
             }
             catch { }
         if (!test) return;

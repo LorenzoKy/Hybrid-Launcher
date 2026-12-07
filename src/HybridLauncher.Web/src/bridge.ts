@@ -259,13 +259,23 @@ export function testEvent(name: string, data: unknown) {
 
 function onEvent(name: string, data: any) {
   switch (name) {
-    case "route":
+    case "route": {
+      const nextRoute = (data?.route ?? "") as Route;
+      const nextId = (data?.args?.id ?? "") as string;
+      if (state.route === "game" && (nextRoute !== "game" || nextId !== state.routeId)) {
+        window.dispatchEvent(new Event("hl-media-stop"));
+      }
       lastRoute = data?.prepare ? 0 : performance.now();
-      set({ route: (data?.route ?? "") as Route, routeId: (data?.args?.id ?? "") as string, menu: null, filterPopover: null });
+      set({ route: nextRoute, routeId: nextId, menu: null, filterPopover: null });
       break;
-    case "shell":
+    }
+    case "shell": {
+      const prevBp = !!state.shell?.window.bigPicture;
+      const nextBp = !!data?.window?.bigPicture;
+      if (prevBp !== nextBp) window.dispatchEvent(new Event("hl-media-stop"));
       set({ shell: data });
       break;
+    }
     case "shell.toast":
       pushToast(data as ToastItem);
       break;
@@ -389,6 +399,7 @@ function onEvent(name: string, data: any) {
       break;
     case "media.stop":
       document.querySelectorAll("video").forEach((v) => v.pause());
+      window.dispatchEvent(new CustomEvent("hl-media-stop"));
       break;
     case "pad":
       onPad(data);

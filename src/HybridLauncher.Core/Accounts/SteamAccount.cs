@@ -488,6 +488,7 @@ public static class SteamAccount
                 ownerOf[depotId] = foreign.Owner;
             }
         if (depots.Count == 0) throw new InvalidOperationException(L.F("Steam lists no Windows files for {0} that this account can download.", game.Name));
+        plan.Depots = depots.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.Last().Manifest);
 
         var servers = (await s.Content.GetServersForSteamPipe(s.CellId)).Where(x => x.Type is "SteamCache" or "CDN").ToList();
         if (servers.Count == 0) throw new InvalidOperationException(L.T("Steam gave no download servers."));

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { call } from "../bridge";
 import { Glyph } from "../icons";
 import { tx } from "../strings";
@@ -255,7 +256,7 @@ export function BpAddGamePicker({
   const dirs = entries.filter((e) => e.kind === "dir");
   const exes = entries.filter((e) => e.kind === "exe");
 
-  return (
+  return createPortal(
     <div
       className="bp-modal-backdrop bp-picker-backdrop"
       role="dialog"
@@ -469,6 +470,7 @@ export function BpAddGamePicker({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

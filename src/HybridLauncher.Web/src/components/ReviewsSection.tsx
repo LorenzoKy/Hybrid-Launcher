@@ -292,6 +292,7 @@ export function ReviewsSection({ gameId, reviews }: { gameId: string; reviews: R
           <div className="rev-search-box">
             <Glyph code="E721" size={12} />
             <input
+              data-search="true"
               type="search"
               className="rev-search"
               placeholder={t("revSearch")}

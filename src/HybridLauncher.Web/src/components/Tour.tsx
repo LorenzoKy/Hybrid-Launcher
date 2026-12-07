@@ -1,6 +1,7 @@
 // The welcome tour (MainWindow.Tour.cs): a card beside the real part of the window it talks about, one step at a time. The
 // app opens each step's page; the card finds its target on the page by [data-tour] and stays clear of it.
 import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { fire, useStore } from "../bridge";
 import { Glyph } from "../icons";
 import { pageWidth, toPage } from "../scale";
@@ -52,7 +53,7 @@ export function Tour() {
 
   if (!step) return null;
   const welcome = step.index === 0;
-  return (
+  return createPortal(
     <div className="tour-layer">
       {place?.ring && <div className="tour-ring" style={{ left: place.ring.l - 4, top: place.ring.t - 4, width: place.ring.w + 8, height: place.ring.h + 8 }} />}
       <div ref={ref} className={"tour-card" + (welcome ? " welcome" : "")} style={place ? { left: place.left, top: place.top } : { visibility: "hidden" }}>
@@ -68,6 +69,7 @@ export function Tour() {
           <button className="btn accent" onClick={() => fire("tour.move", { by: 1 })}>{step.next}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

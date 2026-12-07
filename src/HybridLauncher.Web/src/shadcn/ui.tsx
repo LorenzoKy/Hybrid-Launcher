@@ -2,7 +2,6 @@
 // Radix for the behaviour, class-variance-authority and Tailwind classes for the look.
 import * as React from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
-import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import * as ProgressPrimitive from "@radix-ui/react-progress";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { Slot } from "@radix-ui/react-slot";
@@ -65,13 +64,10 @@ export const Progress = ({ className, value, ...p }: React.ComponentProps<typeof
   </ProgressPrimitive.Root>
 );
 
-export const TooltipProvider = (p: React.ComponentProps<typeof TooltipPrimitive.Provider>) => <TooltipPrimitive.Provider delayDuration={3000} skipDelayDuration={0} {...p} />;
-export const Tip = ({ text, children }: { text: string; children: React.ReactElement }) => (
-  <TooltipPrimitive.Root delayDuration={3000}>
-    <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-    <TooltipPrimitive.Portal><TooltipPrimitive.Content sideOffset={6} className="hl-tip on sh-root animate-[menu-in_140ms_ease-out] !relative !pointer-events-auto z-[3000]" style={{ transform: "none" }}>{text}</TooltipPrimitive.Content></TooltipPrimitive.Portal>
-  </TooltipPrimitive.Root>
-);
+// Tooltips are unified globally by TooltipHost.tsx (Flyout-styled, 1.5 s delay).
+export const TooltipProvider = ({ children }: { children: React.ReactNode }) => <>{children}</>;
+export const Tip = ({ text, children }: { text: string; children: React.ReactElement<{ title?: string }> }) =>
+  React.cloneElement(children, { title: text });
 
 // Menus, drop-downs and pickers live in components/Flyout.tsx so every menu shares one implementation.
 

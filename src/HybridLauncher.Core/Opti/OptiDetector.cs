@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using HybridLauncher.Core.Net;
 
@@ -146,43 +148,210 @@ public static partial class CompatWiki
     public const string ListUrl = "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List";
     const string WikiBase = "https://github.com/optiscaler/OptiScaler/wiki/";
 
-    static Dictionary<string, string>? _pages;
+    static readonly HashSet<string> Housekeeping = new(StringComparer.Ordinal)
+    {
+        "home", "compatibilitylist", "fsr4compatibilitylist", "installation", "automatedinstallation",
+        "legacyinstallation", "manualinstallation", "simpleinstall", "uninstallation", "updatingoptiscaler",
+        "knownissues", "cltemplate", "fakenvapi", "optifg", "framegenerationoptions", "hudfixincompatible",
+        "unrealenginetweaks", "rtxremixgames", "capcomreenginegames", "compatibilitywithothermodsreshadespecialk",
+        "updateoptiscalerwhenusingdlssenabler", "lumaunrealenginelumaue",
+    };
+
+    static readonly Dictionary<string, string> RomanToArabic = new(StringComparer.Ordinal)
+    {
+        ["ii"] = "2", ["iii"] = "3", ["iv"] = "4", ["v"] = "5", ["vi"] = "6", ["vii"] = "7", ["viii"] = "8",
+        ["ix"] = "9", ["x"] = "10", ["xi"] = "11", ["xii"] = "12", ["xiii"] = "13", ["xiv"] = "14", ["xv"] = "15",
+        ["xvi"] = "16", ["xvii"] = "17", ["xviii"] = "18", ["xix"] = "19", ["xx"] = "20",
+    };
+
+    public sealed class WikiIndex
+    {
+        public Dictionary<string, string> Exact { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string> Plain { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string> Tolerant { get; } = new(StringComparer.Ordinal);
+    }
+
+    static WikiIndex? _index;
     static readonly SemaphoreSlim ListGate = new(1, 1);
 
     // Table rows link with absolute URLs, the sidebar with relative ones (its title sits in a nested div, so group 2 may be empty).
     [GeneratedRegex(@"href=""(?:https://github\.com)?/optiscaler/OptiScaler/wiki/([^""#?/]+)""[^>]*>([^<]*)<", RegexOptions.IgnoreCase)]
     private static partial Regex WikiLink();
 
+    [GeneratedRegex(@"\s*[\(\[][^\)\]]*[\)\]]")]
+    private static partial Regex AnyBrackets();
+
+    [GeneratedRegex(@"(?:^|\s)(?:remastered|remake|hd\s+remaster(?:ed)?|enhanced(?:\s+edition)?|redux|reloaded|19[89]\d|20[0-3]\d)$", RegexOptions.IgnoreCase)]
+    private static partial Regex TrailingReleaseTag();
+
+    [GeneratedRegex(@"\s*(?::|(?:\s+[-–—‐]\s+)|\()\s*")]
+    private static partial Regex SubtitleSep();
+
     /// <summary>The game's page, or the Compatibility List when it has none.</summary>
     public static async Task<string> PageForAsync(string gameName, CancellationToken ct = default) =>
         await SlugForAsync(gameName, ct) is { } slug ? WikiBase + slug : ListUrl;
 
+    /// <summary>
+    /// Tokenizes a game title or wiki slug into canonical lowercase tokens: folds accents (Ragnarök → ragnarok),
+    /// Greek Δ → delta, keeps possessives/acronyms joined (Marvel's → marvels, S.T.A.L.K.E.R. → stalker),
+    /// and normalizes standalone Roman numerals to Arabic digits (Red Dead Redemption II ↔ Red Dead Redemption 2).
+    /// </summary>
+    public static List<string> NormalizeTokens(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        var clean = Media.GameNames.Clean(text);
+        clean = clean.Replace("Δ", " delta ").Replace("δ", " delta ");
+        // Fold diacritics ("Ragnarök" → "Ragnarok").
+        var formD = clean.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(formD.Length);
+        foreach (var ch in formD)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
+            // Apostrophes and dots inside acronyms ("S.T.A.L.K.E.R.", "Marvel's") join letters instead of splitting.
+            if (ch is '\'' or '’' or '.') continue;
+            sb.Append(char.IsLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : ' ');
+        }
+        var raw = sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var tokens = new List<string>(raw.Length);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            var tok = raw[i];
+            if (RomanToArabic.TryGetValue(tok, out var arabic)) tokens.Add(arabic);
+            else if (tok == "i" && i > 0) tokens.Add("1"); // "Part I" → "part 1", but keep leading "I" ("I Am Alive")
+            else tokens.Add(tok);
+        }
+        return tokens;
+    }
+
+    static string CompactKey(string text) => string.Concat(NormalizeTokens(text));
+
+    static string PlainCompactKey(string text)
+    {
+        var stripped = AnyBrackets().Replace(text, " ").Trim();
+        return CompactKey(Media.GameNames.PlainOrClean(stripped));
+    }
+
+    static string TolerantCompactKey(string text)
+    {
+        var s = Media.GameNames.PlainOrClean(AnyBrackets().Replace(text, " ").Trim());
+        s = s.Replace('-', ' ').Replace('‐', ' ').Replace('–', ' ').Replace('—', ' ').Trim();
+        for (int i = 0; i < 3; i++)
+        {
+            var next = TrailingReleaseTag().Replace(s, "").Trim();
+            if (next == s) break;
+            s = next;
+        }
+        return CompactKey(s);
+    }
+
+    /// <summary>Builds the multi-tier lookup index from a list of (slug, optional link text) pairs.</summary>
+    public static WikiIndex BuildIndex(IEnumerable<(string Slug, string? LinkText)> entries)
+    {
+        var index = new WikiIndex();
+        var items = new List<(string Slug, string Decoded, string? Title)>();
+        foreach (var (slug, linkText) in entries)
+        {
+            var decoded = Uri.UnescapeDataString(slug).Replace('-', ' ').Replace('‐', ' ');
+            var exactKey = CompactKey(decoded);
+            if (exactKey.Length == 0 || Housekeeping.Contains(exactKey)) continue;
+            items.Add((slug, decoded, linkText));
+            index.Exact.TryAdd(exactKey, slug);
+            if (!string.IsNullOrWhiteSpace(linkText))
+            {
+                var titleKey = CompactKey(linkText);
+                // Skip generic link texts ("compatibility entry", "this entry") that don't name the page.
+                if (titleKey.Length >= 3 && exactKey.StartsWith(titleKey[..3], StringComparison.Ordinal) && !Housekeeping.Contains(titleKey))
+                    index.Exact.TryAdd(titleKey, slug);
+            }
+        }
+        // Populate lower-priority tiers after Exact is complete so an edition/remaster never overrides an exact original entry.
+        foreach (var (slug, decoded, _) in items)
+        {
+            var plainKey = PlainCompactKey(decoded);
+            if (plainKey.Length >= 3 && !index.Exact.ContainsKey(plainKey))
+                index.Plain.TryAdd(plainKey, slug);
+        }
+        foreach (var (slug, decoded, _) in items)
+        {
+            var tolKey = TolerantCompactKey(decoded);
+            if (tolKey.Length >= 3 && !index.Exact.ContainsKey(tolKey) && !index.Plain.ContainsKey(tolKey))
+                index.Tolerant.TryAdd(tolKey, slug);
+        }
+        return index;
+    }
+
+    /// <summary>
+    /// Matches a game title against the wiki index using strict exact + Roman/Arabic normalization first,
+    /// then edition/bracket-stripped, then year/remaster-tolerant, and finally safe subtitle-only base lookup
+    /// (never prefix-matching a sequel like "Red Dead Redemption 2" onto "Red Dead Redemption").
+    /// </summary>
+    public static string? MatchSlug(string gameName, WikiIndex index)
+    {
+        if (string.IsNullOrWhiteSpace(gameName)) return null;
+
+        // Tier 1: exact normalized match (with Roman ↔ Arabic numeral equivalence and diacritic folding).
+        var exactKey = CompactKey(gameName);
+        if (exactKey.Length == 0) return null;
+        if (index.Exact.TryGetValue(exactKey, out var exact)) return exact;
+
+        // Tier 2: plain (edition / store-tag / bracket stripped) on game name and wiki slug.
+        var plainKey = PlainCompactKey(gameName);
+        if (plainKey.Length > 0)
+        {
+            if (index.Exact.TryGetValue(plainKey, out var plainExact)) return plainExact;
+            if (index.Plain.TryGetValue(plainKey, out var plain)) return plain;
+        }
+        if (index.Plain.TryGetValue(exactKey, out var exactInPlain)) return exactInPlain;
+
+        // Tier 3: trailing year / Remake / Remastered tolerant match on wiki slug (e.g. "God of War" → "God-of-War-2018").
+        if (index.Tolerant.TryGetValue(exactKey, out var tolExact)) return tolExact;
+        if (plainKey.Length > 0 && index.Tolerant.TryGetValue(plainKey, out var tolPlain)) return tolPlain;
+
+        // Tier 4: expansion / DLC subtitle after an explicit separator ("Cyberpunk 2077: Phantom Liberty" → "Cyberpunk-2077").
+        // Never matches numbered sequels ("Red Dead Redemption 2" has no separator before "2", and suffixes starting with
+        // numbers or "part"/"chapter"/"episode" are rejected).
+        var sep = SubtitleSep().Match(Media.GameNames.Clean(gameName));
+        if (sep.Success && sep.Index > 0)
+        {
+            var basePart = Media.GameNames.Clean(gameName)[..sep.Index].Trim();
+            var suffixPart = Media.GameNames.Clean(gameName)[(sep.Index + sep.Length)..].Trim();
+            var baseTokens = NormalizeTokens(basePart);
+            var suffixTokens = NormalizeTokens(suffixPart);
+            bool baseSubstantial = baseTokens.Count >= 2 || baseTokens.Any(t => t.Any(char.IsDigit));
+            bool suffixIsInstallment = suffixTokens.Count > 0 && (
+                suffixTokens[0].All(char.IsDigit)
+                || suffixTokens[0] is "part" or "chapter" or "episode" or "act" or "vol" or "volume");
+            if (baseSubstantial && !suffixIsInstallment)
+            {
+                var baseKey = string.Concat(baseTokens);
+                if (index.Exact.TryGetValue(baseKey, out var baseExact)) return baseExact;
+                if (index.Plain.TryGetValue(baseKey, out var basePlain)) return basePlain;
+                if (index.Tolerant.TryGetValue(baseKey, out var baseTol)) return baseTol;
+            }
+        }
+        return null;
+    }
+
     /// <summary>The wiki page name (still percent-encoded) for the game, or null when the Compatibility List has none.</summary>
     public static async Task<string?> SlugForAsync(string gameName, CancellationToken ct = default)
     {
-        if (_pages is null)
+        if (_index is null)
         {
             await ListGate.WaitAsync(ct);
             try
             {
-                if (_pages is null)
+                if (_index is null)
                 {
                     var html = await Http.GetCachedAsync(ListUrl, "optiscaler-compat.html", TimeSpan.FromHours(24), ct: ct);
                     if (html is null) return null; // offline: try again next time
-                    var pages = new Dictionary<string, string>();
+                    var entries = new List<(string Slug, string? LinkText)>();
                     foreach (Match m in WikiLink().Matches(html))
                     {
                         var slug = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value);
-                        // Slugs are percent-encoded ("Marvels-Spider%E2%80%90Man-2"): decode before matching, keep encoded for the URL.
-                        var slugKey = Detection.ExeLocator.Normalize(Uri.UnescapeDataString(slug));
-                        var titleKey = Detection.ExeLocator.Normalize(System.Net.WebUtility.HtmlDecode(m.Groups[2].Value));
-                        pages.TryAdd(slugKey, slug);
-                        // Skip generic link texts ("compatibility entry", "this entry") that don't name the page.
-                        if (titleKey.Length >= 3 && slugKey.StartsWith(titleKey[..3])) pages.TryAdd(titleKey, slug);
+                        var linkText = System.Net.WebUtility.HtmlDecode(m.Groups[2].Value);
+                        entries.Add((slug, linkText));
                     }
-                    // Wiki housekeeping pages are not games.
-                    foreach (var k in pages.Keys.Where(k => k is "home" or "compatibilitylist" or "fsr4compatibilitylist").ToList()) pages.Remove(k);
-                    _pages = pages;
+                    _index = BuildIndex(entries);
                 }
             }
             finally
@@ -191,15 +360,7 @@ public static partial class CompatWiki
             }
         }
 
-        var key = Detection.ExeLocator.Normalize(gameName);
-        if (key.Length == 0) return null;
-        if (_pages.TryGetValue(key, out var exact)) return exact;
-        if (_pages.TryGetValue(Media.GameNames.Key(gameName), out var plain)) return plain;
-        // "Cyberpunk 2077: Phantom Liberty" vs "Cyberpunk-2077": the page may name less than the game, never more
-        // ("Control" must not open "Control-Resonant").
-        var best = _pages.Where(p => p.Key.Length >= 5 && key.StartsWith(p.Key))
-                         .OrderByDescending(p => p.Key.Length).FirstOrDefault();
-        return best.Value;
+        return MatchSlug(gameName, _index);
     }
 
     /// <summary>The game's wiki page read into fields, or null when it has none. The page's content is cached for three days.</summary>

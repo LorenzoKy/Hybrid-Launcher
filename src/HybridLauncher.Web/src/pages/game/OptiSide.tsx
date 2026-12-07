@@ -197,7 +197,11 @@ export function OptiWikiSection({ gameId }: { gameId: string }) {
   const [wiki, setWiki] = useState<WikiFullData | null>(null);
   useEffect(() => {
     setWiki(null);
-    call<WikiFullData | null>("opti.wiki").then(setWiki).catch(() => {});
+    let alive = true;
+    call<WikiFullData | null>("opti.wiki")
+      .then((r) => { if (alive) setWiki(r); })
+      .catch(() => {});
+    return () => { alive = false; };
   }, [gameId]);
 
   if (!wiki) return <div id="sec-opti-wiki"><Card glyph="E736" tint="#22B8B0" title={t("dashWikisOpti")}><Loading /></Card></div>;
@@ -261,18 +265,21 @@ export function OptiNotesSection({ o }: { o: OptiState }) {
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const lastGame = useRef(o.id);
+  const reqId = useRef(0);
 
   const load = async (channel = "", repo = "", reset = false) => {
+    const seq = ++reqId.current;
     if (reset) setData(null);
     else setBusy(true);
     try {
       const r = await call<NotesFullData | null>("opti.notes", { channel, repo }).catch(() => null);
+      if (seq !== reqId.current) return;
       if (r) {
         setData(r);
         setPicked(null);
       }
     } finally {
-      setBusy(false);
+      if (seq === reqId.current) setBusy(false);
     }
   };
 

@@ -386,14 +386,38 @@ function LibraryBody({ lib, width, height, page }: { lib: LibraryState; width: n
           )}
         </div>
       )}
-      {lib.empty && (
-        <div className="card lib-empty">
-          <span className="lib-empty-ic">
-            <Glyph code="E8F1" size={22} />
-          </span>
-          <div className="lib-empty-msg">{lib.empty}</div>
-        </div>
-      )}
+      {lib.empty && (() => {
+        const hasSearch = !!lib.filter;
+        const hasFilter =
+          lib.toolbar.collection.icon.k !== "oct"
+          || lib.toolbar.launchers.icon.k !== "oct"
+          || lib.toolbar.launchers.value !== t("all")
+          || !!lib.toolbar.filters.badge;
+        return (
+          <div className="card lib-empty">
+            <span className="lib-empty-ic">
+              <Glyph code="E8F1" size={22} />
+            </span>
+            <div className="lib-empty-msg">{lib.empty}</div>
+            {(hasSearch || hasFilter) && (
+              <div className="row" style={{ gap: 8, marginTop: 4 }}>
+                {hasSearch && (
+                  <button type="button" className="btn" onClick={() => fire("shell.search", { text: "" })}>
+                    <Glyph code="E711" size={11} />
+                    <span>{t("clear")}</span>
+                  </button>
+                )}
+                {hasFilter && (
+                  <button type="button" className="btn accent" onClick={() => fire("shell.setFilter", { list: false, op: "reset" })}>
+                    <Glyph code="E777" size={12} />
+                    <span>{t("resetOrderFilters")}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

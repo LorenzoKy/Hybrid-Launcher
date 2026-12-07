@@ -6,8 +6,16 @@ namespace HybridLauncher.Core.Media;
 
 public sealed record StoreScreenshot(string Thumbnail, string Full);
 
-/// <summary>A Steam trailer: Steam streams them (HLS / DASH), there is no plain file any more.</summary>
-public sealed record StoreMovie(string Name, string Thumbnail, string? Hls, string? Dash);
+/// <summary>A Steam trailer: Steam streams most of them via HLS/DASH; older titles may still expose MP4/WebM files.</summary>
+public sealed record StoreMovie(
+    string Name,
+    string Thumbnail,
+    string? Hls,
+    string? Dash,
+    string? Mp4Max = null,
+    string? Mp4_480 = null,
+    string? WebmMax = null,
+    string? Webm_480 = null);
 
 public sealed record StoreLanguage(string Name, bool FullAudio);
 
@@ -86,11 +94,23 @@ public sealed class StoreDetails
         if (d.TryGetProperty("movies", out var ms) && ms.ValueKind == JsonValueKind.Array)
             foreach (var m in ms.EnumerateArray())
             {
-                // Older entries still carry plain mp4 files; newer ones only stream.
-                var hls = S(m, "hls_h264");
-                string? mp4 = m.TryGetProperty("mp4", out var mp) && mp.ValueKind == JsonValueKind.Object ? S(mp, "max") ?? S(mp, "480") : null;
-                if (S(m, "thumbnail") is { } thumb && (hls ?? mp4) is { } src)
-                    movies.Add(new StoreMovie(System.Net.WebUtility.HtmlDecode(S(m, "name") ?? "Trailer"), thumb, src, S(m, "dash_h264")));
+                static string? Https(string? u) => u is null ? null : u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "https://" + u[7..] : u;
+                var hls = Https(S(m, "hls_h264"));
+                var dash = Https(S(m, "dash_h264") ?? S(m, "dash_av1"));
+                string? mp4Max = null, mp4_480 = null, webmMax = null, webm_480 = null;
+                if (m.TryGetProperty("mp4", out var mp) && mp.ValueKind == JsonValueKind.Object)
+                {
+                    mp4Max = Https(S(mp, "max"));
+                    mp4_480 = Https(S(mp, "480"));
+                }
+                if (m.TryGetProperty("webm", out var wm) && wm.ValueKind == JsonValueKind.Object)
+                {
+                    webmMax = Https(S(wm, "max"));
+                    webm_480 = Https(S(wm, "480"));
+                }
+                var thumb = Https(S(m, "thumbnail"));
+                if (thumb is not null && (hls ?? mp4Max ?? mp4_480 ?? webmMax ?? webm_480 ?? dash) is not null)
+                    movies.Add(new StoreMovie(System.Net.WebUtility.HtmlDecode(S(m, "name") ?? "Trailer"), thumb, hls, dash, mp4Max, mp4_480, webmMax, webm_480));
             }
 
         var genres = d.TryGetProperty("genres", out var gs) && gs.ValueKind == JsonValueKind.Array

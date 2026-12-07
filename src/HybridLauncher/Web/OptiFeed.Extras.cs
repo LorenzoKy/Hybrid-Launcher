@@ -13,14 +13,33 @@ namespace HybridLauncher.Web;
 /// </summary>
 internal static partial class OptiFeed
 {
-    static string? IniFile => Target is { } t && File.Exists(Path.Combine(t, "OptiScaler.ini")) ? Path.Combine(t, "OptiScaler.ini") : null;
+    static long _extrasSeq;
+
+    static string? IniFileFor(Game? g, GameSettings? s)
+    {
+        if (g is null || s is null) return null;
+        if (s.Install?.TargetDir is { Length: > 0 } instDir)
+        {
+            var instIni = Path.Combine(instDir, "OptiScaler.ini");
+            if (File.Exists(instIni)) return instIni;
+        }
+        if (Core.Detection.GameScanner.TargetDir(g, s) is { Length: > 0 } targetDir)
+        {
+            var targetIni = Path.Combine(targetDir, "OptiScaler.ini");
+            if (File.Exists(targetIni)) return targetIni;
+        }
+        return null;
+    }
+
+    static string? IniFile => G is { } g ? IniFileFor(g, S) : null;
 
     /// <summary>The keys and the plugins, read off the UI thread (the ini and the folder are files).</summary>
-    static async Task<JsonNode?> ExtrasAsync()
+    static async Task<JsonNode?> ExtrasAsync(string gameIdArg = "")
     {
-        if (_gameId is null || G is null) return null;
-        var path = IniFile;
-        var settings = S;
+        var id = !string.IsNullOrEmpty(gameIdArg) ? gameIdArg : _gameId;
+        if (id is null || AppState.Find(id) is not { } game) return null;
+        var settings = AppState.Settings.For(id);
+        var path = IniFileFor(game, settings);
         return await Task.Run(() =>
         {
             var keys = new JsonArray();
@@ -73,10 +92,10 @@ internal static partial class OptiFeed
         });
     }
 
-    static void ExtrasChanged() => WebFeeds.Send("optiExtras", new JsonObject { ["at"] = DateTime.UtcNow.Ticks });
+    static void ExtrasChanged() => WebFeeds.Send("optiExtras", new JsonObject { ["at"] = Interlocked.Increment(ref _extrasSeq) }, force: true);
 
     /// <summary>The extras' actions; true when the action was one of theirs.</summary>
-    static async Task<bool> ExtrasDoAsync(string action, string arg)
+    static async Task<bool> ExtrasDoAsync(string action, string arg, string gameId)
     {
         switch (action)
         {
@@ -84,19 +103,27 @@ internal static partial class OptiFeed
             {
                 // arg: "Section/Key=value" (value "0x2D", "auto" or "-1").
                 var eq = arg.IndexOf('=');
-                if (eq < 0 || IniFile is not { } path) return true;
+                if (eq < 0 || AppState.Find(gameId) is not { } game) return true;
+                var settings = AppState.Settings.For(gameId);
+                var path = IniFileFor(game, settings);
+                if (path is null) return true;
                 var where = arg[..eq].Split('/', 2);
                 var value = arg[(eq + 1)..];
                 if (where.Length != 2) return true;
                 try
                 {
-                    var doc = IniDocument.Load(path);
-                    if (doc.Set(where[0], where[1], value))
+                    var keyPath = $"{where[0]}/{where[1]}";
+                    bool saved = await Task.Run(() =>
                     {
+                        var doc = IniDocument.Load(path);
+                        if (!doc.Set(where[0], where[1], value)) return false;
                         doc.Save();
-                        var keyPath = $"{where[0]}/{where[1]}";
-                        if (value.Equals("auto", StringComparison.OrdinalIgnoreCase)) S.IniOverrides.Remove(keyPath);
-                        else S.IniOverrides[keyPath] = value;
+                        return true;
+                    });
+                    if (saved)
+                    {
+                        if (value.Equals("auto", StringComparison.OrdinalIgnoreCase)) settings.IniOverrides.Remove(keyPath);
+                        else settings.IniOverrides[keyPath] = value;
                         SettingsStore.Save();
                     }
                 }

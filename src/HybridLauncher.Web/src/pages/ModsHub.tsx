@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { call, fire, useStore } from "../bridge";
 import { Combo, FlyHead, FlyItem, FlyoutHere } from "../components/Flyout";
 import { sized } from "../components/Cover";
 import { Glyph } from "../icons";
+import { fs } from "../scale";
 import { t } from "../strings";
 import "./mods-hub.css";
 
@@ -230,7 +232,11 @@ function ReleaseInspector({
   const [targetGame, setTargetGame] = useState(() => games[0]?.id ?? "");
   useEffect(() => { setIdx(0); }, [sec.id]);
   useEffect(() => {
-    if (!targetGame && games.length > 0) setTargetGame(games[0].id);
+    if (games.length === 0) {
+      if (targetGame) setTargetGame("");
+    } else if (!games.some((g) => g.id === targetGame)) {
+      setTargetGame(games[0].id);
+    }
   }, [games, targetGame]);
 
   const rel = sec.releases[idx] ?? sec.releases[0] ?? null;
@@ -383,11 +389,16 @@ export function ModsHub({ active }: { active: boolean }) {
   const [batch, setBatch] = useState<BatchProgress | null>(null);
   const [resultsOpen, setResultsOpen] = useState(true);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const load = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await call<HubData>("modsHub.load", {});
       if (res) setData(res);
+    } catch (ex) {
+      setLoadError(ex instanceof Error ? ex.message : "Could not load Mods Hub.");
     } finally {
       setLoading(false);
     }
@@ -398,6 +409,8 @@ export function ModsHub({ active }: { active: boolean }) {
     try {
       const res = await call<CatalogData>("modsHub.catalog", { family: "all", force });
       if (res) setCatalog(res);
+    } catch {
+      /* keep previous catalog or empty state without unhandled rejection */
     } finally {
       setCatalogLoading(false);
     }
@@ -766,7 +779,7 @@ export function ModsHub({ active }: { active: boolean }) {
         {batch && (
           <section className="mh-panel">
             <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
-              <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+              <div style={{ fontWeight: 600, fontSize: fs(13.5) }}>
                 {batch.running
                   ? `Working (${batch.current}/${batch.total})${batch.gameTitle ? ` · ${batch.gameTitle}` : ""}`
                   : `Finished (${batch.results.filter((r) => r.ok).length}/${batch.results.length} succeeded)`}
@@ -791,7 +804,7 @@ export function ModsHub({ active }: { active: boolean }) {
             {resultsOpen && batch.results.length > 0 && (
               <div className="mh-results-list">
                 {batch.results.map((r, idx) => (
-                  <div key={`${r.id}-${idx}`} className="row" style={{ gap: 8, fontSize: 13 }}>
+                  <div key={`${r.id}-${idx}`} className="row" style={{ gap: 8, fontSize: fs(13) }}>
                     <Glyph code={r.ok ? "E73E" : "E7BA"} size={13} style={{ color: r.ok ? "#5FD07A" : "#F0A52A" }} />
                     <b>{r.title}</b>
                     <span className="muted">{r.text}</span>
@@ -802,9 +815,19 @@ export function ModsHub({ active }: { active: boolean }) {
           </section>
         )}
 
+        {loadError && !data && (
+          <div className="mh-banner" style={{ borderColor: "rgba(240,165,42,0.4)" }}>
+            <div className="row" style={{ gap: 8, fontSize: fs(13.5) }}>
+              <Glyph code="E7BA" size={14} style={{ color: "#F0A52A" }} />
+              <span>{loadError}</span>
+            </div>
+            <button className="btn small accent" onClick={() => void load()}>Try again</button>
+          </div>
+        )}
+
         {notice && (
           <div className="mh-banner" style={{ borderColor: notice.ok ? "rgba(95,208,122,0.35)" : "rgba(240,165,42,0.4)" }}>
-            <div className="row" style={{ gap: 8, fontSize: 13.5 }}>
+            <div className="row" style={{ gap: 8, fontSize: fs(13.5) }}>
               <Glyph code={notice.ok ? "E73E" : "E7BA"} size={14} style={{ color: notice.ok ? "#5FD07A" : "#F0A52A" }} />
               <span>{notice.text}</span>
             </div>
@@ -821,7 +844,7 @@ export function ModsHub({ active }: { active: boolean }) {
                   <div className="row" style={{ gap: 10 }}>
                     <Glyph code="E896" size={16} style={{ color: "var(--accentText)" }} />
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+                      <div style={{ fontWeight: 700, fontSize: fs(14.5) }}>
                         {updates.length} mod update{updates.length === 1 ? "" : "s"} available
                       </div>
                       <div className="muted small">Update individual games in one click or update everything at once.</div>
@@ -861,7 +884,7 @@ export function ModsHub({ active }: { active: boolean }) {
                   <div className="row" style={{ gap: 10 }}>
                     <Glyph code="E7BA" size={16} style={{ color: "#F0A52A" }} />
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>
+                      <div style={{ fontWeight: 600, fontSize: fs(14) }}>
                         {data.conflicts.length} conflict{data.conflicts.length === 1 ? "" : "s"} across {data.summary.conflictGames} game{data.summary.conflictGames === 1 ? "" : "s"}
                       </div>
                       <div className="muted small">Consolidated here so alerts never flood your screen.</div>
@@ -876,7 +899,7 @@ export function ModsHub({ active }: { active: boolean }) {
                     {data.conflicts.map((c, idx) => (
                       <div key={`${c.gameId}-${c.id}-${idx}`} className="mh-conflict-row">
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, fontSize: 13.5 }}>{c.gameTitle} · <span style={{ color: "#F0A52A" }}>{c.title}</span></div>
+                          <div style={{ fontWeight: 600, fontSize: fs(13.5) }}>{c.gameTitle} · <span style={{ color: "#F0A52A" }}>{c.title}</span></div>
                           <div className="muted small" style={{ marginTop: 2 }}>{c.detail}</div>
                         </div>
                         {c.gameId && (
@@ -896,6 +919,7 @@ export function ModsHub({ active }: { active: boolean }) {
                 <div className="mh-search-wrap">
                   <span className="mh-search-ic"><Glyph code="E721" size={12} /></span>
                   <input
+                    data-search="true"
                     type="search"
                     className="mh-search"
                     value={search}
@@ -1091,6 +1115,7 @@ export function ModsHub({ active }: { active: boolean }) {
                 <div className="mh-search-wrap">
                   <span className="mh-search-ic"><Glyph code="E721" size={12} /></span>
                   <input
+                    data-search="true"
                     type="search"
                     className="mh-search"
                     value={relSearch}
@@ -1423,7 +1448,7 @@ export function ModsHub({ active }: { active: boolean }) {
                         onClick={() => toggleBatchMod(bm.key)}
                       >
                         <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-                          <span style={{ fontWeight: 700, fontSize: 14.5, color: on ? bm.color : "var(--text)" }}>{bm.label}</span>
+                          <span style={{ fontWeight: 700, fontSize: fs(14.5), color: on ? bm.color : "var(--text)" }}>{bm.label}</span>
                           <span className={"mh-check" + (on ? " on" : "")}>{on && <Glyph code="E73E" size={11} />}</span>
                         </div>
                         <div className="muted small" style={{ textAlign: "left" }}>{bm.desc}</div>
@@ -1487,6 +1512,7 @@ export function ModsHub({ active }: { active: boolean }) {
                     <div className="mh-search-wrap" style={{ width: 200 }}>
                       <span className="mh-search-ic"><Glyph code="E721" size={12} /></span>
                       <input
+                        data-search="true"
                         type="search"
                         className="mh-search"
                         value={batchSearch}
@@ -1551,7 +1577,7 @@ export function ModsHub({ active }: { active: boolean }) {
         )}
       </div>
 
-      {confirmRemove && (
+      {confirmRemove && createPortal(
         <div
           className="mh-confirm-backdrop"
           role="dialog"
@@ -1575,7 +1601,8 @@ export function ModsHub({ active }: { active: boolean }) {
               <button type="button" className="btn accent" onClick={() => void confirmRemoveChoice("always")}>Yes, always</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

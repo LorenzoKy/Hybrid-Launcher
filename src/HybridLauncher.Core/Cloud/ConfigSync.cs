@@ -88,11 +88,17 @@ public static class ConfigSync
     public static bool PullAtStart(TimeSpan limit)
     {
         if (!On) return false;
-        using var cts = new CancellationTokenSource(limit);
+        var cts = new CancellationTokenSource(limit);
         try
         {
-            var task = Task.Run(() => PullAsync(cts.Token));
-            if (!task.Wait(limit + TimeSpan.FromMilliseconds(500))) { Log.Warn("Config sync: the cloud did not answer in time, the next start tries again"); return false; }
+            // Keep reloadSettings=false inside PullAsync so a late completion after timeout never swaps SettingsStore.Current under the UI.
+            var task = Task.Run(() => PullAsync(cts.Token, reloadSettings: false));
+            _ = task.ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
+            if (!task.Wait(limit + TimeSpan.FromMilliseconds(500)))
+            {
+                Log.Warn("Config sync: the cloud did not answer in time, the next start tries again");
+                return false;
+            }
             if (!task.Result) return false;
             SettingsStore.Load();
             return true;
@@ -105,7 +111,7 @@ public static class ConfigSync
     }
 
     /// <summary>Takes the cloud's bundle when it changed since the last sync and merges it here. True when settings.json was rewritten.</summary>
-    public static async Task<bool> PullAsync(CancellationToken ct)
+    public static async Task<bool> PullAsync(CancellationToken ct, bool reloadSettings = true)
     {
         if (!Net.NetworkState.IsOnline) return false;
         await Gate.WaitAsync(ct);
@@ -130,7 +136,7 @@ public static class ConfigSync
                     finally { TryDelete(dir); }
                 }
             }
-            if (rewrote) SettingsStore.Load();
+            if (rewrote && reloadSettings) SettingsStore.Load();
             return rewrote;
         }
         finally { Gate.Release(); }
@@ -199,10 +205,12 @@ public static class ConfigSync
     public static void PushAtExit(TimeSpan limit)
     {
         if (!On) return;
+        var cts = new CancellationTokenSource(limit);
         try
         {
-            using var cts = new CancellationTokenSource(limit);
-            Task.Run(() => PushAsync(cts.Token)).Wait(limit + TimeSpan.FromMilliseconds(300));
+            var task = Task.Run(() => PushAsync(cts.Token));
+            _ = task.ContinueWith(_ => cts.Dispose(), TaskScheduler.Default);
+            task.Wait(limit + TimeSpan.FromMilliseconds(300));
         }
         catch (Exception ex) { Log.Warn($"Config sync at exit: {ex.GetBaseException().Message}"); }
     }

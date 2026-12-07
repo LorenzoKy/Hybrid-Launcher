@@ -95,7 +95,7 @@ public static class RunCheck
                 rows.Add(new RunRow(kind, rp.Label, pcLabel, Percent(recRatio), RunTone.Warn));
                 return;
             }
-            allAboveRec = false;
+            if (recPart is not null) allAboveRec = false;
             if (minPart is { } m && pcIndex is { } hv)
             {
                 anyKnown = true;
@@ -269,16 +269,26 @@ public static class RunCheck
         if (string.IsNullOrWhiteSpace(name)) return null;
         var s = Regex.Replace(name.ToLowerInvariant().Replace("™", "").Replace("®", "").Replace("(tm)", "").Replace("(r)", ""), @"\s+", " ");
         Match m;
-        if ((m = Regex.Match(s, @"\bi([3579])[\s-]?(\d{3,5})([a-z]{0,2})\b")).Success)
+        if ((m = Regex.Match(s, @"\bi([3579])[\s-]?(\d{3,5})([a-z]{0,2}\d?)?\b")).Success)
         {
             var num = m.Groups[2].Value;
             var sfx = m.Groups[3].Value.Replace("f", "");
             if (sfx == "kf") sfx = "k";
             return Look($"i{m.Groups[1].Value}-{num}{sfx}") ?? Look($"i{m.Groups[1].Value}-{num}k") ?? Look($"i{m.Groups[1].Value}-{num}");
         }
-        if ((m = Regex.Match(s, @"ultra ?([579]) ?(\d{3})(k|f|kf)?\b")).Success)
+        if ((m = Regex.Match(s, @"ultra ?([579]) ?(\d{3})(k|f|kf|hx|h|v|u)?\b")).Success)
             return Look($"ultra {m.Groups[1].Value} {m.Groups[2].Value}");
-        if ((m = Regex.Match(s, @"ryzen\s*(?:threadripper\s*)?([3579])\s*(?:pro\s*)?(\d{4})\s*(x3d|xt|x|g|ge|f)?\b")).Success)
+        if ((m = Regex.Match(s, @"ryzen\s+z([12])\s*(extreme|go)?\b")).Success)
+        {
+            var suf = m.Groups[2].Value.Length > 0 ? " " + m.Groups[2].Value : "";
+            return Look($"ryzen z{m.Groups[1].Value}{suf}") ?? Look($"ryzen z{m.Groups[1].Value}");
+        }
+        if ((m = Regex.Match(s, @"ryzen\s+ai\s+(max\+?\s*\d{3}|[579]\s*(?:hx\s*)?\d{3})")).Success)
+        {
+            var key = Regex.Replace("ryzen ai " + m.Groups[1].Value, @"\s+", " ").Trim();
+            return Look(key) ?? Look(key.Replace("+", ""));
+        }
+        if ((m = Regex.Match(s, @"ryzen\s*(?:threadripper\s*)?([3579])\s*(?:pro\s*)?(\d{4})\s*(x3d|xt|hx|hs|h|u|x|g|ge|f)?\b")).Success)
         {
             var b = $"ryzen {m.Groups[1].Value} {m.Groups[2].Value}";
             var sfx = m.Groups[3].Value;
@@ -307,7 +317,7 @@ public static class RunCheck
         ["rtx 3080 ti"] = 19.5, ["rtx 3090"] = 20.0, ["rtx 3090 ti"] = 21.5,
         ["rtx 4060"] = 10.6, ["rtx 4060 ti"] = 13.5, ["rtx 4070"] = 17.8, ["rtx 4070 super"] = 20.5, ["rtx 4070 ti"] = 22.5, ["rtx 4070 ti super"] = 24.0,
         ["rtx 4080"] = 28.0, ["rtx 4080 super"] = 28.5, ["rtx 4090"] = 36.0,
-        ["rtx 5050"] = 9.5, ["rtx 5060"] = 13.0, ["rtx 5060 ti"] = 15.5, ["rtx 5070"] = 22.5, ["rtx 5070 ti"] = 28.5, ["rtx 5080"] = 32.5, ["rtx 5090"] = 48.0,
+        ["rtx 5050"] = 9.5, ["rtx 5060"] = 13.0, ["rtx 5060 ti"] = 15.5, ["rtx 5070"] = 22.5, ["rtx 5070 ti"] = 28.5, ["rtx 5070 ti super"] = 30.5, ["rtx 5080"] = 32.5, ["rtx 5090"] = 48.0,
         // AMD
         ["hd 7770"] = 1.2, ["hd 7790"] = 1.5, ["hd 7850"] = 2.0, ["hd 7870"] = 2.4, ["hd 7950"] = 2.8, ["hd 7970"] = 3.2,
         ["r7 260x"] = 1.4, ["r7 265"] = 1.9, ["r7 360"] = 1.4, ["r7 370"] = 1.9, ["r9 270"] = 2.2, ["r9 270x"] = 2.4, ["r9 280"] = 2.8, ["r9 280x"] = 3.1,
@@ -320,11 +330,11 @@ public static class RunCheck
         ["rx 6750 xt"] = 12.8, ["rx 6800"] = 15.5, ["rx 6800 xt"] = 18.5, ["rx 6900 xt"] = 20.0, ["rx 6950 xt"] = 21.5,
         ["rx 7600"] = 10.8, ["rx 7600 xt"] = 11.3, ["rx 7700 xt"] = 17.0, ["rx 7800 xt"] = 19.8, ["rx 7900 gre"] = 22.0, ["rx 7900 xt"] = 26.5, ["rx 7900 xtx"] = 30.0,
         ["rx 9060"] = 13.0, ["rx 9060 xt"] = 15.0, ["rx 9070"] = 24.0, ["rx 9070 xt"] = 26.5,
-        ["vega 8"] = 1.1, ["vega 11"] = 1.3, ["680m"] = 2.4, ["780m"] = 2.8, ["890m"] = 3.6, ["8060s"] = 10.5,
+        ["vega 8"] = 1.1, ["vega 11"] = 1.3, ["680m"] = 2.4, ["760m"] = 2.0, ["780m"] = 2.8, ["880m"] = 3.2, ["890m"] = 3.6, ["8060s"] = 10.5,
         // Intel
         ["hd 520"] = 0.4, ["hd 620"] = 0.45, ["hd 630"] = 0.55, ["uhd 620"] = 0.5, ["uhd 630"] = 0.6, ["uhd 770"] = 0.8, ["iris xe"] = 1.5,
         ["arc a310"] = 2.4, ["arc a380"] = 3.0, ["arc a580"] = 8.0, ["arc a750"] = 9.5, ["arc a770"] = 10.2, ["arc b570"] = 11.0, ["arc b580"] = 12.5,
-        ["arc 140v"] = 3.9, ["arc 140t"] = 3.6,
+        ["arc 130v"] = 3.1, ["arc 140v"] = 3.9, ["arc 140t"] = 3.6,
     };
 
     static readonly Dictionary<string, double> Cpus = new()
@@ -344,9 +354,11 @@ public static class RunCheck
         ["i5-11400"] = 17.0, ["i5-11600k"] = 19.4, ["i7-11700"] = 22.0, ["i7-11700k"] = 24.5, ["i9-11900k"] = 25.5,
         ["i3-12100"] = 14.0, ["i5-12400"] = 19.5, ["i5-12600k"] = 27.5, ["i7-12700"] = 31.0, ["i7-12700k"] = 34.5, ["i9-12900k"] = 41.0,
         ["i3-13100"] = 14.8, ["i5-13400"] = 25.5, ["i5-13500"] = 31.5, ["i5-13600k"] = 38.0, ["i7-13700"] = 39.0, ["i7-13700k"] = 46.5, ["i9-13900k"] = 59.0,
-        ["i5-14400"] = 25.9, ["i5-14600k"] = 39.5, ["i7-14700"] = 47.0, ["i7-14700k"] = 53.5, ["i9-14900k"] = 60.5,
-        ["i5-1135g7"] = 10.0, ["i7-1165g7"] = 10.6, ["i5-1235u"] = 13.5, ["i7-1255u"] = 14.0, ["i7-12700h"] = 27.0, ["i7-13700h"] = 29.0, ["i9-13900h"] = 32.0,
-        ["ultra 5 245"] = 43.0, ["ultra 7 265"] = 59.0, ["ultra 9 285"] = 67.0, ["ultra 7 155"] = 25.0, ["ultra 7 258"] = 21.0,
+        ["i5-14400"] = 25.9, ["i5-14500"] = 32.0, ["i5-14600k"] = 39.5, ["i7-14700"] = 47.0, ["i7-14700k"] = 53.5, ["i9-14900k"] = 60.5,
+        ["i5-1135g7"] = 10.0, ["i7-1165g7"] = 10.6, ["i5-1235u"] = 13.5, ["i5-12450h"] = 16.5, ["i7-1255u"] = 14.0, ["i7-12700h"] = 27.0,
+        ["i5-13420h"] = 19.0, ["i7-13700h"] = 29.0, ["i9-13900h"] = 32.0, ["i7-14700hx"] = 39.0, ["i9-14900hx"] = 46.0,
+        ["ultra 5 125"] = 21.0, ["ultra 7 155"] = 25.0, ["ultra 9 185"] = 29.5,
+        ["ultra 5 225"] = 31.0, ["ultra 5 245"] = 43.0, ["ultra 7 255"] = 37.0, ["ultra 7 258"] = 21.0, ["ultra 7 265"] = 59.0, ["ultra 9 275"] = 49.0, ["ultra 9 285"] = 67.0,
         // AMD
         ["fx-4300"] = 3.3, ["fx-6300"] = 4.4, ["fx-6350"] = 4.7, ["fx-8300"] = 5.6, ["fx-8320"] = 5.9, ["fx-8350"] = 6.0, ["fx-8370"] = 6.2, ["fx-9590"] = 7.7,
         ["ryzen 3 1200"] = 6.2, ["ryzen 3 1300x"] = 6.8, ["ryzen 5 1400"] = 7.5, ["ryzen 5 1500x"] = 8.1, ["ryzen 5 1600"] = 12.3, ["ryzen 5 1600x"] = 13.0,
@@ -356,10 +368,12 @@ public static class RunCheck
         ["ryzen 7 3700x"] = 22.7, ["ryzen 7 3800x"] = 23.7, ["ryzen 9 3900x"] = 32.5, ["ryzen 9 3950x"] = 39.0,
         ["ryzen 5 5500"] = 19.6, ["ryzen 5 5600"] = 21.5, ["ryzen 5 5600x"] = 22.1, ["ryzen 5 5600g"] = 19.8, ["ryzen 7 5700g"] = 24.5, ["ryzen 7 5700x"] = 26.6,
         ["ryzen 7 5800x"] = 27.8, ["ryzen 7 5800x3d"] = 28.4, ["ryzen 7 5700x3d"] = 26.5, ["ryzen 9 5900x"] = 39.3, ["ryzen 9 5950x"] = 46.0,
-        ["ryzen 5 7500f"] = 26.5, ["ryzen 5 7600"] = 27.0, ["ryzen 5 7600x"] = 28.7, ["ryzen 7 7700"] = 34.5, ["ryzen 7 7700x"] = 35.5, ["ryzen 7 7800x3d"] = 34.5,
+        ["ryzen 5 7500f"] = 26.5, ["ryzen 5 7600"] = 27.0, ["ryzen 5 7600x"] = 28.7, ["ryzen 5 7600x3d"] = 29.0, ["ryzen 7 7700"] = 34.5, ["ryzen 7 7700x"] = 35.5, ["ryzen 7 7800x3d"] = 34.5,
         ["ryzen 9 7900"] = 49.0, ["ryzen 9 7900x"] = 51.5, ["ryzen 9 7950x"] = 62.5, ["ryzen 9 7950x3d"] = 61.9,
         ["ryzen 5 8600g"] = 25.5, ["ryzen 7 8700g"] = 30.5,
-        ["ryzen 5 9600x"] = 30.0, ["ryzen 7 9700x"] = 37.5, ["ryzen 7 9800x3d"] = 40.0, ["ryzen 9 9900x"] = 55.0, ["ryzen 9 9950x"] = 66.0, ["ryzen 9 9950x3d"] = 67.0,
+        ["ryzen 5 9600"] = 28.5, ["ryzen 5 9600x"] = 30.0, ["ryzen 7 9700x"] = 37.5, ["ryzen 7 9800x3d"] = 40.0, ["ryzen 7 9850x3d"] = 42.0, ["ryzen 9 9900x"] = 55.0, ["ryzen 9 9950x"] = 66.0, ["ryzen 9 9950x3d"] = 67.0,
         ["ryzen 7 6800h"] = 23.5, ["ryzen 7 7840hs"] = 29.0, ["ryzen 7 7840u"] = 24.5, ["ryzen 9 7940hs"] = 30.0, ["ryzen 7 8840hs"] = 29.0, ["ryzen 7 8840u"] = 25.0,
+        ["ryzen z1"] = 17.5, ["ryzen z1 extreme"] = 24.5, ["ryzen z2 go"] = 16.5, ["ryzen z2 extreme"] = 28.5,
+        ["ryzen ai 7 350"] = 26.5, ["ryzen ai 9 365"] = 31.0, ["ryzen ai 9 hx 370"] = 36.0, ["ryzen ai max+ 395"] = 62.0, ["ryzen ai max 395"] = 62.0,
     };
 }

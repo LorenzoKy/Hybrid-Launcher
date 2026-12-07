@@ -553,6 +553,7 @@ const english = {
   gpQuickPath: "Path of a folder, program or file",
   gpRemove: "Remove",
   gpOpen: "Open",
+  mediaPlaybackFailed: "Could not play this trailer in the app.",
   gpOptiState: "OptiScaler in this game",
   gpOptiFiles: "Files",
   gpOptiPlugins: "ASI plugins",

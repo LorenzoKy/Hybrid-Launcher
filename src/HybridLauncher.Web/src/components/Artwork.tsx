@@ -74,7 +74,7 @@ export function ArtworkPanel({ id }: { id: string }) {
       if (r.match) setSt((s) => (s ? { ...s, match: r.match! } : s));
     } else if (r.status && !r.needKey && !r.noMatch) setFailed(r.status);
   }, [id, kind, artType]);
-  useEffect(() => { if (st) void load(false); }, [kind, artType, !!st, needKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (st && !needKey) void load(false); }, [kind, artType, !!st, needKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -304,11 +304,12 @@ function Preview({ k, frame, ratio, fit, w, onChoose, onDrop, onReset }: {
   const [broken, setBroken] = useState(false);
   const [shown, setShown] = useState(false);
   useEffect(() => { setBroken(false); setShown(false); }, [k.src]);
+  const empty = !k.src || broken;
   const accepts = (e: React.DragEvent) => Array.from(e.dataTransfer.items).some((i) => i.kind === "file");
   return (
     <div className="aw-preview">
       <button
-        className={"aw-frame" + (over ? " over" : "") + (broken ? " empty" : "")}
+        className={"aw-frame" + (over ? " over" : "") + (empty ? " empty" : "")}
         style={{ width: frame, aspectRatio: `1 / ${ratio}` }}
         title={w.choose}
         onClick={onChoose}
@@ -317,12 +318,12 @@ function Preview({ k, frame, ratio, fit, w, onChoose, onDrop, onReset }: {
         onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) onDrop(e.dataTransfer.files); }}
       >
-        {!broken && (/\.webm(\?|$)/i.test(k.src) ? (
+        {!empty && (/\.webm(\?|$)/i.test(k.src) ? (
           <video key={k.src} src={k.src} autoPlay loop muted playsInline disablePictureInPicture className={shown ? "in" : ""} style={{ objectFit: fit, width: "100%", height: "100%" }} onLoadedData={() => setShown(true)} onError={() => setBroken(true)} />
         ) : (
           <img key={k.src} src={k.src} alt="" className={shown ? "in" : ""} style={{ objectFit: fit }} onLoad={() => setShown(true)} onError={() => setBroken(true)} />
         ))}
-        {broken && <span className="aw-frame-empty"><Glyph code="E8B9" size={20} /></span>}
+        {empty && <span className="aw-frame-empty"><Glyph code="E8B9" size={20} /></span>}
         <span className="aw-frame-hover"><Glyph code={over ? "E896" : "E8E5"} size={18} /></span>
       </button>
       <div className="aw-preview-text">

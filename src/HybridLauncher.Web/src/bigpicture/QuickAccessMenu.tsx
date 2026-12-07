@@ -280,7 +280,7 @@ export function QuickAccessMenu({
               pressed={primaryDisplay.hdrOn}
               onClick={() => {
                 playBpSound("toggle");
-                void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn });
+                void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn }).catch(() => {});
               }}
             />
           )}
@@ -615,7 +615,7 @@ export function QuickAccessMenu({
                       value={<span className={"bp-hub-switch-dot" + (primaryDisplay.hdrOn ? " on" : "")}>{primaryDisplay.hdrOn ? tx("On") : tx("Off")}</span>}
                       onClick={() => {
                         playBpSound("toggle");
-                        void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn });
+                        void call("hw.setHdr", { gdi: primaryDisplay.gdi, on: !primaryDisplay.hdrOn }).catch(() => {});
                       }}
                     />
                   )}

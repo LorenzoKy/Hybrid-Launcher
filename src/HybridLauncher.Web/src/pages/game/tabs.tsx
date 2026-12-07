@@ -27,9 +27,12 @@ export function useSection<T>(gameId: string, section: string): T | null | undef
     setV(undefined);
     call<T | null>("game.section", { section })
       .then((r) => {
-        if (cache.size > 80) cache.clear();
-        cache.set(key, r);
-        if (alive) setV(r);
+        if (!alive) return;
+        if (r !== null) {
+          if (cache.size > 80) cache.clear();
+          cache.set(key, r);
+        }
+        setV(r);
       })
       .catch(() => alive && setV(null));
     return () => {
@@ -183,7 +186,18 @@ export interface About {
   deck?: string; deckLabel?: string; controller?: string | null; features?: string[]; languages?: number; size?: string | null; folder?: string | null; appId?: string | null;
   runCheck?: RunCheckData | null;
 }
-export interface Media { shots: { thumb: string; full: string }[]; movies: { name: string; thumb: string; url: string; hls?: string | null }[] }
+export interface MediaMovie {
+  name: string;
+  thumb: string;
+  url: string;
+  hls?: string | null;
+  dash?: string | null;
+  mp4?: string | null;
+  mp4_480?: string | null;
+  webm?: string | null;
+  webm_480?: string | null;
+}
+export interface Media { shots: { thumb: string; full: string }[]; movies: MediaMovie[] }
 export interface Reqs { min: { name: string; value: string }[]; rec: { name: string; value: string }[] }
 export interface Review {
   author: string; up: boolean; hours: string; posted: string; text: string; helpful: string; url: string;
@@ -268,7 +282,7 @@ export function Achievements({ game }: { game: GameState }) {
               {k === "all" ? t("gpAll") : k === "unlocked" ? t("gpUnlocked") : t("gpLocked")}
             </button>
           ))}
-          <input className="gp-search" placeholder={t("gpSearchAch")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input data-search="true" className="gp-search" placeholder={t("gpSearchAch")} value={query} onChange={(e) => setQuery(e.target.value)} />
           <button className="btn icon-btn" title={t("achExportTip")} disabled={exporting || !items?.length} onClick={() => void handleExport()}>
             <Glyph code="EDE1" size={14} />
           </button>
@@ -678,7 +692,7 @@ export function PcgwTab({ game }: { game: GameState }) {
             {d.upscalingState && <div className="pcgw-glance-row"><span>{t("gpUpscaling")}</span><PcgwPill text={d.upscalingState.text} tone={d.upscalingState.tone} /></div>}
             {d.frameGenState && <div className="pcgw-glance-row"><span>{t("gpFrameGen")}</span><PcgwPill text={d.frameGenState.text} tone={d.frameGenState.tone} /></div>}
           </div>
-          <input className="gp-search" style={{ width: "100%", minWidth: 0 }} placeholder={t("pcgwSearchPage")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input data-search="true" className="gp-search" style={{ width: "100%", minWidth: 0 }} placeholder={t("pcgwSearchPage")} value={query} onChange={(e) => setQuery(e.target.value)} />
           <div>
             <button className="btn small" onClick={() => open(d.url)}>
               <span>{t("gpPcgwOpen")}</span> <Glyph code="E8A7" size={11} />
@@ -753,34 +767,55 @@ export function NotesTab({ game }: { game: GameState }) {
   const [query, setQuery] = useState("");
   const [saved, setSaved] = useState("");
   const timer = useRef(0);
+  const pending = useRef<{ gameId: string; id: string; title: string; text: string } | null>(null);
   const load = (op = "list", extra: Record<string, unknown> = {}) =>
-    call<{ items: Note[] }>("game.notes", { op, ...extra }).then((r) => { setNotes(r.items); return r.items; });
-  useEffect(() => { load().then((n) => setSel((s) => s || n[0]?.id || "")); }, [game.id]);
+    call<{ items: Note[] }>("game.notes", { op, gameId: game.id, ...extra }).then((r) => { setNotes(r.items); return r.items; });
+  useEffect(() => {
+    let stale = false;
+    call<{ items: Note[] }>("game.notes", { op: "list", gameId: game.id })
+      .then((r) => {
+        if (stale) return;
+        setNotes(r.items);
+        setSel((s) => (s && r.items.some((x) => x.id === s) ? s : r.items[0]?.id || ""));
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+      if (timer.current) {
+        window.clearTimeout(timer.current);
+        timer.current = 0;
+      }
+      if (pending.current) {
+        const p = pending.current;
+        pending.current = null;
+        void call("game.notes", { op: "save", ...p }).catch(() => {});
+      }
+    };
+  }, [game.id]);
   const note = notes?.find((n) => n.id === sel);
   const edit = (patch: Partial<Note>) => {
     if (!note) return;
     const next = { ...note, ...patch };
     setNotes((l) => (l ?? []).map((n) => (n.id === note.id ? next : n)));
     setSaved("");
+    pending.current = { gameId: game.id, id: next.id, title: next.title, text: next.text };
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => call("game.notes", { op: "save", id: next.id, title: next.title, text: next.text }).then(() => setSaved(t("gpSaved"))), 600);
+    timer.current = window.setTimeout(() => {
+      timer.current = 0;
+      const p = pending.current;
+      if (!p) return;
+      pending.current = null;
+      void call("game.notes", { op: "save", ...p }).then(() => setSaved(t("gpSaved"))).catch(() => {});
+    }, 600);
   };
   const [noteCtx, setNoteCtx] = useState<{ note: Note; idx: number; x: number; y: number } | null>(null);
-  useEffect(() => {
-    if (!noteCtx) return;
-    const close = () => setNoteCtx(null);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
-  }, [noteCtx]);
   const list = (notes ?? []).filter((n) => !query || (n.title + " " + n.text).toLowerCase().includes(query.toLowerCase()));
   return (
     <Card glyph="E70B" tint="#B9A3FF" title={t("gpNotes")} sub={f("gpNotesSub", game.title)}>
       <div className="gp-notes">
         <div className="gp-notes-list">
           <button className="btn accent" onClick={() => load("new").then((n) => setSel(n[0]?.id ?? ""))}><Glyph code="E710" size={13} /> {t("gpNewNote")}</button>
-          <input className="gp-search" placeholder={t("gpSearchNotes")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input data-search="true" className="gp-search" placeholder={t("gpSearchNotes")} value={query} onChange={(e) => setQuery(e.target.value)} />
           {notes && notes.length === 0 && <div className="muted">{t("gpNoNotes")}</div>}
           {list.map((n) => {
             const idx = (notes ?? []).findIndex((x) => x.id === n.id);
@@ -848,16 +883,13 @@ export function QuickTab({ game }: { game: GameState }) {
     return r;
   };
 
-  useEffect(() => { void run("list"); }, [game.id]);
-
   useEffect(() => {
-    if (!addMenu && !ctx) return;
-    const close = () => { setAddMenu(null); setCtx(null); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
-  }, [addMenu, ctx]);
+    let stale = false;
+    call<QuickData>("game.quick", { op: "list" })
+      .then((r) => { if (!stale) setData(r); })
+      .catch(() => {});
+    return () => { stale = true; };
+  }, [game.id]);
 
   const items = data?.items ?? [];
   const suggested = data?.suggested ?? [];
@@ -998,8 +1030,12 @@ export function QuickTab({ game }: { game: GameState }) {
       )}
 
       {rename && createPortal(
-        <div className="modal-scrim" onMouseDown={() => setRename(null)}>
-          <div className="modal-card" style={{ maxWidth: 400 }} onMouseDown={(e) => e.stopPropagation()}>
+        <div
+          className="modal-scrim"
+          onMouseDown={() => setRename(null)}
+          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setRename(null); } }}
+        >
+          <div className="modal-card" role="dialog" aria-modal="true" aria-label={t("qaRenameTitle")} style={{ maxWidth: 400 }} onMouseDown={(e) => e.stopPropagation()}>
             <div className="modal-title">{t("qaRenameTitle")}</div>
             <div className="modal-body">
               <input

@@ -353,6 +353,15 @@ public sealed partial class MainWindow
         if (_closed) return;
         App.WatchShutdown();
         _closed = true;
+        StopPad();
+        _home?.Dispose();
+        _home = null;
+        try { _optiChecks?.Cancel(); _optiChecks?.Dispose(); } catch { }
+        _optiChecks = null;
+        try { _modChecks?.Cancel(); _modChecks?.Dispose(); } catch { }
+        _modChecks = null;
+        try { _ultraChecks?.Cancel(); _ultraChecks?.Dispose(); } catch { }
+        _ultraChecks = null;
         Helpers.DualSensePad.Shutdown();
         Helpers.XboxHidPad.Shutdown();
         SaveWindowState();

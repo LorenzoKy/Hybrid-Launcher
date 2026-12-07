@@ -6,6 +6,7 @@
 // - Rows: the name on the left, the value in grey on the right (a choice opens its list over the row), a switch for on/off.
 // B goes back from the rows to the categories (bpPad), then out of Settings.
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import "./bp-settings.css";
 import { call, fire, useStore } from "../bridge";
 import { Glyph, StoreMark } from "../icons";
@@ -77,9 +78,9 @@ function PsDialog(p: { title: string; text?: ReactNode; focusLast?: boolean; act
     }, 30);
     return () => window.clearTimeout(id);
   }, []);
-  return (
+  return createPortal(
     <div className="bp-modal-backdrop bp-ps-dialog-veil">
-      <div ref={ref} className="bp-modal bp-ps-dialog" role="dialog" aria-label={p.title}>
+      <div ref={ref} className="bp-modal bp-ps-dialog" role="dialog" aria-modal="true" aria-label={p.title}>
         <div className="bp-ps-dialog-title">{p.title}</div>
         {p.text && <div className="bp-ps-dialog-text">{p.text}</div>}
         <div className="bp-ps-dialog-actions">
@@ -90,7 +91,8 @@ function PsDialog(p: { title: string; text?: ReactNode; focusLast?: boolean; act
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -142,8 +144,8 @@ export function BpSettings(p: {
     setOwnCount((r.kinds ?? []).length);
     warmBpOwnSounds();
   };
-  const loadOwnSounds = async () => takeOwn(await call<{ kinds: string[]; stamp: string }>("bpSounds.loadFolder"));
-  const clearOwnSounds = async () => takeOwn(await call<{ kinds: string[]; stamp: string }>("bpSounds.clear", {}));
+  const loadOwnSounds = async () => takeOwn(await call<{ kinds: string[]; stamp: string }>("bpSounds.loadFolder").catch(() => null));
+  const clearOwnSounds = async () => takeOwn(await call<{ kinds: string[]; stamp: string }>("bpSounds.clear", {}).catch(() => null));
   const [askPower, setAskPower] = useState<PcAction | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudText, setCloudText] = useState<string | null>(null);
@@ -190,7 +192,7 @@ export function BpSettings(p: {
   const runPower = (a: PcAction) => {
     setAskPower(null);
     playBpSound("select");
-    void call("shell.pcPower", { action: a });
+    void call("shell.pcPower", { action: a }).catch(() => {});
   };
 
   const sections = useMemo<{ name: string; body: () => ReactNode }[]>(() => {
@@ -204,7 +206,7 @@ export function BpSettings(p: {
             name: tx("Screen"),
             body: () => (
               <>
-                {d?.hdrSupported && <RowToggle label="HDR" desc={d.name} on={d.hdrOn} onChange={(on) => void call("hw.setHdr", { gdi: d.gdi, on })} />}
+                {d?.hdrSupported && <RowToggle label="HDR" desc={d.name} on={d.hdrOn} onChange={(on) => void call("hw.setHdr", { gdi: d.gdi, on }).catch(() => {})} />}
                 {d?.brightnessReady && d.brightness !== null && (
                   <RowChoice
                     label={tx("Brightness")}
@@ -318,7 +320,7 @@ export function BpSettings(p: {
                   />
                 )}
                 {d.hdrSupported && (
-                  <RowToggle label="HDR" desc={tx("Windows HDR on this screen")} on={d.hdrOn} onChange={(on) => void call("hw.setHdr", { gdi: d.gdi, on })} />
+                  <RowToggle label="HDR" desc={tx("Windows HDR on this screen")} on={d.hdrOn} onChange={(on) => void call("hw.setHdr", { gdi: d.gdi, on }).catch(() => {})} />
                 )}
                 {d.brightnessReady && d.brightness !== null && (
                   <RowChoice
@@ -744,7 +746,7 @@ export function BpSettings(p: {
         const act = async (action: string, arg = "") => {
           setCloudBusy(true);
           try {
-            const res = (await call("settings.action", { action, arg })) as { text?: string } | null;
+            const res = (await call("settings.action", { action, arg }).catch(() => null)) as { text?: string } | null;
             if (res?.text) setCloudText(res.text);
           } finally {
             setCloudBusy(false);

@@ -75,8 +75,9 @@ internal static partial class UltraFeed
         _open = true;
         if (!Is(id))
         {
-            _cts.Cancel();
+            var oldCts = _cts;
             _cts = new();
+            try { oldCts.Cancel(); oldCts.Dispose(); } catch { }
             _gameId = id;
             _entry = null;
             _selectedFile = null;

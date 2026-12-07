@@ -113,7 +113,6 @@ internal static class WebHost
 
     static async Task InitAsync()
     {
-        using var __perf = UiPerf.Scope("WebHost.Init");
         if (!File.Exists(Path.Combine(WebFolder, "index.html")))
         {
             Log.Warn($"Web pages: {WebFolder} has no index.html (the web build did not run)");
@@ -142,6 +141,7 @@ internal static class WebHost
             _env = env;
             EnvReady.TrySetResult(env);
             var core = await Win32Host.AttachAsync(env);
+            using var __perf = UiPerf.Scope("WebHost.Init");
             var s = core.Settings;
             s.AreDevToolsEnabled = Environment.GetEnvironmentVariable("HL_WEB_DEVTOOLS") == "1";
             s.AreDefaultContextMenusEnabled = false;
@@ -232,52 +232,65 @@ internal static class WebHost
 
     static async void OnMessage(CoreWebView2WebMessageReceivedEventArgs e)
     {
-        JsonObject? message;
-        try { message = JsonNode.Parse(e.WebMessageAsJson) as JsonObject; }
-        catch (Exception ex) { Log.Warn($"Web pages: unreadable message: {ex.Message}"); return; }
-        if (message is null || !e.Source.StartsWith($"https://{AppHost}/", StringComparison.OrdinalIgnoreCase)) return;
-        var cmd = (string?)message["cmd"] ?? "";
-        var id = message["id"]?.GetValue<int>();
-        var args = message["args"] as JsonObject ?? [];
-        // Files dropped on the page come with the message (postMessageWithAdditionalObjects): their paths go in args.files.
         try
         {
-            if (e.AdditionalObjects is { Count: > 0 } extra)
+            var source = e.Source;
+            if (string.IsNullOrEmpty(source) || !source.StartsWith($"https://{AppHost}/", StringComparison.OrdinalIgnoreCase)) return;
+            JsonObject? message;
+            try { message = JsonNode.Parse(e.WebMessageAsJson) as JsonObject; }
+            catch (Exception ex) { Log.Warn($"Web pages: unreadable message: {ex.Message}"); return; }
+            if (message is null) return;
+            var cmd = (string?)message["cmd"] ?? "";
+            int? id = message["id"] is JsonValue idv && idv.TryGetValue<int>(out var parsedId) ? parsedId : null;
+            var args = message["args"] as JsonObject ?? [];
+            // Files dropped on the page come with the message (postMessageWithAdditionalObjects): their paths go in args.files.
+            try
             {
-                var files = new JsonArray();
-                foreach (var o in extra) if (o is CoreWebView2File f && !string.IsNullOrEmpty(f.Path)) files.Add((JsonNode)f.Path);
-                args["files"] = files;
+                if (e.AdditionalObjects is { Count: > 0 } extra)
+                {
+                    var files = new JsonArray();
+                    foreach (var o in extra) if (o is CoreWebView2File f && !string.IsNullOrEmpty(f.Path)) files.Add((JsonNode)f.Path);
+                    args["files"] = files;
+                }
             }
-        }
-        catch (Exception ex) { Log.Warn($"Web pages: dropped files unreadable: {ex.Message}"); }
-        JsonNode? result = null;
-        string? error = null;
-        try
-        {
-            using var __perf = UiPerf.Scope("Web." + cmd);
-            if (cmd == "hello")
+            catch (Exception ex) { Log.Warn($"Web pages: dropped files unreadable: {ex.Message}"); }
+            JsonNode? result = null;
+            string? error = null;
+            try
             {
-                result = Hello(args);
-                _ready = true;
-                var waiting = _queue.ToList();
-                _queue.Clear();
-                foreach (var m in waiting) Send(m);
+                Task<JsonNode?>? pending = null;
+                using (UiPerf.Scope("Web." + cmd))
+                {
+                    if (cmd == "hello")
+                    {
+                        result = Hello(args);
+                        _ready = true;
+                        var waiting = _queue.ToList();
+                        _queue.Clear();
+                        foreach (var m in waiting) Send(m);
+                    }
+                    else pending = WebBridge.RunAsync(cmd, args);
+                }
+                if (pending is not null) result = await pending;
             }
-            else result = await WebBridge.RunAsync(cmd, args);
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                Log.Error($"Web pages: {cmd} failed", ex);
+            }
+            if (id is null || _closed) return;
+            // A feed may answer with a node it keeps (GameFeed's sections are read once per game): one still held by an earlier reply is
+            // copied, and the reply lets go of it once written, else the next answer with it threw "The node already has a parent".
+            if (result?.Parent is not null) result = result.DeepClone();
+            var reply = new JsonObject { ["t"] = "reply", ["id"] = id, ["ok"] = error is null, ["data"] = result, ["error"] = error };
+            try { Core?.PostWebMessageAsJson(reply.ToJsonString(WebJson.Write)); }
+            catch (Exception ex) { Log.Warn($"Web pages: reply failed: {ex.Message}"); }
+            finally { reply.Remove("data"); }
         }
         catch (Exception ex)
         {
-            error = ex.Message;
-            Log.Error($"Web pages: {cmd} failed", ex);
+            Log.Error("Web pages: unhandled message error", ex);
         }
-        if (id is null || _closed) return;
-        // A feed may answer with a node it keeps (GameFeed's sections are read once per game): one still held by an earlier reply is
-        // copied, and the reply lets go of it once written, else the next answer with it threw "The node already has a parent".
-        if (result?.Parent is not null) result = result.DeepClone();
-        var reply = new JsonObject { ["t"] = "reply", ["id"] = id, ["ok"] = error is null, ["data"] = result, ["error"] = error };
-        try { Core?.PostWebMessageAsJson(reply.ToJsonString(WebJson.Write)); }
-        catch (Exception ex) { Log.Warn($"Web pages: reply failed: {ex.Message}"); }
-        finally { reply.Remove("data"); }
     }
 
     /// <summary>True once the page said hello (its scripts run and it listens).</summary>

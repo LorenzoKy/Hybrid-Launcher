@@ -15,7 +15,7 @@ interface KeyRow { section: string; key: string; name: string; hint: string; lab
 interface AsiRow { file: string; name: string; detail: string; on: boolean }
 interface Extras { keys: KeyRow[]; asi: AsiRow[]; asiSummary: string }
 
-const act = (action: string, arg = "") => fire("opti.do", { action, arg });
+const act = (action: string, arg = "", id?: string) => fire("opti.do", id ? { action, arg, id } : { action, arg });
 
 /** The keys and plugins, read again when OptiScaler's state or the extras change. */
 function useExtras(o: OptiState): Extras | null {
@@ -23,7 +23,7 @@ function useExtras(o: OptiState): Extras | null {
   const [data, setData] = useState<Extras | null>(null);
   useEffect(() => {
     let alive = true;
-    call<Extras | null>("opti.extras", {}).then((r) => { if (alive) setData(r); }).catch(() => {});
+    call<Extras | null>("opti.extras", { id: o.id }).then((r) => { if (alive) setData(r); }).catch(() => {});
     return () => { alive = false; };
   }, [o.id, o.state, o.ini, o.busy, at]);
   return data;
@@ -39,10 +39,10 @@ function vkOf(e: KeyboardEvent): number | null {
   return vk;
 }
 
-export function KeyCapture({ row }: { row: KeyRow }) {
+export function KeyCapture({ row, gameId }: { row: KeyRow; gameId?: string }) {
   const [listening, setListening] = useState(false);
   const [more, setMore] = useState(false);
-  const choose = (value: string) => act("key", `${row.section}/${row.key}=${value}`);
+  const choose = (value: string) => act("key", `${row.section}/${row.key}=${value}`, gameId);
   useEffect(() => {
     if (!listening) return;
     const down = (e: KeyboardEvent) => {
@@ -111,7 +111,7 @@ export function KeysBlock({ o }: { o: OptiState }) {
         <div className="op-keys-list">
           <div className="op-answers">
             {x.keys.map((k) => (
-              <Answer key={k.section + "/" + k.key} title={k.name} desc={k.hint}><KeyCapture row={k} /></Answer>
+              <Answer key={k.section + "/" + k.key} title={k.name} desc={k.hint}><KeyCapture gameId={o.id} row={k} /></Answer>
             ))}
           </div>
         </div>

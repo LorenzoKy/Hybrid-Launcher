@@ -217,3 +217,10 @@ export function PlatinumTrophy({ size = 14 }: { size?: number }) {
     </svg>
   );
 }
+
+/** Shared tab icon used by Game pages, CustomizeModal, and FeaturePicker. */
+export function TabIcon({ glyph, size }: { glyph: string; size: number }) {
+  if (glyph === "trophy") return <TrophyGlyph size={size} />;
+  if (glyph === "\uE80F") return <HomeGlyph size={size} />;
+  return <Glyph code={glyph.codePointAt(0)!.toString(16)} size={size} style={{ fontSize: size }} />;
+}

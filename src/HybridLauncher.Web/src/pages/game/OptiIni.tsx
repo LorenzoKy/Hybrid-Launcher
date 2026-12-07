@@ -19,33 +19,49 @@ type Ctl =
 interface Setting { path: string; name: string; sub: string | null; tip: string; desc: string | null; descTip: string; changed: boolean; reset: string; ctl: Ctl; slot?: string | null; iniKey?: string }
 interface IniCard { id: string; section: boolean; glyph: string; tint: string; title: string; sub: string; hint: string | null; open: boolean; entries: Setting[] }
 interface Quick { own: boolean; scope: string; profileNote: string; entries?: Setting[] }
-interface IniData { has: boolean; path: string; view: string; changed?: number; title?: string; hint?: string; restart?: string; empty?: string; cards?: IniCard[]; quick: Quick; profiles: { name: string; count: number; tip: string }[] }
+interface IniData { gameId?: string; has: boolean; path: string; error?: string | null; view: string; changed?: number; title?: string; hint?: string; restart?: string; empty?: string; cards?: IniCard[]; quick: Quick; profiles: { name: string; count: number; tip: string }[] }
 
-const act = (action: string, arg = "") => fire("opti.do", { action, arg });
-const set = (path: string, value: string) => act("iniSet", `${path}=${value}`);
+const act = (action: string, arg = "", id?: string) => fire("opti.do", id ? { action, arg, id } : { action, arg });
+const setVal = (gameId: string, path: string, value: string) =>
+  call("opti.do", { action: "iniSet", arg: `${path}=${value}`, id: gameId }).catch(() => {});
 const tint = (name: string) => `var(--tint${name}, var(--accentText))`;
 
-/** The ini read again when the view or search changes, or the file changed (optiExtras). */
-function useIni(o: OptiState, view: string, q: string): IniData | null {
+/** The ini read again when the view or search changes, the window regains focus, or the file changed (optiExtras). */
+function useIni(o: OptiState, view: string, q: string): { data: IniData | null; reload: () => void } {
   const at = useStore((s) => s.optiExtrasAt);
   const [data, setData] = useState<IniData | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const reload = () => setNonce((n) => n + 1);
+  useEffect(() => {
+    const onFocus = () => setNonce((n) => n + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
   useEffect(() => {
     let alive = true;
     const timer = window.setTimeout(() => {
-      call<IniData | null>("opti.ini", { view, q }).then((r) => { if (alive) setData(r); }).catch(() => {});
+      call<IniData | null>("opti.ini", { view, q, id: o.id })
+        .then((r) => {
+          if (!alive) return;
+          if (!r || (r.gameId && r.gameId !== o.id)) return;
+          setData(r);
+        })
+        .catch(() => {});
     }, q ? 180 : 0);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [o.id, o.state, o.ini, o.busy, at, view, q]);
-  return data;
+  }, [o.id, o.state, o.ini, o.busy, at, view, q, nonce]);
+  const current = data && (!data.gameId || data.gameId === o.id) ? data : null;
+  return { data: current, reload };
 }
 
 export function OptiIniSections({ o }: { o: OptiState }) {
   const [view, setView] = useState("");
   const [q, setQ] = useState("");
-  const d = useIni(o, view, q);
+  const { data: d, reload } = useIni(o, view, q);
+  useEffect(() => () => flushAllDrafts(), [o.id]);
   if (!d) return null;
   const shown = d.view;
-  const pick = (v: string) => { setQ(""); setView(v); act("iniView", v); };
+  const pick = (v: string) => { flushAllDrafts(); setQ(""); setView(v); act("iniView", v, o.id); };
   return (
     <>
       <QuickPanel gameId={o.id} d={d} />
@@ -61,9 +77,14 @@ export function OptiIniSections({ o }: { o: OptiState }) {
             <div className="row" style={{ gap: 6, minWidth: 0 }}>
               <span className="settings-row-desc ellipsis selectable">{d.path}</span>
               {d.has && (
-                <button className="btn ghost icon-btn ini-open-btn" title={t("oIniTip")} onClick={() => act("openIni")}>
-                  <GI code="E8A7" size={11} />
-                </button>
+                <>
+                  <button className="btn ghost icon-btn ini-open-btn" title={t("oIniTip")} onClick={() => act("openIni", "", o.id)}>
+                    <GI code="E8A7" size={11} />
+                  </button>
+                  <button className="btn ghost icon-btn ini-open-btn" title={t("refresh") || "Refresh"} onClick={reload}>
+                    <GI code="E72C" size={11} />
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -72,6 +93,7 @@ export function OptiIniSections({ o }: { o: OptiState }) {
               <div className="ini-search-wrap">
                 <GI code="E721" size={13} className="ini-search-ic" />
                 <input
+                  data-search="true"
                   className="ini-search-input"
                   placeholder={t("iniSearch")}
                   value={q}
@@ -84,14 +106,17 @@ export function OptiIniSections({ o }: { o: OptiState }) {
                   </button>
                 )}
               </div>
-              <Profiles d={d} />
-              <button className="btn" title={t("iniRestoreTip")} onClick={() => act("restoreDefaults")}><GI code="E777" size={14} /> {t("iniRestore")}</button>
+              <Profiles gameId={o.id} d={d} />
+              <button className="btn" title={t("iniRestoreTip")} onClick={() => act("restoreDefaults", "", o.id)}><GI code="E777" size={14} /> {t("iniRestore")}</button>
             </div>
           )}
         </div>
         <div className="ini-rule" />
         {!d.has ? (
-          <div className="muted ini-pad">{t("iniUnavailable")}</div>
+          <div className="row ini-pad" style={{ gap: 12, justifyContent: "space-between" }}>
+            <div className="muted">{d.error ? `${t("iniUnavailable")} (${d.error})` : t("iniUnavailable")}</div>
+            {d.error && <button className="btn" onClick={reload}><GI code="E72C" size={13} /> {t("retry") || "Retry"}</button>}
+          </div>
         ) : (
           <div className="ini-body">
             <div className="ini-views" role="tablist">
@@ -116,7 +141,7 @@ export function OptiIniSections({ o }: { o: OptiState }) {
             {d.empty && <div className="muted">{d.empty}</div>}
             {d.cards && d.cards.length > 0 && (
               <div className="ini-grid">
-                {d.cards.map((c) => <SettingsCard key={c.id + shown} gameId={o.id} c={c} />)}
+                {d.cards.map((c) => <SettingsCard key={`${o.id}:${c.id}:${shown}`} gameId={o.id} c={c} />)}
               </div>
             )}
           </div>
@@ -133,7 +158,7 @@ const VIEWS = [
   { id: "all", label: "iniAll", glyph: "E8FD", tint: "Slate" },
 ];
 
-function Profiles({ d }: { d: IniData }) {
+function Profiles({ gameId, d }: { gameId: string; d: IniData }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<string | null>(null);
   const close = () => { setOpen(false); setSub(null); };
@@ -144,7 +169,7 @@ function Profiles({ d }: { d: IniData }) {
         <Menu onClose={close}>
           {sub === null ? (
             <>
-              <FlyItem  glyph="E74E" onSelect={() => { close(); act("profileSave"); }}>{t("iniProfileSave")}</FlyItem>
+              <FlyItem  glyph="E74E" onSelect={() => { close(); flushAllDrafts(); act("profileSave", "", gameId); }}>{t("iniProfileSave")}</FlyItem>
               <FlySep />
               {d.profiles.length === 0 && <FlyHead>{t("iniNoProfiles")}</FlyHead>}
               {d.profiles.map((p) => (
@@ -154,10 +179,10 @@ function Profiles({ d }: { d: IniData }) {
           ) : (
             <>
               <FlyHead>{sub}</FlyHead>
-              <FlyItem  glyph="E73E" onSelect={() => { close(); act("profileApply", sub); }}>{t("iniProfileApply")}</FlyItem>
-              <FlyItem  glyph="E72C" onSelect={() => { close(); act("profileSave", sub); }}>{t("iniProfileReplace")}</FlyItem>
+              <FlyItem  glyph="E73E" onSelect={() => { close(); act("profileApply", sub, gameId); }}>{t("iniProfileApply")}</FlyItem>
+              <FlyItem  glyph="E72C" onSelect={() => { close(); flushAllDrafts(); act("profileSave", sub, gameId); }}>{t("iniProfileReplace")}</FlyItem>
               <FlySep />
-              <FlyItem  glyph="E74D" onSelect={() => { close(); act("profileDelete", sub); }}>{t("iniProfileDelete")}</FlyItem>
+              <FlyItem  glyph="E74D" onSelect={() => { close(); act("profileDelete", sub, gameId); }}>{t("iniProfileDelete")}</FlyItem>
             </>
           )}
         </Menu>
@@ -168,10 +193,11 @@ function Profiles({ d }: { d: IniData }) {
 
 function SettingsCard({ gameId, c }: { gameId: string; c: IniCard }) {
   const [open, setOpen] = useState(c.open);
+  useEffect(() => { if (!c.section) setOpen(c.open); }, [c.open, c.section]);
   const fold = () => {
     const next = !open;
     setOpen(next);
-    if (!c.section) act("iniFold", `${c.id}|${next ? 1 : 0}`);
+    if (!c.section) act("iniFold", `${c.id}|${next ? 1 : 0}`, gameId);
   };
   return (
     <section className={"gp-card ini-set" + (open ? "" : " folded")}>
@@ -200,12 +226,12 @@ export function Editor({ gameId, e, extra }: { gameId: string; e: Setting; extra
   let below: React.ReactNode = null;
   if (c.t === "key") {
     const [section, ...rest] = e.path.split("/");
-    right = <KeyCapture row={{ section, key: rest.join("/"), name: e.name, hint: "", label: c.label, auto: !e.changed, tip: c.tip }} />;
+    right = <KeyCapture gameId={gameId} row={{ section, key: rest.join("/"), name: e.name, hint: "", label: c.label, auto: !e.changed, tip: c.tip }} />;
   } else if (c.t === "switch") {
     right = (
       <span className="row" style={{ gap: 8, opacity: e.changed ? 1 : 0.7 }}>
         <span className="settings-row-desc">{c.text}</span>
-        <Switch on={c.on} onChange={(on) => set(e.path, on ? "true" : "false")} />
+        <Switch on={c.on} onChange={(on) => { void setVal(gameId, e.path, on ? "true" : "false"); }} />
       </span>
     );
   } else if (c.t === "slider") {
@@ -214,7 +240,7 @@ export function Editor({ gameId, e, extra }: { gameId: string; e: Setting; extra
     below = (
       <div className="ini-seg" style={{ gridTemplateColumns: `repeat(${c.opts.length}, minmax(0, 1fr))` }}>
         {c.opts.map((x) => (
-          <button key={x.v} className={x.v.toLowerCase() === c.value.toLowerCase() ? "on" : ""} title={x.tip ?? undefined} onClick={() => set(e.path, x.v)}>{x.l}</button>
+          <button key={x.v} className={x.v.toLowerCase() === c.value.toLowerCase() ? "on" : ""} title={x.tip ?? undefined} onClick={() => { void setVal(gameId, e.path, x.v); }}>{x.l}</button>
         ))}
       </div>
     );
@@ -224,11 +250,11 @@ export function Editor({ gameId, e, extra }: { gameId: string; e: Setting; extra
         className="ini-combo"
         value={c.opts.find((x) => x.v.toLowerCase() === c.value.toLowerCase())?.v ?? c.value}
         options={c.opts.map((x) => ({ value: x.v, label: x.l, title: x.tip ?? undefined }))}
-        onChange={(v) => set(e.path, v)}
+        onChange={(v) => { void setVal(gameId, e.path, v); }}
       />
     );
   } else {
-    right = <TextValue e={e} c={c as Extract<Ctl, { t: "text" }>} />;
+    right = <TextValue gameId={gameId} e={e} c={c as Extract<Ctl, { t: "text" }>} />;
   }
   return (
     <div className="ini-ed">
@@ -239,7 +265,7 @@ export function Editor({ gameId, e, extra }: { gameId: string; e: Setting; extra
             <div className="ini-name">{e.name}</div>
             {e.sub && <div className="ini-key selectable">{e.sub}</div>}
           </div>
-          {e.changed && <button className="btn ghost icon-btn" title={e.reset} onClick={() => set(e.path, "auto")}><GI code="E777" size={12} /></button>}
+          {e.changed && <button className="btn ghost icon-btn" title={e.reset} onClick={() => { clearDraft(gameId, e.path); void setVal(gameId, e.path, "auto"); }}><GI code="E777" size={12} /></button>}
           {right}
           {extra}
         </div>
@@ -251,8 +277,36 @@ export function Editor({ gameId, e, extra }: { gameId: string; e: Setting; extra
   );
 }
 
-// The slider's value and bar share one draft: the bar moves it, the value shows it, and it is written 450 ms after it stops.
-const drafts = new Map<string, { v: number; timer: number }>();
+// The slider's value and bar share one draft: the bar moves it, the value shows it, and it writes 260 ms after stopping
+// (or immediately on release / unmount), keeping the draft visible until the write resolves so it never snaps back.
+const drafts = new Map<string, { gameId: string; path: string; step: number; v: number; timer: number | null; saving: boolean }>();
+function clearDraft(gameId: string, path: string) {
+  const key = `${gameId}:${path}`;
+  const d = drafts.get(key);
+  if (!d) return;
+  if (d.timer !== null) window.clearTimeout(d.timer);
+  drafts.delete(key);
+  window.dispatchEvent(new Event("ini-draft"));
+}
+function commitDraft(key: string) {
+  const d = drafts.get(key);
+  if (!d) return;
+  if (d.timer !== null) { window.clearTimeout(d.timer); d.timer = null; }
+  if (d.saving) return;
+  d.saving = true;
+  const targetVal = fmt(d.v, d.step);
+  const { gameId, path } = d;
+  void setVal(gameId, path, targetVal).finally(() => {
+    const cur = drafts.get(key);
+    if (cur && cur.saving && fmt(cur.v, cur.step) === targetVal) {
+      drafts.delete(key);
+      window.dispatchEvent(new Event("ini-draft"));
+    }
+  });
+}
+function flushAllDrafts() {
+  for (const key of Array.from(drafts.keys())) commitDraft(key);
+}
 function useDraft(gameId: string, e: Setting, c: Extract<Ctl, { t: "slider" }>) {
   const [, bump] = useState(0);
   useEffect(() => {
@@ -264,12 +318,13 @@ function useDraft(gameId: string, e: Setting, c: Extract<Ctl, { t: "slider" }>) 
   const d = drafts.get(key);
   const move = (v: number) => {
     const old = drafts.get(key);
-    if (old) window.clearTimeout(old.timer);
-    const timer = window.setTimeout(() => { drafts.delete(key); set(e.path, fmt(v, c.step)); }, 450);
-    drafts.set(key, { v, timer });
+    if (old?.timer !== null && old?.timer !== undefined) window.clearTimeout(old.timer);
+    const timer = window.setTimeout(() => commitDraft(key), 260);
+    drafts.set(key, { gameId, path: e.path, step: c.step, v, timer, saving: false });
     window.dispatchEvent(new Event("ini-draft"));
   };
-  return { value: d ? d.v : c.value, moving: !!d, move };
+  const flush = () => commitDraft(key);
+  return { value: d ? d.v : c.value, moving: !!d, move, flush };
 }
 function fmt(v: number, step: number) {
   const s = Math.round(v / step) * step;
@@ -282,18 +337,56 @@ function SliderValue({ gameId, e, c }: { gameId: string; e: Setting; c: Extract<
 function SliderBar({ gameId, e, c }: { gameId: string; e: Setting; c: Extract<Ctl, { t: "slider" }> }) {
   const d = useDraft(gameId, e, c);
   const pct = c.max > c.min ? Math.max(0, Math.min(100, ((d.value - c.min) / (c.max - c.min)) * 100)) : 0;
-  return <input type="range" className="ini-range" style={{ opacity: e.changed || d.moving ? 1 : 0.75, "--pct": `${pct}%` } as React.CSSProperties} title={c.tip} min={c.min} max={c.max} step={c.step} value={d.value} onChange={(ev) => d.move(Number(ev.target.value))} />;
+  return (
+    <input
+      type="range"
+      className="ini-range"
+      style={{ opacity: e.changed || d.moving ? 1 : 0.75, "--pct": `${pct}%` } as React.CSSProperties}
+      title={c.tip}
+      min={c.min}
+      max={c.max}
+      step={c.step}
+      value={d.value}
+      onChange={(ev) => d.move(Number(ev.target.value))}
+      onPointerUp={() => d.flush()}
+      onKeyUp={() => d.flush()}
+    />
+  );
 }
 
-function TextValue({ e, c }: { e: Setting; c: Extract<Ctl, { t: "text" }> }) {
+function TextValue({ gameId, e, c }: { gameId: string; e: Setting; c: Extract<Ctl, { t: "text" }> }) {
   const [v, setV] = useState(c.value);
   const focused = useRef(false);
-  useEffect(() => { if (!focused.current) setV(c.value); }, [c.value]);
-  const commit = () => { const x = v.trim(); if (x !== c.value) set(e.path, x || "auto"); };
+  const latestRef = useRef({ v: c.value, saved: c.value, gameId, path: e.path });
+  latestRef.current.saved = c.value;
+  latestRef.current.gameId = gameId;
+  latestRef.current.path = e.path;
+  useEffect(() => {
+    if (!focused.current) {
+      setV(c.value);
+      latestRef.current.v = c.value;
+    }
+  }, [c.value]);
+  const commit = () => {
+    const cur = latestRef.current;
+    const x = cur.v.trim();
+    if (x !== cur.saved) {
+      cur.saved = x;
+      void setVal(cur.gameId, cur.path, x || "auto");
+    }
+  };
+  useEffect(() => () => { if (focused.current) commit(); }, []);
   return (
-    <input className="modal-input ini-text" value={v} placeholder={c.placeholder} title={c.tip ?? undefined}
-      onFocus={() => { focused.current = true; }} onBlur={() => { focused.current = false; commit(); }}
-      onChange={(ev) => setV(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") commit(); }} />
+    <input
+      className="modal-input ini-text"
+      value={v}
+      placeholder={c.placeholder}
+      title={c.tip ?? undefined}
+      onFocus={() => { focused.current = true; }}
+      onBlur={() => { focused.current = false; commit(); }}
+      onChange={(ev) => { const next = ev.target.value; latestRef.current.v = next; setV(next); }}
+      onKeyDown={(ev) => { if (ev.key === "Enter") { commit(); (ev.currentTarget as HTMLInputElement).blur(); } }}
+    />
   );
 }
 
@@ -326,14 +419,6 @@ function QuickPanel({ gameId, d }: { gameId: string; d: IniData }) {
   const q = d.quick;
   const [custom, setCustom] = useState(false);
   const [rowCtx, setRowCtx] = useState<{ arg: string; x: number; y: number } | null>(null);
-  useEffect(() => {
-    if (!rowCtx) return;
-    const close = () => setRowCtx(null);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
-  }, [rowCtx]);
   return (
     <section id="sec-opti-quickpanel" className="gp-card">
       <div className="ini-head" style={{ padding: 0 }}>
@@ -355,12 +440,12 @@ function QuickPanel({ gameId, d }: { gameId: string; d: IniData }) {
                         <div className="ellipsis">{e.name}</div>
                         <div className="ini-key">{e.iniKey}</div>
                       </div>
-                      <button className="btn ghost icon-btn" title={t("qpRemove")} onClick={() => act("quickRemove", `${e.slot ?? ""}|${e.path}`)}><GI code="E711" size={11} /></button>
+                      <button className="btn ghost icon-btn" title={t("qpRemove")} onClick={() => act("quickRemove", `${e.slot ?? ""}|${e.path}`, gameId)}><GI code="E711" size={11} /></button>
                     </div>
                   ))}
                   <div className="group-header" style={{ marginTop: 8 }}>{t("qpAdd")}</div>
-                  <AddBox onDone={() => setCustom(false)} />
-                  <button className="btn" style={{ justifyContent: "center", marginTop: 8 }} onClick={() => { setCustom(false); act("quickReset"); }}>{t("qpReset")}</button>
+                  <AddBox gameId={gameId} onDone={() => setCustom(false)} />
+                  <button className="btn" style={{ justifyContent: "center", marginTop: 8 }} onClick={() => { setCustom(false); act("quickReset", "", gameId); }}>{t("qpReset")}</button>
                 </div>
               </Menu>
             )}
@@ -378,8 +463,8 @@ function QuickPanel({ gameId, d }: { gameId: string; d: IniData }) {
               <div className="settings-row-desc">{q.scope}</div>
             </div>
             <div className="ini-views compact" role="tablist">
-              <button role="tab" aria-selected={q.own} className={"ini-view" + (q.own ? " on" : "")} title={t("qpOwnTip")} onClick={() => act("quickScope", "own")}>{t("qpOwn")}</button>
-              <button role="tab" aria-selected={!q.own} className={"ini-view" + (!q.own ? " on" : "")} title={t("qpGlobalTip")} onClick={() => act("quickScope", "global")}>{t("qpGlobal")}</button>
+              <button role="tab" aria-selected={q.own} className={"ini-view" + (q.own ? " on" : "")} title={t("qpOwnTip")} onClick={() => act("quickScope", "own", gameId)}>{t("qpOwn")}</button>
+              <button role="tab" aria-selected={!q.own} className={"ini-view" + (!q.own ? " on" : "")} title={t("qpGlobalTip")} onClick={() => act("quickScope", "global", gameId)}>{t("qpGlobal")}</button>
             </div>
           </div>
           <div className="qp-grid">
@@ -393,23 +478,23 @@ function QuickPanel({ gameId, d }: { gameId: string; d: IniData }) {
                   setRowCtx({ arg: `${e.slot ?? ""}|${e.path}`, x: ev.clientX, y: ev.clientY });
                 }}
               >
-                <Editor gameId={gameId} e={e} extra={<button className="btn ghost icon-btn qp-x" title={t("qpRemove")} onClick={() => act("quickRemove", `${e.slot ?? ""}|${e.path}`)}><GI code="E711" size={10} /></button>} />
+                <Editor gameId={gameId} e={e} extra={<button className="btn ghost icon-btn qp-x" title={t("qpRemove")} onClick={() => act("quickRemove", `${e.slot ?? ""}|${e.path}`, gameId)}><GI code="E711" size={10} /></button>} />
               </div>
             ))}
-            <AddTile />
+            <AddTile gameId={gameId} />
           </div>
         </>
       )}
       {rowCtx && (
         <Flyout at={{ x: rowCtx.x, y: rowCtx.y }} onClose={() => setRowCtx(null)}>
-          <FlyItem glyph="E738" onSelect={() => act("quickRemove", rowCtx.arg)}>{t("qpRemove")}</FlyItem>
+          <FlyItem glyph="E738" onSelect={() => act("quickRemove", rowCtx.arg, gameId)}>{t("qpRemove")}</FlyItem>
         </Flyout>
       )}
     </section>
   );
 }
 
-function AddTile() {
+function AddTile({ gameId }: { gameId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <span style={{ position: "relative" }}>
@@ -418,7 +503,7 @@ function AddTile() {
         <Menu onClose={() => setOpen(false)}>
           <div className="qp-custom">
             <div className="group-header">{t("qpAdd")}</div>
-            <AddBox onDone={() => setOpen(false)} />
+            <AddBox gameId={gameId} onDone={() => setOpen(false)} />
           </div>
         </Menu>
       )}
@@ -426,14 +511,19 @@ function AddTile() {
   );
 }
 
-function AddBox({ onDone }: { onDone: () => void }) {
+function AddBox({ gameId, onDone }: { gameId: string; onDone: () => void }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<{ path: string; name: string; key: string }[]>([]);
   useEffect(() => {
     if (q.trim().length < 2) { setFound([]); return; }
-    const timer = window.setTimeout(() => { void call<{ path: string; name: string; key: string }[]>("opti.iniFind", { q }).then(setFound).catch(() => {}); }, 150);
-    return () => window.clearTimeout(timer);
-  }, [q]);
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void call<{ path: string; name: string; key: string }[]>("opti.iniFind", { q, id: gameId })
+        .then((res) => { if (alive) setFound(res); })
+        .catch(() => {});
+    }, 150);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [q, gameId]);
   return (
     <div className="qp-addbox">
       <div className="ini-search-wrap" style={{ width: "100%" }}>
@@ -446,7 +536,7 @@ function AddBox({ onDone }: { onDone: () => void }) {
         )}
       </div>
       {found.map((f) => (
-        <FlyItem key={f.path} desc={<span className="ini-key">{f.key}</span>} onSelect={() => { act("quickAdd", f.path); onDone(); }}>{f.name}</FlyItem>
+        <FlyItem key={f.path} desc={<span className="ini-key">{f.key}</span>} onSelect={() => { act("quickAdd", f.path, gameId); onDone(); }}>{f.name}</FlyItem>
       ))}
     </div>
   );

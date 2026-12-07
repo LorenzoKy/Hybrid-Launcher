@@ -1,9 +1,9 @@
 // Tab and Dashboard customization modal (Controls/TabsDialog + DashboardView.CustomizeAsync), backed by game.tabsGet/Save and game.dashGet/Save.
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { call, openCustomize, useStore } from "../bridge";
-import { Glyph } from "../icons";
+import { Glyph, TabIcon } from "../icons";
 import { f, t } from "../strings";
-import { TabIcon } from "../pages/Game";
 
 interface TabCustomItem { id: string; name: string; info: string; glyph: string; tint: string; everywhere: boolean; here: boolean }
 interface DashCustomItem { id: string; name: string; info: string; glyph: string; tint: string; wide: boolean; shown: boolean }
@@ -68,9 +68,9 @@ export function CustomizeModal() {
     }
   };
 
-  return (
+  return createPortal(
     <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) openCustomize(null); }}>
-      <div className="modal-card wide" role="dialog" aria-label={kind === "tabs" ? t("gpTabsCustomizeTitle") : t("dashCustomizeTitle")}>
+      <div className="modal-card wide" role="dialog" aria-modal="true" aria-label={kind === "tabs" ? t("gpTabsCustomizeTitle") : t("dashCustomizeTitle")}>
         <div className="modal-title cust-head">
           <span>{kind === "tabs" ? t("gpTabsCustomizeTitle") : t("dashCustomizeTitle")}</span>
           <div className="cust-switch">
@@ -158,6 +158,7 @@ export function CustomizeModal() {
           <button className="btn primary" disabled={saving} onClick={() => void save()}>{t("save")}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

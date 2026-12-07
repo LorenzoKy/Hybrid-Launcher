@@ -19,8 +19,8 @@
   gap: 12px;
   margin-bottom: 14px;
 }
-.rc-head b { font-size: 17px; font-weight: 600; }
-.rc-head span { font-size: 13px; opacity: 0.6; }
+.rc-head b { font-size: calc(17px * (1 + var(--tsx, 0) * 0.96)); font-weight: 600; }
+.rc-head span { font-size: calc(13px * (1 + var(--tsx, 0))); opacity: 0.6; }
 
 .rc-verdict {
   display: flex;
@@ -44,8 +44,8 @@
 }
 .rc-unknown .rc-mark { color: #111; }
 .rc-verdict-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.rc-verdict-copy b { font-size: 16px; font-weight: 600; }
-.rc-verdict-copy span { font-size: 13.5px; opacity: 0.62; line-height: 1.4; }
+.rc-verdict-copy b { font-size: calc(16px * (1 + var(--tsx, 0))); font-weight: 600; }
+.rc-verdict-copy span { font-size: calc(13.5px * (1 + var(--tsx, 0))); opacity: 0.62; line-height: 1.4; }
 
 .rc-rows { display: flex; flex-direction: column; }
 .rc-row {
@@ -58,9 +58,9 @@
 .rc-row:last-child { border-bottom: 0; padding-bottom: 2px; }
 .rc-icon { flex: none; width: 22px; display: grid; place-items: center; opacity: 0.6; }
 .rc-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-.rc-label { font-size: 13px; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rc-have { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rc-delta { flex: none; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rc-label { font-size: calc(13px * (1 + var(--tsx, 0))); opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-have { font-size: calc(15px * (1 + var(--tsx, 0))); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-delta { flex: none; font-size: calc(14px * (1 + var(--tsx, 0))); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rc-delta.ok { color: var(--rc-ok); }
 .rc-delta.warn { color: var(--rc-warn); }
 .rc-delta.bad { color: var(--rc-bad); }
@@ -71,7 +71,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * (1 + var(--tsx, 0)));
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
@@ -88,7 +88,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * (1 + var(--tsx, 0)));
   font-weight: 600;
   padding: 3px 10px 3px 8px;
   border-radius: 999px;

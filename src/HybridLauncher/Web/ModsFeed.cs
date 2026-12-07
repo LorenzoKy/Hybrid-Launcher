@@ -114,6 +114,11 @@ internal static partial class ModsFeed
     {
         _open = false;
         StopWatch();
+        lock (WatchLock)
+        {
+            _rsWatch?.Dispose();
+            _rsWatch = null;
+        }
     }
 
     static void RefreshAll()
@@ -129,6 +134,8 @@ internal static partial class ModsFeed
     }
 
     // ---------- folder watcher ----------
+
+    static readonly object WatchLock = new();
 
     static void StartWatch(string? dir)
     {
@@ -146,27 +153,36 @@ internal static partial class ModsFeed
             void Hit(string path)
             {
                 if (!WatchedKinds.Contains(Path.GetExtension(path))) return;
-                _watchTimer ??= new System.Threading.Timer(_ => WebFeeds.Later("mods.watch", OnWatchSettled), null, Timeout.Infinite, Timeout.Infinite);
-                try { _watchTimer.Change(700, Timeout.Infinite); } catch { }
+                lock (WatchLock)
+                {
+                    if (_watcher is null) return;
+                    _watchTimer ??= new System.Threading.Timer(_ => WebFeeds.Later("mods.watch", OnWatchSettled), null, Timeout.Infinite, Timeout.Infinite);
+                    try { _watchTimer.Change(700, Timeout.Infinite); } catch { }
+                }
             }
             w.Created += (_, e) => Hit(e.FullPath);
             w.Deleted += (_, e) => Hit(e.FullPath);
             w.Changed += (_, e) => Hit(e.FullPath);
             w.Renamed += (_, e) => { Hit(e.OldFullPath); Hit(e.FullPath); };
             w.Error += (_, _) => WebFeeds.Later("mods.watch", OnWatchSettled);
+            lock (WatchLock) _watcher = w;
             w.EnableRaisingEvents = true;
-            _watcher = w;
         }
         catch (Exception ex) { Log.Warn($"Web mods watch {dir}: {ex.Message}"); }
     }
 
     static void StopWatch()
     {
-        _watchTimer?.Dispose();
-        _watchTimer = null;
-        if (_watcher is { } w)
+        FileSystemWatcher? w;
+        lock (WatchLock)
         {
+            _watchTimer?.Dispose();
+            _watchTimer = null;
+            w = _watcher;
             _watcher = null;
+        }
+        if (w is not null)
+        {
             try { w.EnableRaisingEvents = false; w.Dispose(); } catch { }
         }
     }

@@ -172,7 +172,7 @@ function isVisible(el: HTMLElement): boolean {
 /** Active Big Picture interaction layer (top modal -> virtual keyboard -> QAM -> main root). */
 function activeScope(): HTMLElement | null {
   // .hl-fly: every flyout, sub menus too (they are on <body>, after their parent), so the controller works in the newest.
-  const overlays = document.querySelectorAll<HTMLElement>(".modal-scrim, .ctx-menu, .hl-fly, .popover, .bp-modal, .bp-qam");
+  const overlays = document.querySelectorAll<HTMLElement>(".modal-scrim, .ctx-menu, .hl-fly, .popover, .bp-modal, .bp-lightbox, .bp-qam");
   for (let i = overlays.length - 1; i >= 0; i--) {
     const el = overlays[i];
     if (el.offsetParent !== null || getComputedStyle(el).position === "fixed") return el;
@@ -604,6 +604,31 @@ function moveDirection(dir: "Up" | "Down" | "Left" | "Right") {
     if (!sameRowLeft) {
       const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='props-nav']");
       const navTarget = navZone?.querySelector<HTMLElement>(".bp-props-cat.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
+      if (navTarget) {
+        playBpSound("nav");
+        bpFocusElement(navTarget);
+        return;
+      }
+    }
+  }
+
+  const inDlNav = cur.closest<HTMLElement>("[data-bp-zone='dl-nav']");
+  if (inDlNav && dir === "Right") {
+    const bodyZone = scope.querySelector<HTMLElement>("[data-bp-zone='dl-body']");
+    const bodyTarget = bodyZone ? focusablesIn(bodyZone)[0] : null;
+    if (bodyTarget) {
+      playBpSound("nav");
+      bpFocusElement(bodyTarget);
+      return;
+    }
+  }
+  const inDlBody = cur.closest<HTMLElement>("[data-bp-zone='dl-body']");
+  if (inDlBody && dir === "Left") {
+    const inBody = focusablesIn(inDlBody);
+    const sameRowLeft = pickNearest(cur.getBoundingClientRect(), "Left", inBody, cur);
+    if (!sameRowLeft) {
+      const navZone = scope.querySelector<HTMLElement>("[data-bp-zone='dl-nav']");
+      const navTarget = navZone?.querySelector<HTMLElement>(".bp-dl-subtab.on") ?? (navZone ? focusablesIn(navZone)[0] : null);
       if (navTarget) {
         playBpSound("nav");
         bpFocusElement(navTarget);

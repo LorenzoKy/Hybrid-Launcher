@@ -721,13 +721,17 @@ internal static class ModsHubFeed
                 case "rs":
                 {
                     bool optiPresent = OptiDetector.Detect(dir) is not null;
-                    string rsDll = !string.IsNullOrWhiteSpace(settings.ReShade.Placed) ? settings.ReShade.Placed : (optiPresent ? "ReShade64.dll" : "dxgi.dll");
+                    bool is64 = Is64BitGame(game, settings);
+                    string rsDll = !string.IsNullOrWhiteSpace(settings.ReShade.Placed) ? settings.ReShade.Placed : (optiPresent ? (is64 ? "ReShade64.dll" : "ReShade32.dll") : "dxgi.dll");
                     bool addon = settings.ReShade.Addon ?? true;
-                    var version = await ReShade.InstallDirectAsync(dir, rsDll, addon: addon, is64: true, null, ct);
-                    settings.ReShade.Placed = rsDll;
-                    settings.ReShade.InstallerVersion = version;
-                    settings.ReShade.RenamedFrom = null;
-                    settings.ReShade.RestoredFromBackup = false;
+                    var version = await ReShade.InstallDirectAsync(dir, rsDll, addon: addon, is64: is64, null, ct);
+                    lock (AppState.Settings)
+                    {
+                        settings.ReShade.Placed = rsDll;
+                        settings.ReShade.InstallerVersion = version;
+                        settings.ReShade.RenamedFrom = null;
+                        settings.ReShade.RestoredFromBackup = false;
+                    }
                     SettingsStore.Save();
                     return (true, $"{game.Title}: updated ReShade to {version}");
                 }
@@ -737,9 +741,12 @@ internal static class ModsHubFeed
                     var rels = await Dxvk.GetReleasesAsync(cur.Flavor, false, ct);
                     var top = rels.FirstOrDefault();
                     if (top is null) return (false, L.T("No release found"));
-                    var d3d = cur.Flavor == DxvkFlavor.Vkd3d ? D3dVersion.D3D12 : D3dVersion.D3D11;
-                    var state = await Dxvk.InstallAsync(top, d3d, dir, is64: true, cur, null, null, ct, backup: AppState.Settings.BackupGameFiles);
-                    settings.Dxvk = state;
+                    var d3d = cur.Api;
+                    DxvkRelease? dxgiFrom = null;
+                    if (Dxvk.NeedsDxgi(cur.Flavor))
+                        dxgiFrom = (await Dxvk.GetReleasesAsync(DxvkFlavor.Dxvk, false, ct)).FirstOrDefault();
+                    var state = await Dxvk.InstallAsync(top, d3d, dir, is64: cur.Is64, cur, dxgiFrom, null, ct, backup: AppState.Settings.BackupGameFiles);
+                    lock (AppState.Settings) settings.Dxvk = state;
                     SettingsStore.Save();
                     return (true, $"{game.Title}: updated {Dxvk.Name(cur.Flavor)} to {top.Version}");
                 }
@@ -795,11 +802,22 @@ internal static class ModsHubFeed
         {
             PostProgress(results.Count, items.Count, "", L.T("Cancelled"), done: true);
         }
+        catch (Exception ex)
+        {
+            Log.Error("ModsHub update all", ex);
+            PostProgress(results.Count, items.Count, "", ex.Message, done: true);
+        }
         finally
         {
             _running = false;
             LibraryFeed.Push();
         }
+    }
+
+    static bool Is64BitGame(Game game, GameSettings settings)
+    {
+        var exe = GameScanner.EffectiveExe(game, settings);
+        return string.IsNullOrEmpty(exe) ? true : (RenoDx.Is64Bit(exe) ?? true);
     }
 
     static async Task<List<T>> SafeList<T>(Func<Task<List<T>>> fetch)
@@ -811,8 +829,13 @@ internal static class ModsHubFeed
     static (bool Ok, string Text) UninstallMod(string gameId, string modKey)
     {
         if (AppState.FindAny(gameId) is not { NotInstalled: false } game) return (false, L.T("Game not installed"));
-        var settings = AppState.Settings.For(game.Id);
-        var dir = GameScanner.TargetDir(game, settings);
+        GameSettings settings;
+        string? dir;
+        lock (AppState.Settings)
+        {
+            settings = AppState.Settings.For(game.Id);
+            dir = GameScanner.TargetDir(game, settings);
+        }
         if (dir is null) return (false, L.T("Game folder not found"));
         try
         {
@@ -821,31 +844,31 @@ internal static class ModsHubFeed
                 case "opti":
                     if (settings.Install is not { } m) return (false, L.T("OptiScaler is not managed by Hybrid Launcher here"));
                     OptiInstaller.Uninstall(m);
-                    settings.Install = null;
+                    lock (AppState.Settings) settings.Install = null;
                     SettingsStore.Save();
                     return (true, L.T("Removed OptiScaler"));
                 case "rs":
-                    ReShade.Uninstall(dir, settings);
+                    lock (AppState.Settings) ReShade.Uninstall(dir, settings);
                     SettingsStore.Save();
                     return (true, L.T("Removed ReShade"));
                 case "rdx":
                 {
                     var files = RenoDx.Installed(dir);
                     foreach (var f in files) { try { File.Delete(f); } catch { } }
-                    settings.RenoDxFiles.Clear();
+                    lock (AppState.Settings) settings.RenoDxFiles.Clear();
                     SettingsStore.Save();
                     return (true, L.T("Removed RenoDX"));
                 }
                 case "luma":
                     if (settings.Luma is not { } ls) return (false, L.T("Luma is not installed"));
                     Luma.Uninstall(ls, dir);
-                    settings.Luma = null;
+                    lock (AppState.Settings) settings.Luma = null;
                     SettingsStore.Save();
                     return (true, L.T("Removed Luma"));
                 case "dxvk":
                     if (settings.Dxvk is not { } dx) return (false, L.T("DXVK is not installed"));
                     Dxvk.Uninstall(dx, dir);
-                    settings.Dxvk = null;
+                    lock (AppState.Settings) settings.Dxvk = null;
                     SettingsStore.Save();
                     return (true, L.T("Removed DXVK"));
                 default:
@@ -906,6 +929,11 @@ internal static class ModsHubFeed
         catch (OperationCanceledException)
         {
             PostProgress(results.Count, ids.Count, "", L.T("Cancelled"), done: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("ModsHub batch uninstall", ex);
+            PostProgress(results.Count, ids.Count, "", ex.Message, done: true);
         }
         finally
         {
@@ -1029,8 +1057,9 @@ internal static class ModsHubFeed
                     try
                     {
                         bool optiPresent = OptiDetector.Detect(dir) is not null;
-                        string rsDll = optiPresent ? "ReShade64.dll" : "dxgi.dll";
-                        var version = await ReShade.InstallDirectAsync(dir, rsDll, addon: true, is64: true, null, ct);
+                        bool is64 = Is64BitGame(game, settings);
+                        string rsDll = optiPresent ? (is64 ? "ReShade64.dll" : "ReShade32.dll") : "dxgi.dll";
+                        var version = await ReShade.InstallDirectAsync(dir, rsDll, addon: true, is64: is64, null, ct);
                         settings.ReShade.Placed = rsDll;
                         settings.ReShade.Addon = true;
                         settings.ReShade.InstallerVersion = version;
@@ -1083,7 +1112,8 @@ internal static class ModsHubFeed
                         }
                         else
                         {
-                            var state = await Dxvk.InstallAsync(dxvkRelease, D3dVersion.D3D11, dir, is64: true, settings.Dxvk, null, null, ct, backup: AppState.Settings.BackupGameFiles);
+                            bool is64 = Is64BitGame(game, settings);
+                            var state = await Dxvk.InstallAsync(dxvkRelease, D3dVersion.D3D11, dir, is64: is64, settings.Dxvk, null, null, ct, backup: AppState.Settings.BackupGameFiles);
                             settings.Dxvk = state;
                             SettingsStore.Save();
                             doneParts.Add($"DXVK {dxvkRelease.Version}");
@@ -1167,14 +1197,18 @@ internal static class ModsHubFeed
                 case "reshade":
                 {
                     bool optiPresent = OptiDetector.Detect(dir) is not null;
-                    string rsDll = !string.IsNullOrWhiteSpace(settings.ReShade.Placed) ? settings.ReShade.Placed : (optiPresent ? "ReShade64.dll" : "dxgi.dll");
+                    bool is64 = Is64BitGame(game, settings);
+                    string rsDll = !string.IsNullOrWhiteSpace(settings.ReShade.Placed) ? settings.ReShade.Placed : (optiPresent ? (is64 ? "ReShade64.dll" : "ReShade32.dll") : "dxgi.dll");
                     bool addon = settings.ReShade.Addon ?? true;
                     string? pick = string.IsNullOrWhiteSpace(version) ? null : version.Trim();
-                    var installed = await ReShade.InstallDirectAsync(dir, rsDll, addon: addon, is64: true, null, ct, pick: pick);
-                    settings.ReShade.Placed = rsDll;
-                    settings.ReShade.InstallerVersion = installed;
-                    settings.ReShade.RenamedFrom = null;
-                    settings.ReShade.RestoredFromBackup = false;
+                    var installed = await ReShade.InstallDirectAsync(dir, rsDll, addon: addon, is64: is64, null, ct, pick: pick);
+                    lock (AppState.Settings)
+                    {
+                        settings.ReShade.Placed = rsDll;
+                        settings.ReShade.InstallerVersion = installed;
+                        settings.ReShade.RenamedFrom = null;
+                        settings.ReShade.RestoredFromBackup = false;
+                    }
                     SettingsStore.Save();
                     return (true, $"{game.Title}: installed ReShade {installed} ({rsDll})");
                 }
@@ -1184,6 +1218,7 @@ internal static class ModsHubFeed
                 {
                     var flavor = sectionId == "vkd3d" ? DxvkFlavor.Vkd3d : sectionId == "dxvk-gplasync" ? DxvkFlavor.GplAsync : DxvkFlavor.Dxvk;
                     var d3d = flavor == DxvkFlavor.Vkd3d ? D3dVersion.D3D12 : D3dVersion.D3D11;
+                    bool is64 = Is64BitGame(game, settings);
                     var rels = await Dxvk.GetReleasesAsync(flavor, false, ct);
                     var cleanVer = version.Trim().TrimStart('v', 'V');
                     var rel = rels.FirstOrDefault(r => r.Version.TrimStart('v', 'V').Equals(cleanVer, StringComparison.OrdinalIgnoreCase)) ?? rels.FirstOrDefault();
@@ -1192,8 +1227,11 @@ internal static class ModsHubFeed
                     var blockers = Dxvk.Blockers(dir, files, settings.Dxvk);
                     if (blockers.Count > 0)
                         return (false, $"{game.Title}: blocked by {blockers[0].File} ({blockers[0].Owner})");
-                    var state = await Dxvk.InstallAsync(rel, d3d, dir, is64: true, settings.Dxvk, null, null, ct, backup: AppState.Settings.BackupGameFiles);
-                    settings.Dxvk = state;
+                    DxvkRelease? dxgiFrom = null;
+                    if (Dxvk.NeedsDxgi(flavor))
+                        dxgiFrom = (await Dxvk.GetReleasesAsync(DxvkFlavor.Dxvk, false, ct)).FirstOrDefault();
+                    var state = await Dxvk.InstallAsync(rel, d3d, dir, is64: is64, settings.Dxvk, dxgiFrom, null, ct, backup: AppState.Settings.BackupGameFiles);
+                    lock (AppState.Settings) settings.Dxvk = state;
                     SettingsStore.Save();
                     return (true, $"{game.Title}: installed {Dxvk.Name(flavor)} v{rel.Version}");
                 }

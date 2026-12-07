@@ -34,17 +34,20 @@ export function Sidebar({
     if (sidebar && sidebar.search !== searchText) setSearchText(sidebar.search);
   }, [sidebar?.search]);
 
-  // Ctrl+F focuses the sidebar search box.
+  // Focus sidebar search when Ctrl+F has no active page-local search input (dispatched by main.tsx).
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { resizeCleanupRef.current?.(); }, []);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        if (!open) onToggleOpen();
-        window.setTimeout(() => searchRef.current?.focus(), 20);
-      }
+    const onFocusSearch = () => {
+      if (!open) onToggleOpen();
+      window.setTimeout(() => {
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }, 20);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("hl-focus-sidebar-search", onFocusSearch);
+    return () => window.removeEventListener("hl-focus-sidebar-search", onFocusSearch);
   }, [open, onToggleOpen]);
 
 
@@ -60,6 +63,7 @@ export function Sidebar({
   const startResize = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!open || compact) return;
     e.preventDefault();
+    resizeCleanupRef.current?.();
     setResizing(true);
     onResizingChange?.(true);
     const startX = e.clientX;
@@ -69,16 +73,24 @@ export function Sidebar({
       const next = Math.round(Math.min(maxW, Math.max(220, startW + toPage(ev.clientX - startX))));
       onWidthChange(next, false);
     };
-    const onUp = (ev: PointerEvent) => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      resizeCleanupRef.current = null;
       setResizing(false);
       onResizingChange?.(false);
+    };
+    const onUp = (ev: PointerEvent) => {
+      cleanup();
       const next = Math.round(Math.min(maxW, Math.max(220, startW + toPage(ev.clientX - startX))));
       onWidthChange(next, true);
     };
+    const onCancel = () => cleanup();
+    resizeCleanupRef.current = cleanup;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
   };
 
   return (

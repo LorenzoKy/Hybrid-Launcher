@@ -5,7 +5,7 @@ using HybridLauncher.Web;
 namespace HybridLauncher;
 
 /// <summary>
-/// The self-test (--selftest, run by Tools\progetti\mod-manager\run-selftest.ps1 on a scratch data folder): it walks the web
+/// The self-test (--selftest, run on an isolated scratch data folder): it walks the web
 /// pages as a user would, through the same commands the pages send, and checks each step in the page itself (window.hlTest in
 /// test.ts: the route shown, the page's own errors, what is on it). The log's "Self-test FAILED: …" lines and the closing
 /// "Self-test finished: N failure(s)" are what the script reads.

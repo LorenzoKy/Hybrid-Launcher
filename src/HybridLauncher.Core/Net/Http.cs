@@ -166,39 +166,47 @@ public static class Http
         GitHubLimitReached?.Invoke(u);
     }
 
-    /// <summary>Download a file to <paramref name="destination"/> through a .part file, reporting 0..1 progress.</summary>
+    /// <summary>Download a file to <paramref name="destination"/> through a unique .part file, reporting 0..1 progress.</summary>
     public static async Task DownloadFileAsync(string url, string destination, long expectedSize, IProgress<double>? progress, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        var part = destination + ".part";
-        using (var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
+        var part = destination + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
         {
-            resp.EnsureSuccessStatusCode();
-            long total = resp.Content.Headers.ContentLength ?? expectedSize;
-            await using var src = await resp.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
-            var buffer = new byte[1 << 16];
-            long done = 0;
-            int read;
-            var lastReport = 0L;
-            while (true)
+            using (var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
             {
-                // A stalled connection must not hang forever.
-                using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                stall.CancelAfter(TimeSpan.FromSeconds(60));
-                read = await src.ReadAsync(buffer, stall.Token);
-                if (read == 0) break;
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                done += read;
-                if (total > 0 && done - lastReport > total / 200)
+                resp.EnsureSuccessStatusCode();
+                long total = resp.Content.Headers.ContentLength ?? expectedSize;
+                await using var src = await resp.Content.ReadAsStreamAsync(ct);
+                await using var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+                var buffer = new byte[1 << 16];
+                long done = 0;
+                int read;
+                var lastReport = 0L;
+                while (true)
                 {
-                    lastReport = done;
-                    progress?.Report((double)done / total);
+                    // A stalled connection must not hang forever.
+                    using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    stall.CancelAfter(TimeSpan.FromSeconds(60));
+                    read = await src.ReadAsync(buffer, stall.Token);
+                    if (read == 0) break;
+                    await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+                    done += read;
+                    if (total > 0 && done - lastReport > total / 200)
+                    {
+                        lastReport = done;
+                        progress?.Report((double)done / total);
+                    }
                 }
             }
+            File.Move(part, destination, overwrite: true);
+            progress?.Report(1);
         }
-        File.Move(part, destination, overwrite: true);
-        progress?.Report(1);
+        catch
+        {
+            try { File.Delete(part); } catch { }
+            throw;
+        }
     }
 }
 

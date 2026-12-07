@@ -202,6 +202,8 @@ public sealed partial class MainWindow
 
     void StopPad()
     {
+        if (_padDriving || _padSentRate != 0) DriveVertical(0);
+        if (_padDrivingX || _padSentRateX != 0) DriveHorizontal(0);
         _padClock?.Dispose();
         _padClock = null;
         _padDriving = false;
@@ -215,7 +217,14 @@ public sealed partial class MainWindow
     void PollPad()
     {
         bool fg = IsForeground();
-        if (_closed || _hidden || !AppState.Settings.GamepadInput || (!fg && !_padShellFront)) { _padHeld.Clear(); _padDir = null; return; }
+        if (_closed || _hidden || !AppState.Settings.GamepadInput || (!fg && !_padShellFront))
+        {
+            if (_padDriving || _padSentRate != 0) DriveVertical(0);
+            if (_padDrivingX || _padSentRateX != 0) DriveHorizontal(0);
+            _padHeld.Clear();
+            _padDir = null;
+            return;
+        }
 
         bool dUp, dDown, dLeft, dRight;
         double lx, ly, rx, ry, lt, rt;
@@ -255,7 +264,9 @@ public sealed partial class MainWindow
             btnY = ds.Triangle;
             btnLB = ds.L1;
             btnRB = ds.R1;
-            btnMenu = ds.Options || ds.PsButton;
+            var ctrl = AppState.Settings.Controller;
+            bool psHandledByHome = ctrl.HomeButton && ctrl.HomePlayStation;
+            btnMenu = ds.Options || (!psHandledByHome && ds.PsButton);
             btnView = ds.Create;
             btnL3 = ds.L3;
             btnR3 = ds.R3;

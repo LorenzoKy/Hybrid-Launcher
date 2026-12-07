@@ -247,7 +247,8 @@ export function BigPicture() {
   const [newsFilter, setNewsFilter] = useState<"all" | "updates" | "news">("all");
   const [aboutOpen, setAboutOpen] = useState(false);
   const [cloudMap, setCloudMap] = useState<Record<string, BpCloudState>>({});
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ items: string[]; index: number } | null>(null);
+  const lightboxUrl = lightbox ? lightbox.items[lightbox.index] ?? null : null;
   const [brokenCovers, setBrokenCovers] = useState<Record<string, string>>({});
   const [padTesterOn, setPadTesterOn] = useState(false);
   const [padLive, setPadLive] = useState<BpPadStateSnapshot>({ pressed: [], lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 });
@@ -741,7 +742,7 @@ export function BigPicture() {
   useEffect(() => {
     registerBpHandlers({
       onBack: () => {
-        if (lightboxUrl) setLightboxUrl(null);
+        if (lightbox) setLightbox(null);
         else if (pickerOpen) pickerBackRef.current?.();
         else if (actionSheetGameId) {
           setActionSheetGameId(null);
@@ -758,7 +759,7 @@ export function BigPicture() {
         else toggleQam("power");
       },
       onPlay: () => {
-        if (pickerOpen) return;
+        if (pickerOpen || lightbox || actionSheetGameId || helpOpen || searchOpen || qamOpen) return;
         const activeEl = document.activeElement as HTMLElement | null;
         if (activeEl?.closest("[data-bp-add-game]")) return;
         const ownedTile = activeEl?.closest<HTMLElement>("[data-bp-owned]");
@@ -772,7 +773,7 @@ export function BigPicture() {
         if (id) launchGame(id);
       },
       onOptions: (anchor) => {
-        if (pickerOpen) return;
+        if (pickerOpen || lightbox || actionSheetGameId || helpOpen || searchOpen || qamOpen) return;
         if (anchor?.closest("[data-bp-add-game]")) return;
         if (tab !== "home" && tab !== "library" && tab !== "downloads" && !detailGameId && !detailOwnedId) return;
         const ownedEl = anchor?.closest<HTMLElement>("[data-bp-owned]");
@@ -787,21 +788,27 @@ export function BigPicture() {
         setActionSheetGameId(id);
       },
       onDetails: (anchor) => {
-        if (pickerOpen) return;
+        if (pickerOpen || lightbox || actionSheetGameId || helpOpen || searchOpen || qamOpen) return;
         const owned = anchor.dataset.bpOwned;
         if (owned) openOwnedView(owned);
         else if (anchor.dataset.bpGame) openGameHub(anchor.dataset.bpGame, "overview");
       },
       onSearch: () => {
-        if (pickerOpen) return;
+        if (pickerOpen || lightbox || actionSheetGameId || helpOpen || qamOpen) return;
         playBpSound("select");
         setSearchOpen((v) => !v);
       },
       onQam: () => {
-        if (pickerOpen) return;
+        if (pickerOpen || lightbox) return;
         toggleQam();
       },
       onShoulder: (dir) => {
+        if (lightbox && lightbox.items.length > 1) {
+          playBpSound("tab");
+          setLightbox((cur) => (cur ? { ...cur, index: (cur.index + dir + cur.items.length) % cur.items.length } : null));
+          return;
+        }
+        if (lightbox || actionSheetGameId || helpOpen || searchOpen) return;
         if (pickerOpen) {
           pickerPageRef.current?.(dir);
           return;
@@ -828,17 +835,18 @@ export function BigPicture() {
         cycleMainTab(dir);
       },
       onSurprise: () => {
-        if (!pickerOpen) pickSurpriseGame();
+        if (pickerOpen || lightbox || actionSheetGameId || helpOpen || searchOpen || qamOpen) return;
+        pickSurpriseGame();
       },
       onHelp: () => {
-        if (pickerOpen) return;
+        if (pickerOpen || lightbox || actionSheetGameId || searchOpen || qamOpen) return;
         playBpSound("select");
         setHelpOpen((v) => !v);
       },
     });
     return () => registerBpHandlers(null);
   }, [
-    lightboxUrl,
+    lightbox,
     pickerOpen,
     actionSheetGameId,
     helpOpen,
@@ -1199,7 +1207,7 @@ export function BigPicture() {
       {details?.screenshots.length ? (
         <div className="bp-shots-grid bp-tro-shots" data-bp-zone="media-grid" data-bp-flow="grid">
           {details.screenshots.map((sc, i) => (
-            <button key={i} type="button" className="bp-shot-card" onClick={() => setLightboxUrl(sc.full)}>
+            <button key={i} type="button" className="bp-shot-card" onClick={() => setLightbox({ items: details.screenshots.map((x) => x.full), index: i })}>
               <img src={sc.thumb} alt="" loading="lazy" />
             </button>
           ))}
@@ -1951,9 +1959,17 @@ export function BigPicture() {
                       <LastSessionPanel bp gameId={detailOwnedGame.id} data={ownedCard.postGame} onOpenAch={() => setDetailTab("achievements")} />
                     </div>
                   )}
-                  {(ownedDetails?.shortDesc || ownedDetails?.developers || ownedDetails?.publishers || ownedDetails?.release || ownedDetails?.genres) && (
+                  {(ownedDetails?.shortDesc || ownedDetails?.developers || ownedDetails?.publishers || ownedDetails?.release || ownedDetails?.genres || ownedDetails?.deckLabel) && (
                   <div className="bp-panel span2">
-                    <div className="bp-panel-title">{ftx("About {0}", detailOwnedGame.name)}</div>
+                    <div className="bp-panel-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                      <span>{ftx("About {0}", detailOwnedGame.name)}</span>
+                      {ownedDetails?.deckLabel && (
+                        <span className={"deck-pill " + (ownedDetails.deck ?? "")}>
+                          <DeckMark size={14} />
+                          <span>{ownedDetails.deckLabel}</span>
+                        </span>
+                      )}
+                    </div>
                     {ownedDetails?.shortDesc && <p className="bp-desc">{ownedDetails.shortDesc}</p>}
                     <div className="bp-facts-grid">
                       {ownedDetails?.developers && <div><span>{tx("Developer")}</span><strong>{ownedDetails.developers}</strong></div>}
@@ -1962,6 +1978,12 @@ export function BigPicture() {
                       {ownedDetails?.genres && <div><span>{tx("Genres")}</span><strong>{ownedDetails.genres}</strong></div>}
                     </div>
                   </div>
+                  )}
+
+                  {ownedDetails?.runCheck && (
+                    <section className="bp-ov-card" data-bp-focusable tabIndex={0}>
+                      <RunCheckBody data={ownedDetails.runCheck} header title={tx("Will it run?")} />
+                    </section>
                   )}
 
                   {ownedCard?.hltb && (
@@ -2379,7 +2401,7 @@ export function BigPicture() {
                                 className="bp-shots2-item"
                                 onClick={() => {
                                   playBpSound("select");
-                                  setLightboxUrl(sc.full);
+                                  setLightbox({ items: (homeDetails?.screenshots ?? shots).map((x) => x.full), index: idx });
                                 }}
                                 aria-label={`${activeGame.title} screenshot ${idx + 1}`}
                               >
@@ -2618,24 +2640,63 @@ export function BigPicture() {
       </main>
 
       {/* Screenshot Lightbox */}
-      {lightboxUrl && (
-        <div className="bp-modal-backdrop" onMouseDown={() => setLightboxUrl(null)}>
-          <div className="bp-lightbox" onMouseDown={(e) => e.stopPropagation()}>
+      {lightbox && lightboxUrl && createPortal(
+        <div
+          className="bp-modal-backdrop"
+          style={{ zIndex: 20000 }}
+          onMouseDown={() => setLightbox(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.preventDefault(); setLightbox(null); }
+            else if (e.key === "ArrowLeft" && lightbox.items.length > 1) {
+              e.preventDefault();
+              setLightbox((cur) => (cur ? { ...cur, index: (cur.index - 1 + cur.items.length) % cur.items.length } : null));
+            } else if (e.key === "ArrowRight" && lightbox.items.length > 1) {
+              e.preventDefault();
+              setLightbox((cur) => (cur ? { ...cur, index: (cur.index + 1) % cur.items.length } : null));
+            }
+          }}
+          tabIndex={-1}
+        >
+          <div className="bp-lightbox" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
             <img src={lightboxUrl} alt="" />
-            <button type="button" className="bp-action-btn" onClick={() => setLightboxUrl(null)}>{tx("Close")}</button>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              {lightbox.items.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="bp-action-btn"
+                    onClick={() => setLightbox((cur) => (cur ? { ...cur, index: (cur.index - 1 + cur.items.length) % cur.items.length } : null))}
+                  >
+                    <Glyph code="E76B" size={14} />
+                  </button>
+                  <span style={{ fontVariantNumeric: "tabular-nums", opacity: 0.85 }}>
+                    {lightbox.index + 1} / {lightbox.items.length}
+                  </span>
+                  <button
+                    type="button"
+                    className="bp-action-btn"
+                    onClick={() => setLightbox((cur) => (cur ? { ...cur, index: (cur.index + 1) % cur.items.length } : null))}
+                  >
+                    <Glyph code="E76C" size={14} />
+                  </button>
+                </>
+              )}
+              <button type="button" autoFocus className="bp-action-btn" onClick={() => setLightbox(null)}>{tx("Close")}</button>
+            </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Controller Virtual Keyboard / Search Modal */}
-      {searchOpen && (
+      {searchOpen && createPortal(
         <div
           className="bp-modal-backdrop"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setSearchOpen(false);
           }}
         >
-          <div className="bp-modal bp-search-modal">
+          <div className="bp-modal bp-search-modal" role="dialog" aria-modal="true" aria-label={tx("Search")}>
             <div className="bp-search-top">
               <Glyph code="E721" size={18} />
               <input
@@ -2724,12 +2785,13 @@ export function BigPicture() {
                     setSearchOpen(false);
                   }}
                 >
-                  VIEW IN LIBRARY
+                  {tx("View in Library").toUpperCase()}
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Controller Game Action Sheet (X button) */}
@@ -2737,14 +2799,14 @@ export function BigPicture() {
         const sheetGame = allGames.find((g) => g.id === actionSheetGameId);
         if (!sheetGame) return null;
         const sheetRunning = live.sessions[sheetGame.id] === "running";
-        return (
+        return createPortal(
           <div
             className="bp-modal-backdrop"
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) setActionSheetGameId(null);
             }}
           >
-            <div className="bp-modal bp-action-sheet" data-bp-zone="action-sheet">
+            <div className="bp-modal bp-action-sheet" role="dialog" aria-modal="true" aria-label={sheetGame.title} data-bp-zone="action-sheet">
               <div className="bp-action-sheet-head">
                 <img src={sheetGame.cover} alt="" />
                 <div className="grow min-0">
@@ -2849,19 +2911,20 @@ export function BigPicture() {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
 
       {/* Controller Shortcuts Guide Modal (R3 button) */}
-      {helpOpen && (
+      {helpOpen && createPortal(
         <div
           className="bp-modal-backdrop"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setHelpOpen(false);
           }}
         >
-          <div className="bp-modal bp-help-modal" data-bp-zone="help-modal">
+          <div className="bp-modal bp-help-modal" role="dialog" aria-modal="true" aria-label={tx("Controller buttons")} data-bp-zone="help-modal">
             <div className="row between">
               <div>
                 <div className="bp-panel-title" style={{ marginBottom: 2 }}>{tx("Controller buttons")}</div>
@@ -2892,7 +2955,8 @@ export function BigPicture() {
               <button type="button" className="bp-chip-btn primary" onClick={() => setHelpOpen(false)}>{tx("Close")}</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Steam Big Picture Quick Access Menu */}

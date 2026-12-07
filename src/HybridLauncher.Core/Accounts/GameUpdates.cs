@@ -47,6 +47,18 @@ public static class GameUpdates
             if (install.Store == GameStore.Steam && Detection.SteamScanner.ClientRunning() && Detection.SteamScanner.ClientKnows(install.Id[6..])) continue;
             try
             {
+                if (install.Store == GameStore.Steam && install.Depots is { Count: > 0 })
+                {
+                    var (build, manifests) = await SteamAccount.LatestDepotsAsync(install.Id[6..], install.Depots.Keys, ct);
+                    if (build is not { Length: > 0 }) continue;
+                    var changed = LauncherUpdates.ChangedDepots(install.Depots, manifests);
+                    if (!build.Equals(install.Version ?? "", StringComparison.OrdinalIgnoreCase) || changed.Count > 0)
+                    {
+                        if (changed.Count > 0) Log.Info($"Update check: {install.Name} has new files in depot(s) {string.Join(", ", changed)} (build {build})");
+                        found.Add(new GameUpdate(install, game, build));
+                    }
+                    continue;
+                }
                 var latest = install.Store switch
                 {
                     GameStore.Steam => await SteamAccount.LatestBuildAsync(install.Id[6..], ct),

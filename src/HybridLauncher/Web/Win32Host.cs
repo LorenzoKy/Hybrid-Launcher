@@ -489,14 +489,20 @@ internal static partial class Win32Host
                 case 0x0232: // WM_EXITSIZEMOVE: ensure bounds lock in after live drag-resize or Snap completes
                     Resize();
                     break;
-                case 0x02E0: // WM_DPICHANGED: to the size Windows suggests for the new screen
+                case 0x02E0: // WM_DPICHANGED: to the size Windows suggests for the new screen (or refit monitor in fullscreen)
                 {
-                    var r = Marshal.PtrToStructure<RECT>(lParam);
-                    SetWindowPos(hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x0004 | 0x0010);
+                    if (_fullscreen)
+                        RefreshFullscreenBounds(hwnd);
+                    else
+                    {
+                        var r = Marshal.PtrToStructure<RECT>(lParam);
+                        SetWindowPos(hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, 0x0004 | 0x0010);
+                    }
                     WebHost.ScaleChangedFromHost();
                     return IntPtr.Zero;
                 }
                 case 0x007E: // WM_DISPLAYCHANGE
+                    if (_fullscreen) RefreshFullscreenBounds(hwnd);
                     DisplayChanged?.Invoke();
                     break;
                 case 0x001A: // WM_SETTINGCHANGE: Windows' text size and colours
@@ -515,6 +521,20 @@ internal static partial class Win32Host
         }
         catch (Exception ex) { Log.Warn($"Window message 0x{msg:X4}: {ex.Message}"); }
         return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    static void RefreshFullscreenBounds(IntPtr hwnd)
+    {
+        if (!_fullscreen || hwnd == IntPtr.Zero) return;
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref mi)) return;
+        int w = mi.rcMonitor.Right - mi.rcMonitor.Left;
+        int h = mi.rcMonitor.Bottom - mi.rcMonitor.Top;
+        if (w <= 0 || h <= 0) return;
+        _fsW = w;
+        _fsH = h;
+        SetWindowPos(hwnd, IntPtr.Zero, mi.rcMonitor.Left, mi.rcMonitor.Top, _fsW, _fsH, 0x0004 | 0x0010 | 0x0020); // SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+        Resize();
     }
 
     static void ApplyDwmFrame(IntPtr hwnd, bool fullscreen)

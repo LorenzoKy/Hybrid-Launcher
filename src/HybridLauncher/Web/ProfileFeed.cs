@@ -14,7 +14,7 @@ internal static class ProfileFeed
 {
     static double[] _twoWeeks = new double[14];
     static List<SessionRow> _twoWeekGames = [];
-    static bool _sessionsLoaded;
+    static bool _sessionsLoaded, _signingIn;
     static readonly Dictionary<string, Game> OwnedGames = new(StringComparer.OrdinalIgnoreCase);
 
     sealed record SessionRow(string Id, double Minutes, int Count, DateTime Last);
@@ -110,7 +110,8 @@ internal static class ProfileFeed
 
         WebBridge.On("profile.signIn", async a =>
         {
-            if (!Enum.TryParse<GameStore>(WebBridge.Str(a, "store"), out var store)) return;
+            if (_signingIn || !Enum.TryParse<GameStore>(WebBridge.Str(a, "store"), out var store)) return;
+            _signingIn = true;
             try
             {
                 string? done = store == GameStore.Xbox
@@ -119,10 +120,13 @@ internal static class ProfileFeed
                 if (done is null) return;
                 await OwnedLibrary.LoadAsync(force: true);
                 App.Window?.RefreshList();
+                App.Window?.RefreshLibrary();
+                if (store == GameStore.Steam) FriendsFeed.LoadQuietly();
                 Changed();
                 if (App.Window?.DispatcherQueue is { } dq) _ = Library.LoadOwnedStatsAsync(dq);
             }
             catch (Exception ex) { App.Window?.ShowError(L.T("Action failed"), ex.Message, ex); }
+            finally { _signingIn = false; }
         });
 
         WebBridge.On("profile.list", a => Task.FromResult<JsonNode?>(BuildList(WebBridge.Str(a, "which"))));

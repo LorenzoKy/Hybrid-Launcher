@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { call, fire, useStore } from "../bridge";
 import { Combo } from "../components/Flyout";
 import { Glyph } from "../icons";
@@ -25,6 +26,19 @@ export function Hardware({ active }: { active: boolean }) {
     }
     const id = window.setTimeout(() => setConfirmMode((c) => (c ? { ...c, seconds: c.seconds - 1 } : null)), 1000);
     return () => window.clearTimeout(id);
+  }, [confirmMode]);
+
+  useEffect(() => {
+    if (!confirmMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        fire("hw.revertMode", { gdi: confirmMode.gdi, ...confirmMode.before });
+        setConfirmMode(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [confirmMode]);
 
   return (
@@ -143,9 +157,9 @@ export function Hardware({ active }: { active: boolean }) {
         )}
       </div>
 
-      {confirmMode && (
+      {confirmMode && createPortal(
         <div className="modal-scrim">
-          <div className="modal-card" style={{ width: 420 }}>
+          <div className="modal-card" role="dialog" aria-modal="true" aria-label={t("keepDisplayTitle")} style={{ width: 420 }}>
             <h3 style={{ margin: "0 0 8px", fontSize: fs(18) }}>{t("keepDisplayTitle")}</h3>
             <p className="muted" style={{ margin: "0 0 18px" }}>
               {confirmMode.name}: {confirmMode.wanted.w} × {confirmMode.wanted.h}, {confirmMode.wanted.hz} Hz ({confirmMode.seconds} s)
@@ -171,7 +185,8 @@ export function Hardware({ active }: { active: boolean }) {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -245,6 +260,7 @@ function DisplayCard({
 }) {
   const [bright, setBright] = useState(d.brightness ?? 50);
   const brightTimer = useRef<number>(0);
+  useEffect(() => () => { window.clearTimeout(brightTimer.current); }, []);
   useEffect(() => {
     if (d.brightness !== null) setBright(d.brightness);
   }, [d.brightness]);
@@ -256,16 +272,14 @@ function DisplayCard({
     const res = await call<{ ok: boolean; before?: { w: number; h: number; hz: number }; wanted?: { w: number; h: number; hz: number } }>(
       "hw.setMode",
       { gdi: d.gdi, w, h, hz },
-    );
+    ).catch(() => null);
     if (res?.ok && res.before && res.wanted) onModeChanged(res.before, res.wanted);
   };
 
   return (
     <div className="hw-card">
       <div className="row" style={{ gap: 10 }}>
-        <span className="hw-icon-tile" style={{ background: "color-mix(in srgb, #2EC4D6 20%, transparent)", color: "#2EC4D6" }}>
-          <Glyph code="E7F4" size={16} />
-        </span>
+        <Glyph code="E7F4" size={18} style={{ color: "#2EC4D6", flex: "none" }} />
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="row" style={{ gap: 8 }}>
             <span style={{ fontWeight: 600, fontSize: fs(15) }}>{d.name}</span>
@@ -331,7 +345,7 @@ function DisplayCard({
                   brightTimer.current = window.setTimeout(() => fire("hw.setBrightness", { gdi: d.gdi, value: v }), 240);
                 }}
               />
-              <span style={{ minWidth: 38, textAlign: "right", fontWeight: 600 }}>{bright}%</span>
+              <span style={{ minWidth: 38, textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{bright}%</span>
             </div>
           )}
         </SettingRow>
@@ -376,9 +390,7 @@ function SwitchesCard({ switches }: { switches: HardwareState["switches"] }) {
   return (
     <div className="hw-card">
       <div className="row" style={{ gap: 10 }}>
-        <span className="hw-icon-tile" style={{ background: "color-mix(in srgb, #9A7CFF 20%, transparent)", color: "#9A7CFF" }}>
-          <Glyph code="E7FC" size={16} />
-        </span>
+        <Glyph code="E7FC" size={18} style={{ color: "#9A7CFF", flex: "none" }} />
         <div>
           <div style={{ fontWeight: 600, fontSize: fs(15) }}>{t("graphicsSettingsTitle")}</div>
           <div className="muted small">{t("graphicsSettingsSub")}</div>

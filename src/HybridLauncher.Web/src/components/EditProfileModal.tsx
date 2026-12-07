@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { call, setEditProfileOpen, useStore } from "../bridge";
 import { t } from "../strings";
 import { fs, toPage } from "../scale";
@@ -58,10 +59,26 @@ export function EditProfileModal({ mode }: { mode: "create" | "edit" | null }) {
     ctx.drawImage(img, x, y, w, h);
   };
 
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { dragCleanupRef.current?.(); }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setEditProfileOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
   useEffect(draw, [zoom, offset]);
 
   const onDragStart = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    dragCleanupRef.current?.();
     const startX = e.clientX;
     const startY = e.clientY;
     const base = { ...offset };
@@ -69,12 +86,16 @@ export function EditProfileModal({ mode }: { mode: "create" | "edit" | null }) {
       setChangedPic(true);
       setOffset({ x: base.x + toPage(ev.clientX - startX), y: base.y + toPage(ev.clientY - startY) });
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      dragCleanupRef.current = null;
     };
+    dragCleanupRef.current = cleanup;
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
   };
 
   const pickFile = async () => {
@@ -109,9 +130,9 @@ export function EditProfileModal({ mode }: { mode: "create" | "edit" | null }) {
     ? name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("")
     : "+";
 
-  return (
+  return createPortal(
     <div className="modal-scrim" onClick={(e) => { if (e.target === e.currentTarget) setEditProfileOpen(false); }}>
-      <div className="modal-card" style={{ width: 420 }}>
+      <div className="modal-card" role="dialog" aria-modal="true" aria-label={editing ? t("editProfile") : t("createYourProfile")} style={{ width: 420 }}>
         <h3 style={{ margin: "0 0 16px", fontSize: fs(19) }}>{editing ? t("editProfile") : t("createYourProfile")}</h3>
 
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
@@ -225,6 +246,7 @@ export function EditProfileModal({ mode }: { mode: "create" | "edit" | null }) {
           <button className="btn" onClick={() => setEditProfileOpen(false)}>{t("cancel")}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

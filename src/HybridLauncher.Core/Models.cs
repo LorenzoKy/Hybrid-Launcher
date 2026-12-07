@@ -536,6 +536,8 @@ public sealed class DirectInstall
     public string? Args { get; set; }
     public string? WorkingDir { get; set; }
     public string? Version { get; set; }
+    /// <summary>Steam depots installed with their manifest id (used to detect same-build depot updates).</summary>
+    public Dictionary<uint, ulong> Depots { get; set; } = [];
     public long Size { get; set; }
     public DateTime InstalledAt { get; set; } = DateTime.Now;
 }

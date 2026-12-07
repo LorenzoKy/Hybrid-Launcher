@@ -109,12 +109,20 @@ export function BpProperties() {
     setChoosingPage(false);
     if (!target) return;
     setPage(target.page === "custom" ? "artwork" : target.page === "properties" ? "general" : target.page);
-    call<PropsData | null>("props.get", { id: target.id }).then(setData).catch(() => {});
+    let alive = true;
+    call<PropsData | null>("props.get", { id: target.id })
+      .then((res) => { if (alive) setData(res); })
+      .catch(() => {});
+    return () => { alive = false; };
   }, [target]);
 
   useEffect(() => {
     if (!target || !artAt) return;
-    call<PropsData | null>("props.get", { id: target.id }).then(setData).catch(() => {});
+    let alive = true;
+    call<PropsData | null>("props.get", { id: target.id })
+      .then((res) => { if (alive) setData(res); })
+      .catch(() => {});
+    return () => { alive = false; };
   }, [artAt, target]);
 
   useEffect(() => {
@@ -479,7 +487,7 @@ function BpSteamGridDb({ id }: { id: string }) {
     if (mine !== runRef.current) return;
     setBusy(false);
     if (!r) {
-      setFailed("Could not reach SteamGridDB.");
+      setFailed(tx("Could not reach SteamGridDB."));
       return;
     }
     setNeedKey(!!r.needKey);
@@ -495,7 +503,7 @@ function BpSteamGridDb({ id }: { id: string }) {
   }, [id, kind]);
 
   useEffect(() => {
-    if (st) void loadAssets(false);
+    if (st && !needKey) void loadAssets(false);
   }, [kind, !!st, needKey, loadAssets]);
 
   useEffect(() => {

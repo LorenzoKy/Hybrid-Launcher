@@ -10,9 +10,12 @@ namespace HybridLauncher.Web;
 /// </summary>
 internal static class HardwareFeed
 {
+    sealed record DisplayMeta(List<DisplayMode> Modes, DisplayMode? Current, List<string> Profiles, string? DefaultProfile);
+
     static HardwareSnapshot? _last;
     static CancellationTokenSource? _cts;
     static readonly Dictionary<string, int?> Brightness = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, DisplayMeta> DisplayCache = new(StringComparer.OrdinalIgnoreCase);
 
     public static void Register()
     {
@@ -54,7 +57,7 @@ internal static class HardwareFeed
             catch (Exception ex) { App.Window?.ShowError(L.T("Could not change the brightness"), ex.Message, ex); }
         });
 
-        WebBridge.On("hw.setColorProfile", a =>
+        WebBridge.On("hw.setColorProfile", async a =>
         {
             var gdi = WebBridge.Str(a, "gdi");
             var path = WebBridge.Str(a, "path");
@@ -62,7 +65,14 @@ internal static class HardwareFeed
             if (d is null || string.IsNullOrEmpty(path)) return;
             try
             {
-                DisplaySettings.SetColorProfile(d, path);
+                var updated = await Task.Run(() =>
+                {
+                    DisplaySettings.SetColorProfile(d, path);
+                    var (profiles, def) = DisplaySettings.ColorProfiles(d);
+                    return (profiles, def);
+                });
+                if (DisplayCache.TryGetValue(d.GdiName, out var old))
+                    DisplayCache[d.GdiName] = old with { Profiles = updated.profiles, DefaultProfile = updated.def };
                 App.Window?.ShowSuccess(L.F("{0} is now the colour profile of {1}.", Path.GetFileNameWithoutExtension(path), d.Name));
                 Push();
             }
@@ -133,13 +143,29 @@ internal static class HardwareFeed
 
     public static async Task RefreshAsync()
     {
-        _cts?.Cancel();
+        var oldCts = _cts;
         var cts = _cts = new CancellationTokenSource();
+        if (oldCts is not null) { try { oldCts.Cancel(); oldCts.Dispose(); } catch { } }
         var ct = cts.Token;
         try
         {
-            var hw = await Task.Run(HardwareInfo.Read, ct);
+            var (hw, meta) = await Task.Run(() =>
+            {
+                var snap = HardwareInfo.Read();
+                var map = new Dictionary<string, DisplayMeta>(StringComparer.OrdinalIgnoreCase);
+                foreach (var d in snap.Displays)
+                {
+                    if (string.IsNullOrEmpty(d.GdiName)) continue;
+                    var modes = DisplaySettings.Modes(d.GdiName);
+                    var current = DisplaySettings.Current(d.GdiName);
+                    var (profiles, def) = DisplaySettings.ColorProfiles(d);
+                    map[d.GdiName] = new DisplayMeta(modes, current, profiles, def);
+                }
+                return (snap, map);
+            }, ct);
             if (ct.IsCancellationRequested) return;
+            DisplayCache.Clear();
+            foreach (var kv in meta) DisplayCache[kv.Key] = kv.Value;
             _last = hw;
             Push();
             _ = ReadExtrasAsync(hw, ct);
@@ -249,8 +275,9 @@ internal static class HardwareFeed
         var displays = new JsonArray();
         foreach (var d in hw.Displays)
         {
-            var modes = string.IsNullOrEmpty(d.GdiName) ? [] : DisplaySettings.Modes(d.GdiName);
-            var current = string.IsNullOrEmpty(d.GdiName) ? null : DisplaySettings.Current(d.GdiName);
+            DisplayCache.TryGetValue(d.GdiName ?? "", out var dm);
+            var modes = dm?.Modes ?? [];
+            var current = dm?.Current;
             var sizesArr = new JsonArray();
             foreach (var sz in modes.Select(x => (x.Width, x.Height)).Distinct())
             {
@@ -260,12 +287,14 @@ internal static class HardwareFeed
                 sizesArr.Add((JsonNode)new JsonObject { ["w"] = sz.Width, ["h"] = sz.Height, ["rates"] = rates });
             }
 
-            var (profiles, def) = string.IsNullOrEmpty(d.GdiName) ? (new List<string>(), (string?)null) : DisplaySettings.ColorProfiles(d);
+            var profiles = dm?.Profiles ?? [];
+            var def = dm?.DefaultProfile;
             var profArr = new JsonArray();
             foreach (var p in profiles)
                 profArr.Add((JsonNode)new JsonObject { ["path"] = p, ["name"] = Path.GetFileNameWithoutExtension(p) });
 
-            bool hasBright = Brightness.TryGetValue(d.GdiName, out var bVal);
+            int? bVal = null;
+            bool hasBright = !string.IsNullOrEmpty(d.GdiName) && Brightness.TryGetValue(d.GdiName, out bVal);
             displays.Add((JsonNode)new JsonObject
             {
                 ["name"] = d.Name,

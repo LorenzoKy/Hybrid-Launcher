@@ -16,7 +16,8 @@ internal static class DownloadsFeed
 {
     // DownloadsPage's key in CollapsedCards: Your games open (closed by default since 2.2).
     const string GamesOpenKey = "downloads.games.open";
-    static bool _shown, _signingIn, _loading;
+    static bool _shown, _signingIn;
+    static int _loadingCount;
     // The library's figures, counted when the lists change (not at every step of a download: 15,000 games each time).
     static (int Owned, int Installed, int Launchers)? _stats;
 
@@ -104,6 +105,7 @@ internal static class DownloadsFeed
                 else
                 {
                     if (await AccountSignIn.RunAsync(store) is null) return null;
+                    if (store == GameStore.Steam) FriendsFeed.LoadQuietly();
                 }
                 await ReloadAsync(true);
             }
@@ -166,14 +168,17 @@ internal static class DownloadsFeed
 
     static async Task ReloadAsync(bool force)
     {
-        _loading = true;
+        _loadingCount++;
         Changed();
         try { await OwnedLibrary.LoadAsync(force); }
         catch (Exception ex) { App.Window?.ShowError(L.T("Could not read the launcher libraries"), ex.Message, ex); }
-        _loading = false;
-        _stats = null;
-        Changed();
-        OwnedChanged();
+        finally
+        {
+            _loadingCount = Math.Max(0, _loadingCount - 1);
+            _stats = null;
+            Changed();
+            OwnedChanged();
+        }
     }
 
     // ---------- the state ----------
@@ -243,7 +248,7 @@ internal static class DownloadsFeed
         return new JsonObject
         {
             ["count"] = string.Join("  ·  ", parts),
-            ["loading"] = _loading,
+            ["loading"] = _loadingCount > 0,
             ["canCheck"] = GameUpdater.CanCheck,
             ["checking"] = GameUpdater.Checking,
             ["idle"] = IdleText(),

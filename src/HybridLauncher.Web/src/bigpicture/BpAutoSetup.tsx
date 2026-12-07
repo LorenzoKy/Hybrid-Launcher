@@ -147,7 +147,6 @@ function BpAutoPlan({ a }: { a: AutoState }) {
                 type="button"
                 className={"bp-ps-cat bp-auto-mod-row" + (on ? " on focused" : "") + (it.checked ? " ticked" : "")}
                 onFocus={() => setSel(it.id)}
-                onMouseEnter={() => setSel(it.id)}
                 onClick={() => {
                   setSel(it.id);
                   if (!it.canTick) return;
@@ -172,7 +171,6 @@ function BpAutoPlan({ a }: { a: AutoState }) {
             type="button"
             className={"bp-ps-cat bp-auto-mod-row" + (sel === GAME ? " on focused" : "")}
             onFocus={() => setSel(GAME)}
-            onMouseEnter={() => setSel(GAME)}
             onClick={() => setSel(GAME)}
           >
             <span className="bp-ps-icon">

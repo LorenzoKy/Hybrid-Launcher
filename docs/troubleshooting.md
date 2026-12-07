@@ -7,7 +7,8 @@ problem stays, [report it](#reporting-a-problem) with the log.
 Jump to: [Cloud saves](#cloud-saves) · [Start with Windows](#start-with-windows) ·
 [A game does not start](#a-game-does-not-start) · [Mods, OptiScaler and ReShade](#mods-optiscaler-and-reshade) ·
 [Downloads, sign-in and updates](#downloads-sign-in-and-updates) · [HDR and display](#hdr-and-display) ·
-[Common Windows errors](#common-windows-errors) · [Reporting a problem](#reporting-a-problem)
+[WebView2 and startup](#webview2-and-startup) · [Common Windows errors](#common-windows-errors) ·
+[Reporting a problem](#reporting-a-problem)
 
 ## Cloud saves
 
@@ -76,6 +77,11 @@ If it does not start:
 - **Smart HDR does nothing**: your display must support HDR; the HDR tile is off when no display can show it.
 - **Could not change HDR / the display mode**: the graphics driver refused it. Update it, and check the same change works in
   Windows' display settings.
+
+## WebView2 and startup
+
+- **Window stays blank or WebView2 Runtime is missing**: Hybrid Launcher 3.0 uses Microsoft Edge WebView2 (preinstalled on Windows 11). If it is missing or damaged, install or repair the *Microsoft Edge WebView2 Runtime* (Evergreen Standalone Installer) and restart the app.
+- **Browser process crashed**: Hybrid Launcher restarts the embedded WebView2 automatically when possible. If it repeats, try turning off hardware overlays injected into Chromium (e.g., RivaTuner/RTSS global hooks for `msedgewebview2.exe`).
 
 ## Common Windows errors
 
