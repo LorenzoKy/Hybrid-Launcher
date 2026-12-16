@@ -2,21 +2,29 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using HybridLauncher.Core.Net;
 
 namespace HybridLauncher.Core;
 
 /// <summary>A newer version of the app on GitHub: its version, notes, and the zip for this PC's processor.</summary>
-public sealed record AppRelease(Version Version, string Tag, string Notes, string ZipUrl, long ZipSize, string PageUrl, DateTimeOffset? Published = null);
+public sealed record AppRelease(Version Version, string Tag, string Notes, string ZipUrl, long ZipSize, string PageUrl, DateTimeOffset? Published = null)
+{
+    /// <summary>The tag without a leading 'v' or '+metadata' (e.g. "3.0.0-beta.1", "3.0.0").</summary>
+    public string DisplayVersion => Tag.TrimStart('v', 'V').Split('+')[0];
+
+    /// <summary>The version as shown in the UI (e.g. "V3 Beta 1" for "3.0.0-beta.1").</summary>
+    public string FriendlyName => AppUpdates.FormatFriendly(DisplayVersion);
+}
 
 /// <summary>
 /// The app's own updates, from the GitHub releases of <see cref="AppInfo.Repository"/>. The app runs from a plain folder (no
 /// installer), so an update is: download the release's zip for this processor, unpack it next to the cache, start the new
 /// exe from there with <see cref="ApplySwitch"/>; that copy waits for this one to close, copies itself over the app's
 /// folder (only the files the release ships: nothing else in the folder is touched) and starts the updated app. The only
-/// thing the user does is confirm. HL_UPDATE_FEED (a releases/latest JSON file or URL) replaces GitHub for tests.
+/// thing the user does is confirm. HL_UPDATE_FEED (a releases/latest or releases JSON file/URL) replaces GitHub for tests.
 /// </summary>
-public static class AppUpdates
+public static partial class AppUpdates
 {
     public const string ApplySwitch = "--apply-update";
     public const string UpdatedSwitch = "--updated";
@@ -31,7 +39,7 @@ public static class AppUpdates
         }
     }
 
-    /// <summary>The running version as released: "1.1.0", or "1.1.0-rc.1" for a release candidate.</summary>
+    /// <summary>The running version as released: "1.1.0", or "3.0.0-beta.1" for a pre-release.</summary>
     public static string DisplayVersion
     {
         get
@@ -43,21 +51,45 @@ public static class AppUpdates
         }
     }
 
-    /// <summary>A release candidate (or other pre-release): the final release of the same number is still an update for it.</summary>
-    public static bool IsPrerelease => System.Text.RegularExpressions.Regex.IsMatch(DisplayVersion, @"-(rc|alpha|beta|preview)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    /// <summary>A pre-release (beta, rc, alpha, preview): a newer pre-release or the final release is still an update for it.</summary>
+    public static bool IsPrerelease => PrereleaseSuffix().IsMatch(DisplayVersion);
 
     /// <summary>
-    /// The version as people read it: "1.3.1 Hotfix 1" for a hotfix build (named "1.3.1-Hotfix-1", numbered 1.3.2 for the
-    /// updater), otherwise <see cref="DisplayVersion"/>. A hotfix is not a pre-release (<see cref="IsPrerelease"/>): only rc,
-    /// alpha, beta and preview builds are, so a hotfix never offers its own release to itself.
+    /// V3 beta update channel: active only on V3 pre-release builds, picking every newer V3 release on GitHub (both
+    /// pre-releases and stable releases). Stable V3 builds automatically use the normal latest-release channel.
     /// </summary>
-    public static string FriendlyVersion => DisplayVersion.Replace("-Hotfix-", " Hotfix ", StringComparison.OrdinalIgnoreCase);
+    public static bool IsBetaChannel => Current.Major >= 3 && IsPrerelease;
+
+    /// <summary>
+    /// The version as people read it: "V3 Beta 1" for "3.0.0-beta.1", "1.3.1 Hotfix 1" for a hotfix build, otherwise the raw
+    /// display version.
+    /// </summary>
+    public static string FriendlyVersion => FormatFriendly(DisplayVersion);
+
+    internal static string FormatFriendly(string version)
+    {
+        var s = version.TrimStart('v', 'V').Split('+')[0];
+        var beta = BetaTag().Match(s);
+        if (beta.Success) return $"V{beta.Groups[1].Value} Beta {beta.Groups[2].Value}";
+        return s.Replace("-Hotfix-", " Hotfix ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [GeneratedRegex(@"-(rc|alpha|beta|preview)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex PrereleaseSuffix();
+
+    [GeneratedRegex(@"^(\d+)\.0\.0-beta\.(\d+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex BetaTag();
+
+    [GeneratedRegex(@"[a-z]+|\d+", RegexOptions.IgnoreCase)]
+    private static partial Regex PreToken();
 
     static string Arch => RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "win-arm64" : "win-x64";
 
     static string Feed => Environment.GetEnvironmentVariable("HL_UPDATE_FEED") is { Length: > 0 } f
         ? f
-        : $"https://api.github.com/repos/{AppInfo.Repository}/releases/latest";
+        : IsBetaChannel
+            ? $"https://api.github.com/repos/{AppInfo.Repository}/releases?per_page=30"
+            : $"https://api.github.com/repos/{AppInfo.Repository}/releases/latest";
 
     /// <summary>The newest release when it is newer than this app; null when this is the newest (or none can be read).</summary>
     public static async Task<AppRelease?> CheckAsync(CancellationToken ct)
@@ -76,17 +108,104 @@ public static class AppUpdates
             resp.EnsureSuccessStatusCode();
             json = await resp.Content.ReadAsStringAsync(cts.Token);
         }
-        var release = Parse(json);
-        if (release is null || release.Version < Current || release.Version == Current && !IsPrerelease) return null;
-        Log.Info($"Update: {release.Version} is out (this is {Current})");
+        var release = ParseFeed(json, betaChannel: IsBetaChannel, DisplayVersion);
+        if (release is null) return null;
+        Log.Info($"Update: {release.DisplayVersion} is out (this is {DisplayVersion})");
         return release;
     }
 
-    /// <summary>Reads a GitHub "release" object: the tag ("v0.26.0") and the zip asset for this processor.</summary>
-    public static AppRelease? Parse(string json)
+    /// <summary>
+    /// Compares two release version strings (e.g. "3.0.0-beta.1", "3.0.0-beta.2", "3.0.0-rc.1", "3.0.0"):
+    /// returns &lt; 0 when <paramref name="a"/> is older than <paramref name="b"/>, 0 when equal, &gt; 0 when newer.
+    /// </summary>
+    public static int CompareVersions(string a, string b)
     {
-        if (JsonNode.Parse(json) is not JsonObject o) return null;
-        if (o["draft"]?.GetValue<bool>() == true || o["prerelease"]?.GetValue<bool>() == true) return null;
+        var (va, pa) = SplitVersion(a);
+        var (vb, pb) = SplitVersion(b);
+        int core = va.CompareTo(vb);
+        if (core != 0) return core;
+        if (pa.Length == 0 && pb.Length == 0) return 0;
+        if (pa.Length == 0) return 1;
+        if (pb.Length == 0) return -1;
+        var ta = Tokenize(pa);
+        var tb = Tokenize(pb);
+        for (int i = 0; i < Math.Min(ta.Count, tb.Count); i++)
+        {
+            int cmp = CompareTokens(ta[i], tb[i]);
+            if (cmp != 0) return cmp;
+        }
+        return ta.Count.CompareTo(tb.Count);
+    }
+
+    static (Version Core, string Pre) SplitVersion(string raw)
+    {
+        var clean = raw.Trim().TrimStart('v', 'V').Split('+')[0];
+        int dash = clean.IndexOf('-');
+        var coreStr = dash < 0 ? clean : clean[..dash];
+        var pre = dash < 0 ? "" : clean[(dash + 1)..];
+        var core = Version.TryParse(coreStr, out var v) ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : new Version(0, 0, 0);
+        return (core, pre);
+    }
+
+    static List<string> Tokenize(string pre) => [.. PreToken().Matches(pre).Select(m => m.Value)];
+
+    static int StageRank(string s) => s.ToLowerInvariant() switch
+    {
+        "alpha" or "a" => 1,
+        "preview" => 2,
+        "beta" or "b" => 3,
+        "rc" => 4,
+        "hotfix" => 5,
+        _ => 0,
+    };
+
+    static int CompareTokens(string a, string b)
+    {
+        bool na = long.TryParse(a, out var ia), nb = long.TryParse(b, out var ib);
+        if (na && nb) return ia.CompareTo(ib);
+        if (na != nb) return na ? -1 : 1;
+        int ra = StageRank(a), rb = StageRank(b);
+        if (ra > 0 && rb > 0 && ra != rb) return ra.CompareTo(rb);
+        return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Reads a GitHub release object or a releases array, returning the newest eligible release strictly newer than
+    /// <paramref name="currentDisplay"/>. On the V3 beta channel, every V3+ release (pre-release or stable) is eligible.
+    /// </summary>
+    public static AppRelease? ParseFeed(string json, bool betaChannel, string? currentDisplay = null)
+    {
+        var node = JsonNode.Parse(json);
+        IEnumerable<JsonObject> items = node switch
+        {
+            JsonObject single => [single],
+            JsonArray arr => arr.OfType<JsonObject>(),
+            _ => [],
+        };
+        AppRelease? best = null;
+        string current = currentDisplay ?? DisplayVersion;
+        foreach (var item in items)
+        {
+            var rel = ParseObject(item, allowPrerelease: betaChannel);
+            if (rel is null) continue;
+            if (betaChannel && rel.Version.Major < 3) continue;
+            if (CompareVersions(rel.DisplayVersion, current) <= 0) continue;
+            if (best is null || CompareVersions(rel.DisplayVersion, best.DisplayVersion) > 0) best = rel;
+        }
+        return best;
+    }
+
+    /// <summary>Reads a GitHub "release" object: the tag ("v0.26.0") and the zip asset for this processor (non-prerelease only).</summary>
+    public static AppRelease? Parse(string json) => Parse(json, allowPrerelease: false);
+
+    /// <summary>Reads a GitHub "release" object, optionally accepting pre-releases.</summary>
+    public static AppRelease? Parse(string json, bool allowPrerelease) =>
+        JsonNode.Parse(json) is JsonObject o ? ParseObject(o, allowPrerelease) : null;
+
+    static AppRelease? ParseObject(JsonObject o, bool allowPrerelease)
+    {
+        if (o["draft"]?.GetValue<bool>() == true) return null;
+        if (!allowPrerelease && o["prerelease"]?.GetValue<bool>() == true) return null;
         var tag = o["tag_name"]?.GetValue<string>() ?? "";
         if (!Version.TryParse(tag.TrimStart('v', 'V').Split('-', '+')[0], out var version)) return null;
         version = new Version(version.Major, version.Minor, Math.Max(0, version.Build));
@@ -112,8 +231,10 @@ public static class AppUpdates
     /// </summary>
     public static async Task<string> DownloadAsync(AppRelease release, IProgress<double>? progress, CancellationToken ct)
     {
-        var zip = Path.Combine(UpdatesDir, $"{AppInfo.FileName}-{release.Version}-{Arch}.zip");
-        var dir = Path.Combine(UpdatesDir, release.Version.ToString());
+        var invalid = Path.GetInvalidFileNameChars();
+        var ver = string.Concat(release.DisplayVersion.Select(c => Array.IndexOf(invalid, c) >= 0 ? '-' : c));
+        var zip = Path.Combine(UpdatesDir, $"{AppInfo.FileName}-{ver}-{Arch}.zip");
+        var dir = Path.Combine(UpdatesDir, ver);
         if (File.Exists(release.ZipUrl)) File.Copy(release.ZipUrl, zip, overwrite: true);
         else await Http.DownloadFileAsync(release.ZipUrl, zip, release.ZipSize, progress, ct);
         if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);

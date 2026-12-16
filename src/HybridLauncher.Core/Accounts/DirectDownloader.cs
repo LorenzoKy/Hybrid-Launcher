@@ -38,6 +38,7 @@ public sealed class DownloadPlan
     public string? Args { get; set; }
     public string? WorkingDir { get; set; }
     public string? Version { get; init; }
+    public Dictionary<uint, ulong>? Depots { get; set; }
     /// <summary>An update of a game already in <see cref="InstallDir"/>: files already as the new build has them are not downloaded again.</summary>
     public bool Update { get; set; }
     /// <summary>
@@ -332,8 +333,17 @@ public static class DirectDownloader
 
     static void WriteState(string path, HashSet<string> done)
     {
-        try { File.WriteAllText(path, JsonSerializer.Serialize(done, DownloadStateJson.Default.HashSetString)); }
-        catch (Exception ex) { Log.Warn($"Download state {path}: {ex.Message}"); }
+        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(tmp, JsonSerializer.Serialize(done, DownloadStateJson.Default.HashSetString));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            try { File.Delete(tmp); } catch { }
+            Log.Warn($"Download state {path}: {ex.Message}");
+        }
     }
 
     static void TryDelete(string path)

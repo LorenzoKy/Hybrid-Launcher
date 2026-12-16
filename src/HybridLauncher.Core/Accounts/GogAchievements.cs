@@ -7,26 +7,83 @@ namespace HybridLauncher.Core.Accounts;
 /// <summary>
 /// GOG achievements of the signed-in account, from GOG's gameplay service (the one GOG Galaxy itself reads):
 /// gameplay.gog.com/clients/&lt;game id&gt;/users/&lt;user id&gt;/achievements, with the same sign-in Hybrid Launcher uses for downloads.
-/// Only games that have GOG Galaxy achievements answer; any other answer (no achievements, not signed in, offline) is "none".
+/// Cached to disk per game and language so installed and played GOG games keep their achievements offline.
 /// </summary>
 public static class GogAchievements
 {
+    static string Dir => AppInfo.Ensure(Path.Combine(AppInfo.CacheDir, "gog"));
+    static readonly object Gate = new();
+
+    static string CacheFile(string productId) => Path.Combine(Dir, Achievements.AchievementLanguage.IsEnglish
+        ? $"ach-{productId}.json" : $"ach-{productId}-{Achievements.AchievementLanguage.Locale}.json");
+
     /// <summary>The GOG product id in a game id like "gog:1207658924", or null.</summary>
     public static string? ProductId(Game game) =>
         game is { Store: GameStore.Gog } && game.Id.StartsWith("gog:", StringComparison.Ordinal) && game.Id[4..] is { Length: > 0 } id && id.All(char.IsAsciiDigit) ? id : null;
 
-    public static async Task<AchievementSet?> ReadAsync(string productId, CancellationToken ct)
+    /// <summary>Clears cached account unlocks on sign-out so another GOG account never inherits them.</summary>
+    public static void Reset()
     {
-        if (!SettingsStore.Current.ReadGogAchievements || !GogAccount.SignedIn || GogAccount.UserId is not { } user) return null;
+        lock (Gate)
+        {
+            try
+            {
+                if (Directory.Exists(Dir))
+                    foreach (var f in Directory.EnumerateFiles(Dir, "ach-*.json")) File.Delete(f);
+            }
+            catch (Exception ex) { Log.Warn($"GOG achievements reset: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>The last achievements read for this GOG product from disk (no network, works offline).</summary>
+    public static AchievementSet? ReadCached(string productId)
+    {
+        if (!SettingsStore.Current.ReadGogAchievements) return null;
+        try
+        {
+            var file = CacheFile(productId);
+            if (!File.Exists(file) && !Achievements.AchievementLanguage.IsEnglish)
+            {
+                var fallback = Path.Combine(Dir, $"ach-{productId}.json");
+                if (File.Exists(fallback)) file = fallback;
+            }
+            if (!File.Exists(file)) return null;
+            string json;
+            lock (Gate) json = File.ReadAllText(file);
+            return Parse(productId, json);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"GOG achievements cache {productId}: {ex.Message}");
+            return null;
+        }
+    }
+
+    public static async Task<AchievementSet?> ReadAsync(string productId, CancellationToken ct, TimeSpan? maxAge = null)
+    {
+        if (!SettingsStore.Current.ReadGogAchievements) return null;
+        var file = CacheFile(productId);
+        if (Net.Http.IsLikelyOffline || !GogAccount.SignedIn || GogAccount.UserId is not { } user)
+            return ReadCached(productId);
+        if (maxAge is { } age && File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < age)
+            return ReadCached(productId);
         try
         {
             var json = await GogAccount.GetAuthorizedAsync($"https://gameplay.gog.com/clients/{productId}/users/{user}/achievements?locale={Achievements.AchievementLanguage.Locale}", ct);
-            return Parse(productId, json);
+            var parsed = Parse(productId, json);
+            if (parsed is not null)
+                lock (Gate)
+                {
+                    var tmp = $"{file}.{Guid.NewGuid():N}.tmp";
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, file, overwrite: true);
+                }
+            return parsed ?? ReadCached(productId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Warn($"GOG achievements {productId}: {ex.Message}");
-            return null;
+            return ReadCached(productId);
         }
     }
 

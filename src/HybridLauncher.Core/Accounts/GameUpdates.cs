@@ -10,6 +10,27 @@ public sealed record GameUpdate(DirectInstall Install, OwnedGame Game, string La
 /// </summary>
 public static class GameUpdates
 {
+    /// <summary>
+    /// True when <paramref name="folder"/> still holds real game files (an executable or >= 512 KB of data). Prevents auto-update
+    /// from re-downloading a whole game after the user deleted its folder contents by hand while leaving an empty directory or
+    /// orphan launcher manifest behind.
+    /// </summary>
+    public static bool HasGameFiles(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return false;
+        try
+        {
+            var opts = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, MaxRecursionDepth = 3 };
+            foreach (var path in Directory.EnumerateFiles(folder, "*", opts))
+            {
+                if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return true;
+                try { if (new FileInfo(path).Length >= 512 * 1024) return true; } catch { }
+            }
+            return false;
+        }
+        catch { return false; }
+    }
+
     /// <summary>The games with a newer build; one store not answering leaves only its games out.</summary>
     public static async Task<List<GameUpdate>> CheckAsync(Func<string, OwnedGame?> owned, CancellationToken ct, string? onlyId = null)
     {
@@ -20,12 +41,24 @@ public static class GameUpdates
         {
             if (onlyId is not null && !install.Id.Equals(onlyId, StringComparison.OrdinalIgnoreCase)) continue;
             ct.ThrowIfCancellationRequested();
-            if (!Directory.Exists(install.InstallDir) || owned(install.Id) is not { } game) continue;
+            if (!HasGameFiles(install.InstallDir) || owned(install.Id) is not { } game) continue;
             if (!OwnedGames.Direct(install.Store)) continue; // signed out: Hybrid Launcher cannot download it
             // Open Steam that knows the game updates it itself.
             if (install.Store == GameStore.Steam && Detection.SteamScanner.ClientRunning() && Detection.SteamScanner.ClientKnows(install.Id[6..])) continue;
             try
             {
+                if (install.Store == GameStore.Steam && install.Depots is { Count: > 0 })
+                {
+                    var (build, manifests) = await SteamAccount.LatestDepotsAsync(install.Id[6..], install.Depots.Keys, ct);
+                    if (build is not { Length: > 0 }) continue;
+                    var changed = LauncherUpdates.ChangedDepots(install.Depots, manifests);
+                    if (!build.Equals(install.Version ?? "", StringComparison.OrdinalIgnoreCase) || changed.Count > 0)
+                    {
+                        if (changed.Count > 0) Log.Info($"Update check: {install.Name} has new files in depot(s) {string.Join(", ", changed)} (build {build})");
+                        found.Add(new GameUpdate(install, game, build));
+                    }
+                    continue;
+                }
                 var latest = install.Store switch
                 {
                     GameStore.Steam => await SteamAccount.LatestBuildAsync(install.Id[6..], ct),

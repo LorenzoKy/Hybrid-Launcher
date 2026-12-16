@@ -55,9 +55,18 @@ public static class OptiInstaller
         if (req.Release.Channel == OptiChannel.Custom)
             return await InstallCustomAsync(req, target, progress, ct);
 
-        progress?.Report(new(0.05, L.F("Downloading {0}", req.Release.AssetName)));
-        var archive = await OptiReleases.DownloadAsync(req.Release,
-            new Net.InlineProgress<double>(p => progress?.Report(new(0.05 + p * 0.5, L.F("Downloading {0}", req.Release.AssetName)))), ct);
+        string archive;
+        if (File.Exists(req.Release.AssetUrl))
+        {
+            progress?.Report(new(0.25, L.F("Using saved archive {0}", req.Release.AssetName)));
+            archive = req.Release.AssetUrl;
+        }
+        else
+        {
+            progress?.Report(new(0.05, L.F("Downloading {0}", req.Release.AssetName)));
+            archive = await OptiReleases.DownloadAsync(req.Release,
+                new Net.InlineProgress<double>(p => progress?.Report(new(0.05 + p * 0.5, L.F("Downloading {0}", req.Release.AssetName)))), ct);
+        }
 
         progress?.Report(new(0.56, L.T("Extracting")));
         var work = Path.Combine(AppInfo.CacheDir, "work", Guid.NewGuid().ToString("N")[..8]);

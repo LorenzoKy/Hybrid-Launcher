@@ -36,9 +36,17 @@ public static class GameInfo
         {
             var appId = await SteamAppIdAsync(game, ct);
             if (appId is null) return null;
+            if (SteamScanner.CustomGridArt(appId, ArtKind.Cover) is { } gridCover) return gridCover;
             var assets = await AssetsAsync(appId, ct);
-            var cover = assets is { Format: { } f, Cover: { } c } ? AssetRoot + f.Replace("${FILENAME}", c) : $"{AssetBase}{appId}/library_600x900.jpg";
-            return await CacheArtAsync(cover, $"{appId}-cover", ".jpg", ct)
+            var localAssets = SteamScanner.CachedAppAssets(appId);
+            var coverFile = assets?.Cover ?? localAssets?.Cover2x ?? localAssets?.Cover;
+            if (coverFile is not null)
+            {
+                var url = assets?.Format is { } f ? AssetRoot + f.Replace("${FILENAME}", coverFile) : $"{AssetBase}{appId}/{coverFile}";
+                if (await CacheArtAsync(url, $"{appId}-cover", ".jpg", ct) is { } hit) return hit;
+            }
+            return await CacheArtAsync($"{AssetBase}{appId}/library_600x900.jpg", $"{appId}-cover", ".jpg", ct)
+                ?? SteamScanner.LibraryCacheArt(appId, ArtKind.Cover)
                 ?? await CacheImageAsync($"{AssetBase}{appId}/header.jpg", $"{appId}-header.jpg", ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -62,8 +70,8 @@ public static class GameInfo
     /// <summary>The art of a game: from this session's memory when it was already found, else from the cache or the store.</summary>
     public static async Task<GameArt> GetAsync(Game game, CancellationToken ct = default)
     {
-        // The cache janitor may have removed the picture since: then it is looked up again.
-        lock (Known) if (Known.TryGetValue(game.Id, out var known) && Exists(known.HeroImage)) return ArtOverrides.Apply(game, known);
+        // The cache janitor or Steam's own custom grid may have added/removed a picture since: then it is looked up again.
+        lock (Known) if (Known.TryGetValue(game.Id, out var known) && Exists(known.HeroImage) && Exists(known.LogoImage)) return ArtOverrides.Apply(game, known);
         var art = await LoadAsync(game, ct);
         if (art.SteamAppId is not null && art.HeroImage is not null)
             lock (Known)
@@ -214,14 +222,28 @@ public static class GameInfo
                 }
             }
 
-            // Newer games keep their art under a hashed folder the fixed address does not reach: the store's asset list says where.
+            // Newer games keep their art under a hashed folder the fixed address does not reach: the store's asset list says where,
+            // and Steam's own appinfo.vdf + local librarycache fill in assets the store browse API omits (such as library_logo).
             var assets = await AssetsAsync(appId, ct);
+            var localAssets = SteamScanner.CachedAppAssets(appId);
             string Asset(string file) => assets?.Format is { } f ? AssetRoot + f.Replace("${FILENAME}", file) : $"{AssetBase}{appId}/{file}";
-            // Listed by the store: its own file; not listed (or no list): the old fixed name, which most older games still have.
-            var logoTask = CacheArtAsync(Asset(assets?.Logo ?? "logo.png"), $"{appId}-logo", ".png", ct);
-            var hero = await CacheArtAsync(Asset(assets?.Hero ?? "library_hero.jpg"), $"{appId}-hero", ".jpg", ct)
-                    ?? (shot is not null ? await CacheImageAsync(shot, $"{appId}-shot.jpg", ct) : null)
-                    ?? await CacheImageAsync(header ?? $"{AssetBase}{appId}/header.jpg", $"{appId}-header.jpg", ct);
+
+            var gridHero = SteamScanner.CustomGridArt(appId, ArtKind.Banner);
+            var gridLogo = SteamScanner.CustomGridArt(appId, ArtKind.Logo);
+
+            var logoFile = assets?.Logo ?? localAssets?.Logo2x ?? localAssets?.Logo;
+            var heroFile = assets?.Hero ?? localAssets?.Hero2x ?? localAssets?.Hero;
+
+            Task<string?> ResolveLogoAsync() => gridLogo is not null
+                ? Task.FromResult<string?>(gridLogo)
+                : CacheLogoAsync(appId, logoFile, localAssets?.Logo, Asset, ct);
+
+            Task<string?> ResolveHeroAsync() => gridHero is not null
+                ? Task.FromResult<string?>(gridHero)
+                : CacheHeroAsync(appId, heroFile, localAssets?.Hero, shot, header, Asset, ct);
+
+            var logoTask = ResolveLogoAsync();
+            var hero = await ResolveHeroAsync();
             var logo = await logoTask;
             RecheckLater(game, appId, assets?.Format, assets?.Hero, assets?.Logo);
 
@@ -232,6 +254,29 @@ public static class GameInfo
             Log.Warn($"Art for {game.Name} failed: {ex.Message}");
             return new GameArt();
         }
+    }
+
+    static async Task<string?> CacheLogoAsync(string appId, string? logoFile, string? localLogo, Func<string, string> assetUrl, CancellationToken ct)
+    {
+        if (logoFile is not null)
+        {
+            if (await CacheArtAsync(assetUrl(logoFile), $"{appId}-logo", ".png", ct) is { } got) return got;
+            if (localLogo is not null && !string.Equals(localLogo, logoFile, StringComparison.OrdinalIgnoreCase)
+                && await CacheArtAsync(assetUrl(localLogo), $"{appId}-logo", ".png", ct) is { } alt) return alt;
+        }
+        if (SteamScanner.LibraryCacheArt(appId, ArtKind.Logo) is { } localCache) return localCache;
+        return await CacheImageAsync($"{AssetBase}{appId}/logo.png", $"{appId}-logo-flat.png", ct);
+    }
+
+    static async Task<string?> CacheHeroAsync(string appId, string? heroFile, string? localHero, string? shot, string? header, Func<string, string> assetUrl, CancellationToken ct)
+    {
+        if (heroFile is not null && await CacheArtAsync(assetUrl(heroFile), $"{appId}-hero", ".jpg", ct) is { } got) return got;
+        if (localHero is not null && !string.Equals(localHero, heroFile, StringComparison.OrdinalIgnoreCase)
+            && await CacheArtAsync(assetUrl(localHero), $"{appId}-hero", ".jpg", ct) is { } alt) return alt;
+        if (SteamScanner.LibraryCacheArt(appId, ArtKind.Banner) is { } localCache) return localCache;
+        return await CacheArtAsync($"{AssetBase}{appId}/library_hero.jpg", $"{appId}-hero-flat", ".jpg", ct)
+            ?? (shot is not null ? await CacheImageAsync(shot, $"{appId}-shot.jpg", ct) : null)
+            ?? await CacheImageAsync(header ?? $"{AssetBase}{appId}/header.jpg", $"{appId}-header.jpg", ct);
     }
 
     const string AssetRoot = "https://shared.fastly.steamstatic.com/store_item_assets/";
@@ -328,35 +373,62 @@ public static class GameInfo
         return edition ?? remaster;
     }
 
-    /// <summary>Downloads an image once into the image cache. Returns the local path, or null if it does not exist.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<string?>> ImageInFlight = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Downloads an image once into the image cache (deduplicated across callers). Returns the local path, or null.</summary>
     public static async Task<string?> CacheImageAsync(string url, string fileName, CancellationToken ct)
     {
         var path = Path.Combine(AppInfo.ImageCacheDir, fileName);
-        var missing = path + ".missing";
         if (File.Exists(path)) { CacheJanitor.Touch(path); return path; }
+        if (Http.IsLikelyOffline) return null;
+        var missing = path + ".missing";
         if (File.Exists(missing) && DateTime.UtcNow - File.GetLastWriteTimeUtc(missing) < TimeSpan.FromDays(7)) return null;
+
+        var task = ImageInFlight.GetOrAdd(path, _ => FetchImageAsync(url, path, missing));
+        _ = task.ContinueWith(_ => ImageInFlight.TryRemove(new KeyValuePair<string, Task<string?>>(path, task)), TaskScheduler.Default);
+        return await task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    static async Task<string?> FetchImageAsync(string url, string path, string missing)
+    {
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(20));
-            using var resp = await Http.Client.GetAsync(url, cts.Token);
-            if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentType?.MediaType?.StartsWith("image/") != true)
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            using var resp = await Http.Client.GetAsync(url, cts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
             {
-                // Only a picture that is not there is remembered as missing (a week): a busy server (429, 5xx) is asked again
-                // next time (2.1: owned covers stayed empty for a week after one busy moment of the CDN).
-                if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone or System.Net.HttpStatusCode.Forbidden
-                    || resp.IsSuccessStatusCode)
-                    await File.WriteAllTextAsync(missing, "", ct);
+                // Only genuinely removed/missing URLs (404/410) are remembered for a week; busy CDNs (429/5xx) or 403 retry later.
+                if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
+                    try { await File.WriteAllTextAsync(missing, "").ConfigureAwait(false); } catch { }
                 return null;
             }
-            var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token);
-            // The banner and the library grid can fetch the same image at once: each writes its own temp file.
+            var mediaType = resp.Content.Headers.ContentType?.MediaType;
+            var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
+            if (bytes.Length == 0 || (MediaCache.SniffImageExtension(bytes) is null && mediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true))
+                return null;
+            Http.NoteOnline();
             var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
-            await File.WriteAllBytesAsync(tmp, bytes, ct);
-            File.Move(tmp, path, overwrite: true);
+            await File.WriteAllBytesAsync(tmp, bytes).ConfigureAwait(false);
+            try { File.Move(tmp, path, overwrite: true); }
+            catch (Exception) when (File.Exists(path))
+            {
+                try { File.Delete(tmp); } catch { }
+            }
+            try { if (File.Exists(missing)) File.Delete(missing); } catch { }
             return path;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (HttpRequestException ex)
+        {
+            if (ex.StatusCode is null) Http.NoteNetworkFailure();
+            Log.Warn($"Image {url} failed: {ex.Message}");
+            return null;
+        }
+        catch (TaskCanceledException)
+        {
+            Http.NoteNetworkFailure();
+            return null;
+        }
+        catch (Exception ex)
         {
             Log.Warn($"Image {url} failed: {ex.Message}");
             return null;

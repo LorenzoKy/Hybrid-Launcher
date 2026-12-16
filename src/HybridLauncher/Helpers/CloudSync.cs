@@ -1,8 +1,6 @@
 using HybridLauncher.Core;
 using HybridLauncher.Core.Cloud;
 using HybridLauncher.Core.Media;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace HybridLauncher.Helpers;
 
@@ -76,28 +74,54 @@ public static class CloudSync
         return CloudSaves.Parts(game, settings);
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (IReadOnlyList<string> Sent, IReadOnlyList<string> Missed)> Partials = new(StringComparer.OrdinalIgnoreCase);
+    static volatile CancellationTokenSource? _launchCts;
+
+    /// <summary>When a multi-cloud sync reached only some providers, returns which succeeded and which are still pending.</summary>
+    public static (IReadOnlyList<string> Sent, IReadOnlyList<string> Missed)? PartialFor(string gameId) =>
+        Partials.TryGetValue(gameId, out var p) ? p : null;
+
+    /// <summary>Cancels an in-flight pre-launch cloud check so the game starts immediately.</summary>
+    public static void SkipLaunchCheck()
+    {
+        try { _launchCts?.Cancel(); } catch { }
+    }
+
     /// <summary>Before Play: newer saves from the cloud come down (asked only when both sides changed).</summary>
     public static async Task BeforeLaunchAsync(Game game)
     {
         var settings = AppState.Settings.For(game.Id);
         if (!Ready(game, settings) || game.NotInstalled) return;
+        if (!Core.Net.NetworkState.IsOnline)
+        {
+            Log.Info($"Cloud: offline, starting {game.Name} immediately with local saves");
+            return;
+        }
         Busy.TryAdd(game.Id, 0);
         Changed?.Invoke(game.Id);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        _launchCts = cts;
+        using var skipHintCts = new CancellationTokenSource();
+        var skipHint = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), skipHintCts.Token);
+                if (!cts.IsCancellationRequested)
+                    Web.ShellFeed.PushToast("info", L.T("Cloud saves"), L.F("Checking {0} saves…", game.Title), 4500, actionLabel: L.T("Launch now (skip cloud)"), actionCommand: "cloud.skipLaunch");
+            }
+            catch (OperationCanceledException) { }
+        });
         try
         {
-            if ((await PartsAsync(game, settings, fresh: true)).Count == 0) { Log.Info($"Cloud: {game.Name} has no saves folder, nothing to sync"); return; }
-            // A cloud app still waking up (an online-only file being fetched) gets its time, but the game is not held for ever:
-            // past it, the restore stops before touching anything here and the game starts with this PC's saves.
-            // An upload only zips the saves here: the sending goes on while the game runs (minutes, for a big save to MEGA).
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-            // Done quietly: the cloud button says "Synced". Only an error is shown.
+            if ((await PartsAsync(game, settings, cts.Token, fresh: true)).Count == 0) { Log.Info($"Cloud: {game.Name} has no saves folder, nothing to sync"); return; }
             if (await CloudSaves.BeforeLaunchAsync(game, settings, s => AskAsync(game, s), cts.Token, sending => Track(game, sending)) is { } message) Log.Info($"Cloud: {message}");
+            Partials.TryRemove(game.Id, out _);
             SettingsStore.Save();
         }
         catch (OperationCanceledException)
         {
-            Log.Warn($"Cloud: {game.Name} check took too long, starting with the saves on this PC");
-            App.Window?.ShowInfo(L.F("{0} is taking long to answer: {1} starts with the saves on this PC.", CloudSaves.StoreName, game.Title));
+            Log.Warn($"Cloud: {game.Name} check skipped or timed out, starting with the saves on this PC");
         }
         catch (Exception ex)
         {
@@ -107,6 +131,8 @@ public static class CloudSync
         }
         finally
         {
+            skipHintCts.Cancel();
+            if (ReferenceEquals(_launchCts, cts)) _launchCts = null;
             Busy.TryRemove(game.Id, out _);
             Changed?.Invoke(game.Id);
         }
@@ -176,7 +202,8 @@ public static class CloudSync
             using (var look = new CancellationTokenSource(TimeSpan.FromMinutes(1)))
                 if ((await PartsAsync(game, settings, look.Token, fresh: true)).Count == 0) { Log.Info($"Cloud: {game.Name} has no saves folder, nothing to send"); return; }
             using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            await CloudSaves.AfterSessionAsync(game, settings, cts.Token);
+            await CloudSaves.AfterSessionAsync(game, settings, cts.Token, s => AskAsync(game, s));
+            Partials.TryRemove(game.Id, out _);
             SettingsStore.Save();
         }
         catch (OperationCanceledException)
@@ -189,6 +216,49 @@ public static class CloudSync
             Log.Error($"Cloud after {game.Name}", ex);
             SettingsStore.Save();
             Failed(game, ex);
+        }
+        finally
+        {
+            Busy.TryRemove(game.Id, out _);
+            Changed?.Invoke(game.Id);
+        }
+    }
+
+    /// <summary>Cooldown per game so an auto-sync that failed or had its conflict dismissed does not re-trigger in a tight loop.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> AutoCooldown = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Automatically syncs when local or cloud saves differ (same rules as Play / Sync now; asks only on conflict).</summary>
+    public static async Task AutoSyncIfNeededAsync(Game game, CloudStatus status)
+    {
+        if (App.SelfTesting || AppInfo.AgentTest) return;
+        if (status.State is not (CloudState.ChangedHere or CloudState.NotUploaded or CloudState.ChangedInCloud or CloudState.Conflict)) return;
+        var settings = AppState.Settings.For(game.Id);
+        if (!Ready(game, settings) || !Core.Net.NetworkState.IsOnline || GameSessions.IsActive(game.Id)) return;
+        if (AutoCooldown.TryGetValue(game.Id, out var last) && DateTime.UtcNow - last < TimeSpan.FromMinutes(2)) return;
+        if (!Busy.TryAdd(game.Id, 0)) return;
+        AutoCooldown[game.Id] = DateTime.UtcNow;
+        Changed?.Invoke(game.Id);
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            var message = await CloudSaves.BeforeLaunchAsync(game, settings, s => AskAsync(game, s), cts.Token);
+            Partials.TryRemove(game.Id, out _);
+            SettingsStore.Save();
+            if (message is not null) Log.Info($"Cloud auto-sync ({game.Name}): {message}");
+        }
+        catch (CloudPartialException p)
+        {
+            Log.Warn($"Cloud auto-sync partial ({game.Name}): {p.Message}");
+            Partials[game.Id] = (p.Sent, p.Missed.Select(m => m.Name).ToList());
+            SettingsStore.Save();
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Warn($"Cloud auto-sync ({game.Name}): timed out");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Cloud auto-sync ({game.Name}): {ex.Message}");
         }
         finally
         {
@@ -264,8 +334,11 @@ public static class CloudSync
     static void Failed(Game game, Exception ex)
     {
         if (ex is CloudPartialException p)
+        {
+            Partials[game.Id] = (p.Sent, p.Missed.Select(m => m.Name).ToList());
             App.Window?.ShowError(L.T("Cloud saves"), L.F("The saves of {0} are in {1} but not in {2} yet: {3} They go there at the next sync.", game.Title,
                 string.Join(", ", p.Sent), string.Join(", ", p.Missed.Select(m => m.Name)), Sentence(p.Missed[0].Error.Message)), p.Missed[0].Error);
+        }
         else App.Window?.ShowError(L.T("Cloud saves"), L.F("The saves of {0} could not be sent: {1}", game.Title, ex.Message), ex);
     }
 
@@ -274,28 +347,26 @@ public static class CloudSync
     /// <summary>Both sides changed: the user picks which saves stay; the other copy is kept (history or Hybrid Launcher's backups).</summary>
     static async Task<CloudSaves.Choice> AskAsync(Game game, CloudStatus status)
     {
-        if (App.Window?.Content?.XamlRoot is not { } root) return CloudSaves.Choice.Skip;
+        if (!await Web.WebDialogs.ReadyAsync()) return CloudSaves.Choice.Skip;
         var here = status.SaveDir is { } d && Directory.Exists(d) ? Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Select(f => File.GetLastWriteTime(f)).DefaultIfEmpty().Max() : default;
-        var text = new StackPanel { Spacing = 10 };
-        text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = L.F("The saves of {0} changed on this PC and in the cloud since the last sync. Which ones should Hybrid Launcher keep? The other copy is not lost: it stays in the cloud's history or in Hybrid Launcher's backups.", game.Title) });
-        text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.8, Text = L.F("This PC: last changed {0}", here == default ? "—" : here.ToString("g")) });
-        if (status.Cloud is { } c)
-            text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.8, Text = L.F("Cloud: sent from {0} on {1}", c.Machine, c.UpdatedUtc.ToLocalTime().ToString("g")) });
-        var dialog = new ContentDialog
+        var body = new System.Text.Json.Nodes.JsonArray(
+            (System.Text.Json.Nodes.JsonNode)L.F("The saves of {0} changed on this PC and in the cloud since the last sync. Which ones should Hybrid Launcher keep? The other copy is not lost: it stays in the cloud's history or in Hybrid Launcher's backups.", game.Title),
+            (System.Text.Json.Nodes.JsonNode)L.F("This PC: last changed {0}", here == default ? "—" : here.ToString("g")));
+        if (status.Cloud is { } c) body.Add((System.Text.Json.Nodes.JsonNode)L.F("Cloud: sent from {0} on {1}", c.Machine, c.UpdatedUtc.ToLocalTime().ToString("g")));
+        var modal = Web.WebDialogs.Open(new System.Text.Json.Nodes.JsonObject
         {
-            XamlRoot = root,
-            RequestedTheme = (App.Window.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default,
-            Title = L.T("Which saves should stay?"),
-            Content = text,
-            PrimaryButtonText = L.T("Use the cloud's"),
-            SecondaryButtonText = L.T("Keep this PC's"),
-            CloseButtonText = L.T("Decide later"),
-            DefaultButton = ContentDialogButton.Secondary,
-        };
-        return await dialog.ShowOnceAsync() switch
+            ["title"] = L.T("Which saves should stay?"),
+            ["body"] = body,
+            ["buttons"] = new System.Text.Json.Nodes.JsonArray(
+                (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("later", L.T("Decide later")),
+                (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("cloud", L.T("Use the cloud's")),
+                (System.Text.Json.Nodes.JsonNode)Web.WebDialogs.Button("here", L.T("Keep this PC's"), "accent")),
+            ["default"] = "here",
+        });
+        return Web.WebBridge.Str(await modal.NextAsync(), "button") switch
         {
-            ContentDialogResult.Primary => CloudSaves.Choice.UseCloud,
-            ContentDialogResult.Secondary => CloudSaves.Choice.KeepHere,
+            "cloud" => CloudSaves.Choice.UseCloud,
+            "here" => CloudSaves.Choice.KeepHere,
             _ => CloudSaves.Choice.Skip,
         };
     }

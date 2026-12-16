@@ -1,6 +1,5 @@
 using HybridLauncher.Core;
 using HybridLauncher.Helpers;
-using HybridLauncher.Views;
 
 namespace HybridLauncher;
 
@@ -74,6 +73,7 @@ public sealed partial class MainWindow
                 if (AppState.Find(id) is null) return;
                 AppState.Settings.GameTab = "ultra";
                 OpenGame(id);
+                Web.GameFeed.ShowTab("ultra");
             });
     }
 
@@ -109,6 +109,7 @@ public sealed partial class MainWindow
                 if (AppState.Find(id) is null) return;
                 AppState.Settings.GameTab = "ultra";
                 OpenGame(id);
+                Web.GameFeed.ShowTab("ultra");
             });
     }
 
@@ -156,9 +157,8 @@ public sealed partial class MainWindow
             if (UltraPlusLibrary.Entries.FirstOrDefault(e => e.State is not null) is { } installed)
             {
                 await step($"ultra {installed.Game.Name}: install", () => { AppState.Settings.GameTab = "ultra"; OpenGame(installed.Game.Id); }, 4000);
-                await step($"ultra {installed.Game.Name}: add-ons", () => (Shown as GamePage)?.SelfTestShow("ultra/addons"), 1500);
-                await step($"ultra {installed.Game.Name}: settings", () => (Shown as GamePage)?.SelfTestShow("ultra/settings"), 1500);
-                await step($"ultra {installed.Game.Name}: scroll", () => (Shown as GamePage)?.SelfTestScroll(true), 800);
+                await step($"ultra {installed.Game.Name}: tab", () => Web.GameFeed.ShowTab("ultra"), 1500);
+                await step($"ultra {installed.Game.Name}: scroll", () => _ = Web.WebHost.EvalAsync("window.hlTest?.scroll(true)"), 800);
             }
             await Check("ultra update all", async () =>
             {

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- A PC and wiki emblem, drawn for Hybrid Launcher (the link goes to pcgamingwiki.com). -->
+  <rect x="2.5" y="3.5" width="19" height="13.5" rx="2" fill="#3B6EA5" />
+  <rect x="4.5" y="5.5" width="15" height="9.5" rx="1" fill="#DCE8F5" />
+  <path d="M7.5 8.5h9M7.5 11.2h6" stroke="#2D5580" stroke-width="1.6" stroke-linecap="round" />
+  <path d="M9 17v2.5M15 17v2.5M6.5 20.5h11" stroke="#8FB4DC" stroke-width="1.8" stroke-linecap="round" />
+</svg>

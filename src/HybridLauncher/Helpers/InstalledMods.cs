@@ -7,10 +7,10 @@ namespace HybridLauncher.Helpers;
 public sealed record ModTag(string Short, Windows.UI.Color Color, string Detail, string? Version = null)
 {
     /// <summary>The setting key of this kind of tag (AppSettings.CoverTagKinds).</summary>
-    public string Key => Short switch { "Opti" => "opti", "RS" => "rs", "RDX" => "rdx", "DXVK" or "VKD3D" => "dxvk", _ => "uplus" };
+    public string Key => Short switch { "Opti" => "opti", "ReShade" or "RS" => "rs", "RDX" => "rdx", "DXVK" or "VKD3D" => "dxvk", _ => "uplus" };
 
     /// <summary>The mod's full name, for the game Dashboard.</summary>
-    public string Name => Short switch { "Opti" => "OptiScaler", "RS" => "ReShade", "RDX" => "RenoDX", "DXVK" => "DXVK", "VKD3D" => "VKD3D-Proton", _ => "Ultra+" };
+    public string Name => Short switch { "Opti" => "OptiScaler", "ReShade" or "RS" => "ReShade", "RDX" => "RenoDX", "DXVK" => "DXVK", "VKD3D" => "VKD3D-Proton", _ => "Ultra+" };
 
     /// <summary>The game page tab that manages it.</summary>
     public string Tab => Short switch { "Opti" => "opti", "U+" => "ultra", _ => "mods" };
@@ -33,7 +33,7 @@ public static class InstalledMods
         if (dir is not null)
         {
             if (HybridLauncher.Core.Mods.ReShade.Detect(dir) is { } rs)
-                list.Add(new("RS", Windows.UI.Color.FromArgb(0xFF, 0xF2, 0xA1, 0x3C),
+                list.Add(new("ReShade", Windows.UI.Color.FromArgb(0xFF, 0xF2, 0xA1, 0x3C),
                     rs.LoadedByOpti ? L.F("ReShade {0} is installed, loaded by OptiScaler", rs.Version) : L.F("ReShade {0} is installed", rs.Version),
                     rs.LoadedByOpti ? L.F("{0} · loaded by OptiScaler", rs.Version) : rs.Version));
             if (HybridLauncher.Core.Mods.RenoDx.Installed(dir) is { Count: > 0 } reno)

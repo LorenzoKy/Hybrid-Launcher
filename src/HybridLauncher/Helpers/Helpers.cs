@@ -2,9 +2,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using HybridLauncher.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage;
 using Windows.Storage.FileProperties;
 
@@ -26,6 +23,28 @@ static class Native
 
     [DllImport("user32.dll")]
     internal static extern bool IsIconic(nint hwnd);
+
+    [DllImport("user32.dll")]
+    internal static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    internal static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+}
+
+/// <summary>How long nobody has touched the mouse, keyboard or a controller anywhere on the PC (any app).</summary>
+public static class UserInput
+{
+    public static double IdleMs()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.Time) : 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInputInfo { public uint Size, Time; }
+
+    [DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref LastInputInfo info);
 }
 
 public static class SingleInstance
@@ -47,68 +66,64 @@ public static class SingleInstance
     }
 }
 
-/// <summary>Exe icons for the game list, loaded once through the shell thumbnail API.</summary>
+/// <summary>Exe icons for the game list, loaded once through the shell thumbnail API and served to the pages as bytes.</summary>
 public static class IconCache
 {
     const int E_PENDING = unchecked((int)0x8000000A);
-    static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
 
     // The shell answers E_PENDING when asked for many thumbnails at once: one at a time, with a short retry.
     static readonly SemaphoreSlim Gate = new(1, 1);
 
-    public static async Task<ImageSource?> GetAsync(string exe)
-    {
-        if (Cache.TryGetValue(exe, out var cached)) return cached;
+    static readonly Dictionary<string, (string Ext, byte[] Bytes)?> ByteCache = new(StringComparer.OrdinalIgnoreCase);
 
-        // Package logos (Game Pass) are plain images, not exes.
-        if (Path.GetExtension(exe).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp")
+    /// <summary>Raw icon bytes (PNG/JPEG/etc.) for the web UI, cached in memory and off the UI thread.</summary>
+    public static async Task<(string Ext, byte[] Bytes)?> GetBytesAsync(string exe)
+    {
+        lock (ByteCache) if (ByteCache.TryGetValue(exe, out var hit)) return hit;
+
+        var ext = Path.GetExtension(exe).ToLowerInvariant();
+        if (ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".ico")
         {
-            ImageSource? image = null;
-            try
-            {
-                if (File.Exists(exe))
-                {
-                    var bmp = new BitmapImage { DecodePixelWidth = 48 };
-                    using var stream = await LocalFile.OpenReadAsync(exe);
-                    await bmp.SetSourceAsync(stream);
-                    image = bmp;
-                }
-            }
-            catch (Exception ex) { Log.Warn($"Logo {exe} failed: {ex.Message}"); }
-            Cache[exe] = image;
-            return image;
+            (string Ext, byte[] Bytes)? res = null;
+            try { if (File.Exists(exe)) res = (ext, await File.ReadAllBytesAsync(exe).ConfigureAwait(false)); }
+            catch (Exception ex) { Log.Warn($"Icon bytes {exe}: {ex.Message}"); }
+            lock (ByteCache) ByteCache[exe] = res;
+            return res;
         }
 
-        await Gate.WaitAsync();
+        await Gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (Cache.TryGetValue(exe, out cached)) return cached;
-            ImageSource? result = null;
+            lock (ByteCache) if (ByteCache.TryGetValue(exe, out var hit)) return hit;
+            (string Ext, byte[] Bytes)? result = null;
             for (int attempt = 0; attempt < 4 && File.Exists(exe); attempt++)
             {
                 try
                 {
                     var file = await StorageFile.GetFileFromPathAsync(exe);
-                    using var thumb = await file.GetThumbnailAsync(ThumbnailMode.SingleItem, 32, ThumbnailOptions.UseCurrentScale);
-                    if (thumb is not null && thumb.Type == ThumbnailType.Icon)
+                    using var thumb = await file.GetThumbnailAsync(ThumbnailMode.SingleItem, 48, ThumbnailOptions.UseCurrentScale);
+                    if (thumb is not null && thumb.Type == ThumbnailType.Icon && thumb.Size > 0)
                     {
-                        var bmp = new BitmapImage();
-                        await bmp.SetSourceAsync(thumb);
-                        result = bmp;
+                        var bytes = new byte[thumb.Size];
+                        thumb.Seek(0);
+                        using var reader = new Windows.Storage.Streams.DataReader(thumb.GetInputStreamAt(0));
+                        await reader.LoadAsync((uint)thumb.Size);
+                        reader.ReadBytes(bytes);
+                        result = (".png", bytes);
                     }
                     break;
                 }
                 catch (Exception ex) when (ex.HResult == E_PENDING)
                 {
-                    await Task.Delay(250 * (attempt + 1));
+                    await Task.Delay(250 * (attempt + 1)).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    Log.Warn($"Icon for {exe} failed: {ex.GetType().Name} 0x{ex.HResult:X8} {ex.Message}");
+                    Log.Warn($"Icon bytes for {exe} failed: {ex.GetType().Name} 0x{ex.HResult:X8} {ex.Message}");
                     break;
                 }
             }
-            Cache[exe] = result;
+            lock (ByteCache) ByteCache[exe] = result;
             return result;
         }
         finally
@@ -126,36 +141,37 @@ public static class Shell
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
 }
 
+/// <summary>
+/// Windows' own file and folder pickers, over the app's window (3.0: the Windows.Storage pickers, given the window's handle;
+/// the owner argument is kept for the callers and not needed any more).
+/// </summary>
 public static class Pickers
 {
-    public static async Task<string?> PickExeAsync(Window owner)
+    static T Owned<T>(T picker) where T : class
     {
-        var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(owner.AppWindow.Id)
-        {
-            SuggestedStartLocation = Microsoft.Windows.Storage.Pickers.PickerLocationId.ComputerFolder,
-        };
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, Web.Win32Host.Hwnd);
+        return picker;
+    }
+
+    public static async Task<string?> PickExeAsync(MainWindow? owner)
+    {
+        var picker = Owned(new Windows.Storage.Pickers.FileOpenPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder });
         picker.FileTypeFilter.Add(".exe");
         var result = await picker.PickSingleFileAsync();
         return result?.Path;
     }
 
-    public static async Task<string?> PickFileAsync(Window owner, params string[] extensions)
+    public static async Task<string?> PickFileAsync(MainWindow? owner, params string[] extensions)
     {
-        var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(owner.AppWindow.Id)
-        {
-            SuggestedStartLocation = Microsoft.Windows.Storage.Pickers.PickerLocationId.Downloads,
-        };
+        var picker = Owned(new Windows.Storage.Pickers.FileOpenPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads });
         foreach (var ext in extensions) picker.FileTypeFilter.Add(ext);
         var result = await picker.PickSingleFileAsync();
         return result?.Path;
     }
 
-    public static async Task<List<string>> PickFilesAsync(Window owner, params string[] extensions)
+    public static async Task<List<string>> PickFilesAsync(MainWindow? owner, params string[] extensions)
     {
-        var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(owner.AppWindow.Id)
-        {
-            SuggestedStartLocation = Microsoft.Windows.Storage.Pickers.PickerLocationId.Downloads,
-        };
+        var picker = Owned(new Windows.Storage.Pickers.FileOpenPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads });
         foreach (var ext in extensions) picker.FileTypeFilter.Add(ext);
         var results = await picker.PickMultipleFilesAsync();
         var paths = new List<string>();
@@ -165,24 +181,22 @@ public static class Pickers
     }
 
     /// <summary>A file to write: CSV or JSON (the first choice is the default), under <paramref name="name"/>.</summary>
-    public static async Task<string?> PickSaveAsync(Window owner, string name, params (string Label, string Ext)[] types)
+    public static async Task<string?> PickSaveAsync(MainWindow? owner, string name, params (string Label, string Ext)[] types)
     {
-        var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(owner.AppWindow.Id)
+        var picker = Owned(new Windows.Storage.Pickers.FileSavePicker
         {
-            SuggestedStartLocation = Microsoft.Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
+            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
             SuggestedFileName = string.Concat(name.Split(Path.GetInvalidFileNameChars())),
-        };
+        });
         foreach (var (label, ext) in types) picker.FileTypeChoices.Add(label, [ext]);
         var result = await picker.PickSaveFileAsync();
         return result?.Path;
     }
 
-    public static async Task<string?> PickFolderAsync(Window owner)
+    public static async Task<string?> PickFolderAsync(MainWindow? owner)
     {
-        var picker = new Microsoft.Windows.Storage.Pickers.FolderPicker(owner.AppWindow.Id)
-        {
-            SuggestedStartLocation = Microsoft.Windows.Storage.Pickers.PickerLocationId.ComputerFolder,
-        };
+        var picker = Owned(new Windows.Storage.Pickers.FolderPicker { SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder });
+        picker.FileTypeFilter.Add("*");
         var result = await picker.PickSingleFolderAsync();
         return result?.Path;
     }
@@ -207,7 +221,7 @@ public static class Elevation
             SettingsStore.Save();
             SettingsStore.Flush();
             Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, Verb = "runas" })?.Dispose();
-            Application.Current.Exit();
+            App.Exit();
             return true;
         }
         catch (System.ComponentModel.Win32Exception)
@@ -232,4 +246,45 @@ public static class LocalFile
         stream.Seek(0);
         return stream;
     }
+}
+
+/// <summary>Small helpers the app's code shares.</summary>
+public static class Ui
+{
+    /// <summary>Runs <paramref name="action"/>; a failure is logged and shown, never thrown.</summary>
+    public static void Safe(Action action)
+    {
+        try { action(); }
+        catch (Exception ex)
+        {
+            Log.Warn($"Action failed: {ex}");
+            App.Window?.ShowError(L.T("Action failed"), ex.Message, ex);
+        }
+    }
+
+    /// <summary>A PCGamingWiki feature's state in words and its tone.</summary>
+    public static (string Text, Tones.Tone Tone) State(HybridLauncher.Core.Media.PcgwFeature? f) => f is null ? (L.T("Unknown"), Tones.Tone.Unknown) : f.State switch
+    {
+        "true" or "always on" => (f.State == "always on" ? L.T("Always on") : L.T("Yes"), Tones.Tone.Good),
+        "false" => (L.T("No"), Tones.Tone.Bad),
+        "limited" => (L.T("Limited"), Tones.Tone.Partial),
+        "hackable" => (L.T("With a fix"), Tones.Tone.Partial),
+        "n/a" => ("N/A", Tones.Tone.Unknown),
+        _ => (L.T("Unknown"), Tones.Tone.Unknown),
+    };
+
+    /// <summary>Opens a web address in the user's browser (or a launcher's own link); a failure is logged, never thrown.</summary>
+    public static void Open(string? uri)
+    {
+        try { if (!string.IsNullOrWhiteSpace(uri)) GameLauncher.OpenUri(uri); }
+        catch (Exception ex) { Log.Warn($"Open {uri}: {ex.Message}"); }
+    }
+}
+
+/// <summary>The few fixed colours the app's code names (Windows' own Colors class is part of XAML).</summary>
+public static class Colors
+{
+    public static readonly Windows.UI.Color White = Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
+    public static readonly Windows.UI.Color Black = Windows.UI.Color.FromArgb(0xFF, 0x00, 0x00, 0x00);
+    public static readonly Windows.UI.Color Transparent = Windows.UI.Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF);
 }

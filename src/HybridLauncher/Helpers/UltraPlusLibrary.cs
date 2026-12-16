@@ -2,8 +2,6 @@ using HybridLauncher.Core;
 using HybridLauncher.Core.Detection;
 using HybridLauncher.Core.Mods;
 using HybridLauncher.Core.Opti;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace HybridLauncher.Helpers;
 
@@ -96,24 +94,6 @@ public static class UltraPlusLibrary
     }
 
     // ---------- flows ----------
-
-    static async Task<bool> ConfirmAsync(string title, UIElement content, string primary, string? secondary = null)
-    {
-        if (App.Window?.Content?.XamlRoot is not { } root) return false;
-        var dialog = new ContentDialog
-        {
-            XamlRoot = root,
-            RequestedTheme = (App.Window.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default,
-            Title = title,
-            Content = content,
-            PrimaryButtonText = primary,
-            CloseButtonText = L.T("Cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-        };
-        return await dialog.ShowOnceAsync() == ContentDialogResult.Primary;
-    }
-
-    static TextBlock Text(string s) => new() { Text = s, TextWrapping = TextWrapping.Wrap };
 
     static string? Blocked(Game game, UltraLayout layout)
     {
@@ -235,22 +215,30 @@ public static class UltraPlusLibrary
             return false;
         }
         var others = UltraPlus.Inspect(layout, state).OtherUe4ssMods;
-        var body = new StackPanel { Spacing = 10 };
-        body.Children.Add(Text(L.F("Removes the {0} files Ultra+ added", state.Files.Count + state.Addons.Values.Sum(a => a.Files.Count))
+        var summaryText = L.F("Removes the {0} files Ultra+ added", state.Files.Count + state.Addons.Values.Sum(a => a.Files.Count))
             + (state.Addons.Count > 0 ? " " + L.F("(its {0} add-on(s) included)", state.Addons.Count) : "")
             + (state.Backups.Count > 0 ? ", " + L.F("and puts back the {0} game file(s) it replaced.", state.Backups.Count) : ".")
-            + " " + L.T("Your Ultra+ settings stay with Hybrid Launcher and come back if you install it again.")));
-        var keep = new CheckBox
+            + " " + L.T("Your Ultra+ settings stay with Hybrid Launcher and come back if you install it again.");
+        var keepLabel = others.Count > 0 ? L.F("Keep UE4SS: other UE4SS mods use it ({0})", string.Join(", ", others)) : L.T("Keep UE4SS (for other UE4SS mods)");
+        bool defaultKeep = others.Count > 0 || state.OwnUe4ss;
+        bool keepUe4ss = defaultKeep;
+        if (!Unattended && await Web.WebDialogs.ReadyAsync())
         {
-            Content = others.Count > 0 ? L.F("Keep UE4SS: other UE4SS mods use it ({0})", string.Join(", ", others)) : L.T("Keep UE4SS (for other UE4SS mods)"),
-            IsChecked = others.Count > 0 || state.OwnUe4ss,
-        };
-        if (!state.OwnUe4ss) body.Children.Add(keep);
-        if (!Unattended && !await ConfirmAsync(L.T("Uninstall Ultra+?"), body, L.T("Uninstall"))) return false;
+            if (state.OwnUe4ss)
+            {
+                if (!await Web.WebDialogs.ConfirmAsync(L.T("Uninstall Ultra+?"), summaryText, L.T("Uninstall"), danger: true)) return false;
+            }
+            else
+            {
+                var form = await Web.WebDialogs.FormAsync(L.T("Uninstall Ultra+?"),
+                    [Web.WebDialogs.Field("keep", "toggle", keepLabel, defaultKeep)],
+                    L.T("Uninstall"), body: [summaryText], danger: true);
+                if (form is null) return false;
+                keepUe4ss = Web.WebBridge.Bool(form, "keep");
+            }
+        }
         try
         {
-            // Read on the UI thread: the check box cannot be touched from the worker.
-            bool keepUe4ss = state.OwnUe4ss || keep.IsChecked == true;
             var problems = await Task.Run(() => UltraPlus.Uninstall(state, layout, keepUe4ss));
             settings.UltraPlus = null;
             SettingsStore.Save();

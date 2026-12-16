@@ -28,6 +28,10 @@ public static class GameSessions
         public GameRunState State;
         public DateTime StartedAt;
         public DateTime? RunningSince;
+        /// <summary>First time a non-helper process under the game's folder was seen during Starting.</summary>
+        public DateTime? ProcessSeenAt;
+        /// <summary>First time a real game window (not a splash/helper) was seen open during Starting.</summary>
+        public DateTime? WindowSeenAt;
         /// <summary>When the game was first seen running (UTC); RunningSince moves on as the minutes are counted.</summary>
         public DateTime? FirstRunning;
         public double PendingMinutes;
@@ -56,14 +60,21 @@ public static class GameSessions
         StopWaiting(s);
         var h = OpenProcess(0x00100000, false, pid);
         if (h == 0) return;
+        ProcessHandle? handle = null;
         try
         {
-            var handle = new ProcessHandle(h);
+            handle = new ProcessHandle(h);
             s.WaitPid = pid;
             s.WaitObject = handle;
             s.Wait = ThreadPool.RegisterWaitForSingleObject(handle, (_, _) => _ = QuickChecksAsync(), null, Timeout.Infinite, executeOnlyOnce: true);
         }
-        catch (Exception ex) { Log.Warn($"Session wait: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            s.WaitObject = null;
+            s.WaitPid = 0;
+            try { handle?.Dispose(); } catch { }
+            Log.Warn($"Session wait: {ex.Message}");
+        }
     }
 
     static void StopWaiting(Session s)
@@ -146,8 +157,10 @@ public static class GameSessions
     {
         _ui ??= SynchronizationContext.Current;
         if (settings.SmartHdr) HdrOn(game);
+        else if (EffectiveAutoBrightness(settings, out var pct)) BrightnessOn(game, pct);
         lock (Sessions)
         {
+            if (Sessions.TryGetValue(game.Id, out var prev)) StopWaiting(prev);
             Sessions[game.Id] = new Session { Game = game, Settings = settings, Dir = WatchDir(game, dir), State = GameRunState.Starting, StartedAt = DateTime.UtcNow, Launched = true };
             Intent[game.Id] = DateTime.UtcNow + IntentFor;
         }
@@ -170,7 +183,11 @@ public static class GameSessions
             if (running is null) return;
             lock (Sessions)
             {
-                if (Sessions.TryGetValue(game.Id, out var s) && s.State != GameRunState.Stopped) return;
+                if (Sessions.TryGetValue(game.Id, out var s))
+                {
+                    if (s.State != GameRunState.Stopped) return;
+                    StopWaiting(s);
+                }
                 Sessions[game.Id] = new Session
                 {
                     Game = game, Settings = settings, Dir = dir, State = GameRunState.Running, StartedAt = DateTime.UtcNow,
@@ -179,6 +196,7 @@ public static class GameSessions
             }
             Log.Info($"Session: {game.Name} found running ({running})");
             if (settings.SmartHdr) OnUi(() => HdrOn(game));
+            else if (EffectiveAutoBrightness(settings, out var pct)) BrightnessOn(game, pct);
             OnUi(() => Raise(game.Id));
             EnsureTimer();
         });
@@ -249,6 +267,7 @@ public static class GameSessions
                 {
                     if (!Sessions.TryGetValue(id, out var s) || s.State == GameRunState.Stopped)
                     {
+                        if (s is not null) StopWaiting(s);
                         Sessions[id] = new Session
                         {
                             Game = game, Settings = settings, Dir = WatchDir(game, Path.GetDirectoryName(exe)!), State = GameRunState.Running,
@@ -265,8 +284,9 @@ public static class GameSessions
                 }
                 if (!added) continue;
                 Log.Info($"Session: {game.Name} found running ({Path.GetFileName(exe)}), {(launched ? "started from Hybrid Launcher a moment ago" : "started outside Hybrid Launcher")}");
-                // Smart HDR follows the game however it was started (the Xbox app, Steam, a shortcut), not only from Play here.
+                // Smart HDR / Auto SDR Brightness follow the game however it was started (the Xbox app, Steam, a shortcut), not only from Play here.
                 if (settings.SmartHdr) OnUi(() => HdrOn(game));
+                else if (EffectiveAutoBrightness(settings, out var pct)) BrightnessOn(game, pct);
                 OnUi(() =>
                 {
                     settings.LastPlayed = DateTime.Now;
@@ -301,6 +321,81 @@ public static class GameSessions
         return name.Contains("crashreport", StringComparison.OrdinalIgnoreCase) || name.Contains("crashhandler", StringComparison.OrdinalIgnoreCase)
             || name.Contains("crashpad", StringComparison.OrdinalIgnoreCase) || name.StartsWith("unins", StringComparison.OrdinalIgnoreCase)
             || name.Contains("redist", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsSplashOrWrapper(string exe)
+    {
+        var name = Path.GetFileNameWithoutExtension(exe);
+        return IsHelperExe(exe) || name.Contains("easyanticheat", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("start_protected_game", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("battleye", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("beclient", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("beservice", StringComparison.OrdinalIgnoreCase);
+    }
+
+    delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsWindowVisible(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsIconic(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(nint hwnd, out uint lpdwProcessId);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetWindowRect(nint hwnd, out RECT rect);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetClassName(nint hwnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern nint GetWindowLongPtr(nint hwnd, int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct RECT { public int Left, Top, Right, Bottom; }
+
+    /// <summary>
+    /// True when a real game process under <paramref name="dir"/> owns a visible, non-tiny top-level window (excludes tiny splashes,
+    /// anti-cheat popups, console windows, and cloaked helpers), so Hybrid Launcher stays open until the game window appears.
+    /// </summary>
+    static bool HasOpenGameWindow(string dir)
+    {
+        var pids = new HashSet<uint>();
+        foreach (var p in Under(dir, helpers: false))
+        {
+            using (p)
+            {
+                if (PathOf(p) is { } path && !IsSplashOrWrapper(path)) pids.Add((uint)p.Id);
+            }
+        }
+        if (pids.Count == 0) return false;
+
+        bool found = false;
+        EnumWindows((hwnd, lParam) =>
+        {
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
+            _ = GetWindowThreadProcessId(hwnd, out uint pid);
+            if (!pids.Contains(pid)) return true;
+            if (DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            if (!GetWindowRect(hwnd, out var rect)) return true;
+            int w = rect.Right - rect.Left, h = rect.Bottom - rect.Top;
+            if (w < 360 || h < 220) return true;
+            long exStyle = GetWindowLongPtr(hwnd, -20).ToInt64();
+            if ((exStyle & 0x00000080L) != 0 && (w < 640 || h < 400)) return true; // WS_EX_TOOLWINDOW small splash
+            var cls = new System.Text.StringBuilder(64);
+            if (GetClassName(hwnd, cls, cls.Capacity) > 0 && cls.ToString().Equals("ConsoleWindowClass", StringComparison.Ordinal)) return true;
+            found = true;
+            return false;
+        }, 0);
+        return found;
     }
 
     /// <summary>A folder that can be one game's: not the top of a drive and not a library root like "D:\Games".</summary>
@@ -457,7 +552,7 @@ public static class GameSessions
 
     static void EnsureTimer()
     {
-        lock (Sessions) _timer ??= new Timer(_ => Tick(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+        lock (Sessions) _timer ??= new Timer(_ => Tick(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }
 
     /// <summary>One look at every watched game: started, still running, or gone.</summary>
@@ -476,10 +571,18 @@ public static class GameSessions
                 switch (s.State)
                 {
                     case GameRunState.Starting when running is not null:
+                        s.ProcessSeenAt ??= now;
+                        bool windowOpen = AppInfo.AgentTest || HasOpenGameWindow(s.Dir);
+                        if (windowOpen) s.WindowSeenAt ??= now;
+                        else s.WindowSeenAt = null;
+                        bool ready = windowOpen && (AppInfo.AgentTest || (now - s.WindowSeenAt!.Value) >= TimeSpan.FromMilliseconds(850));
+                        bool fallback = (now - s.ProcessSeenAt.Value) >= TimeSpan.FromSeconds(30);
+                        if (!ready && !fallback) break;
+
                         s.State = GameRunState.Running;
                         s.RunningSince = s.FirstRunning = now;
                         s.Process = running;
-                        Log.Info($"Session: {s.Game.Name} is running ({running})");
+                        Log.Info($"Session: {s.Game.Name} is running ({running}, {(ready ? "window open" : "process timeout fallback")})");
                         // Last played for every store (Steam's own date comes late); the time stays Steam's to count.
                         OnUi(() =>
                         {
@@ -492,6 +595,8 @@ public static class GameSessions
                         break;
 
                     case GameRunState.Starting:
+                        s.ProcessSeenAt = null;
+                        s.WindowSeenAt = null;
                         // Launchers (Steam, Epic, GOG Galaxy) can take a while to start the game itself; past 5 minutes it did not start.
                         if (now - s.StartedAt > TimeSpan.FromMinutes(5)) End(s, "never started");
                         break;
@@ -553,6 +658,7 @@ public static class GameSessions
             _ = Task.Run(() => SessionLog.Add(new PlaySession(game.Id, game.Name, start, minutes)));
         }
         OnUi(() => HdrRestoreFor(s.Game.Id));
+        OnUi(() => BrightnessRestoreFor(s.Game.Id));
         Raise(s.Game.Id);
         OnUi(() => Ended?.Invoke(s.Game));
     }
@@ -646,31 +752,214 @@ public static class GameSessions
     }
 
     /// <summary>
-    /// At start: HDR that Hybrid Launcher turned on for a game that is no longer running (Hybrid Launcher was closed or the PC slept meanwhile)
-    /// goes back off.
+    /// At start: HDR or SDR brightness that Hybrid Launcher changed for a game that is no longer running (Hybrid Launcher was closed
+    /// or the PC slept meanwhile) goes back to its previous state.
     /// </summary>
     public static void RestoreLeftovers(Func<string, Game?> find)
     {
         _ui ??= SynchronizationContext.Current;
         var list = SettingsStore.Current.HdrRestore;
-        if (list.Count == 0) return;
-        foreach (var r in list.ToList())
+        if (list.Count > 0)
         {
-            var game = find(r.GameId);
-            var settings = game is null ? null : SettingsStore.Current.For(game.Id);
-            var exe = game is null ? null : Detection.GameScanner.EffectiveExe(game, settings!);
-            var dir = exe is null ? null : WatchDir(game!, Path.GetDirectoryName(exe)!);
-            if (game is not null && dir is not null && RunningUnder(dir) is { } running)
+            foreach (var r in list.ToList())
             {
-                // Still running: watch it, and turn HDR off when it closes.
-                lock (Sessions)
-                    Sessions[game.Id] = new Session { Game = game, Settings = settings!, Dir = dir, State = GameRunState.Running, StartedAt = DateTime.UtcNow, RunningSince = DateTime.UtcNow, FirstRunning = DateTime.UtcNow, Process = running };
-                EnsureTimer();
+                var game = find(r.GameId);
+                var settings = game is null ? null : SettingsStore.Current.For(game.Id);
+                var exe = game is null ? null : Detection.GameScanner.EffectiveExe(game, settings!);
+                var dir = exe is null ? null : WatchDir(game!, Path.GetDirectoryName(exe)!);
+                if (game is not null && dir is not null && RunningUnder(dir) is { } running)
+                {
+                    // Still running: watch it, and turn HDR off when it closes.
+                    lock (Sessions)
+                        Sessions[game.Id] = new Session { Game = game, Settings = settings!, Dir = dir, State = GameRunState.Running, StartedAt = DateTime.UtcNow, RunningSince = DateTime.UtcNow, FirstRunning = DateTime.UtcNow, Process = running };
+                    EnsureTimer();
+                    continue;
+                }
+                list.Remove(r);
+                Off(r);
+            }
+            SettingsStore.Save();
+        }
+
+        var bList = SettingsStore.Current.BrightnessRestore;
+        if (bList.Count > 0)
+        {
+            var toRestore = new List<BrightnessRestore>();
+            foreach (var r in bList.ToList())
+            {
+                var game = find(r.GameId);
+                var settings = game is null ? null : SettingsStore.Current.For(game.Id);
+                var exe = game is null ? null : Detection.GameScanner.EffectiveExe(game, settings!);
+                var dir = exe is null ? null : WatchDir(game!, Path.GetDirectoryName(exe)!);
+                if (game is not null && dir is not null && RunningUnder(dir) is { } running)
+                {
+                    lock (Sessions)
+                    {
+                        if (!Sessions.ContainsKey(game.Id))
+                            Sessions[game.Id] = new Session { Game = game, Settings = settings!, Dir = dir, State = GameRunState.Running, StartedAt = DateTime.UtcNow, RunningSince = DateTime.UtcNow, FirstRunning = DateTime.UtcNow, Process = running };
+                    }
+                    EnsureTimer();
+                    continue;
+                }
+                bList.Remove(r);
+                toRestore.Add(r);
+            }
+            SettingsStore.Save();
+            if (toRestore.Count > 0) _ = Task.Run(() => { foreach (var r in toRestore) ApplyRestoreBrightness(r); });
+        }
+    }
+
+    // ---------- Auto SDR Brightness (DDC/CI & WMI) ----------
+
+    static readonly object BrightnessLock = new();
+
+    /// <summary>Resolves global Auto SDR Brightness + per-game override. Always false when Smart HDR is enabled.</summary>
+    static bool EffectiveAutoBrightness(GameSettings settings, out int targetPercent)
+    {
+        targetPercent = 100;
+        if (settings.SmartHdr) return false;
+        if (settings.AutoBrightnessOverride is true)
+        {
+            targetPercent = Math.Clamp(settings.GameBrightness, 0, 100);
+            return true;
+        }
+        if (settings.AutoBrightnessOverride is false) return false;
+        if (settings.AutoBrightness)
+        {
+            targetPercent = Math.Clamp(settings.GameBrightness, 0, 100);
+            return true;
+        }
+        if (SettingsStore.Current.AutoBrightness)
+        {
+            targetPercent = Math.Clamp(SettingsStore.Current.GameBrightness, 0, 100);
+            return true;
+        }
+        return false;
+    }
+
+    static DisplayInfo? PrimaryDisplay()
+    {
+        try
+        {
+            var displays = Displays.Read();
+            return displays.FirstOrDefault(d => d.Primary) ?? displays.FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Auto brightness displays: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Sets primary display SDR brightness when a game starts (off UI thread; skipped if HDR is active).</summary>
+    static void BrightnessOn(Game game, int targetPercent)
+    {
+        int target = Math.Clamp(targetPercent, 0, 100);
+        string gameId = game.Id, gameName = game.Name;
+        _ = Task.Run(() =>
+        {
+            lock (BrightnessLock)
+            {
+                var d = PrimaryDisplay();
+                if (d is null) return;
+                if (d.HdrOn)
+                {
+                    Log.Info($"Auto brightness: skipped for {gameName} ({d.Name} is in HDR)");
+                    return;
+                }
+                int? current = DisplaySettings.Brightness(d);
+                if (current is null)
+                {
+                    Log.Info($"Auto brightness: {d.Name} does not expose DDC/CI or panel brightness");
+                    return;
+                }
+                if (current.Value == target) return;
+                if (!DisplaySettings.SetBrightness(d, target))
+                {
+                    Log.Warn($"Auto brightness: could not set {d.Name} to {target}%");
+                    return;
+                }
+                Log.Info($"Auto brightness: {d.Name} {current.Value}% -> {target}% for {gameName}");
+                OnUi(() =>
+                {
+                    var list = SettingsStore.Current.BrightnessRestore;
+                    var existing = list.FirstOrDefault(r => r.GdiName.Equals(d.GdiName, StringComparison.OrdinalIgnoreCase));
+                    // Keep the original pre-game brightness if another game already overrode this display.
+                    int original = existing?.PreviousPercent ?? current.Value;
+                    list.RemoveAll(r => r.GdiName.Equals(d.GdiName, StringComparison.OrdinalIgnoreCase));
+                    list.Add(new BrightnessRestore { GameId = gameId, GdiName = d.GdiName, Internal = d.Internal, PreviousPercent = original });
+                    SettingsStore.Save();
+                });
+            }
+        });
+    }
+
+    /// <summary>Restores the previous SDR brightness when the game closes, unless another running game wants its own level.</summary>
+    static void BrightnessRestoreFor(string gameId)
+    {
+        var list = SettingsStore.Current.BrightnessRestore;
+        var mine = list.Where(r => r.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (mine.Count == 0) return;
+        var others = Active()
+            .Where(id => !id.Equals(gameId, StringComparison.OrdinalIgnoreCase))
+            .Select(id =>
+            {
+                var gs = SettingsStore.Current.For(id);
+                bool on = EffectiveAutoBrightness(gs, out var pct);
+                return (Id: id, On: on, Pct: pct);
+            })
+            .Where(x => x.On)
+            .ToList();
+        var toRestore = new List<BrightnessRestore>();
+        int? handoffTarget = null;
+        foreach (var r in mine)
+        {
+            list.Remove(r);
+            if (others.Count > 0)
+            {
+                r.GameId = others[0].Id;
+                list.Add(r);
+                handoffTarget = others[0].Pct;
                 continue;
             }
-            list.Remove(r);
-            Off(r);
+            toRestore.Add(r);
         }
         SettingsStore.Save();
+        if (handoffTarget is { } nextPct)
+        {
+            var gdi = mine[0].GdiName;
+            _ = Task.Run(() =>
+            {
+                lock (BrightnessLock)
+                {
+                    var d = Displays.Read().FirstOrDefault(x => x.GdiName.Equals(gdi, StringComparison.OrdinalIgnoreCase)) ?? PrimaryDisplay();
+                    if (d is { HdrOn: false }) DisplaySettings.SetBrightness(d, nextPct);
+                }
+            });
+        }
+        else if (toRestore.Count > 0)
+        {
+            _ = Task.Run(() =>
+            {
+                lock (BrightnessLock)
+                {
+                    foreach (var r in toRestore) ApplyRestoreBrightness(r);
+                }
+            });
+        }
+    }
+
+    static void ApplyRestoreBrightness(BrightnessRestore r)
+    {
+        try
+        {
+            var displays = Displays.Read();
+            var d = displays.FirstOrDefault(x => x.GdiName.Equals(r.GdiName, StringComparison.OrdinalIgnoreCase))
+                ?? displays.FirstOrDefault(x => x.Primary);
+            if (d is null || d.HdrOn) return;
+            if (DisplaySettings.SetBrightness(d, Math.Clamp(r.PreviousPercent, 0, 100)))
+                Log.Info($"Auto brightness: restored {d.Name} to {r.PreviousPercent}%");
+        }
+        catch (Exception ex) { Log.Warn($"Auto brightness restore: {ex.Message}"); }
     }
 }

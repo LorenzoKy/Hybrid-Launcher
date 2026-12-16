@@ -85,7 +85,10 @@ public sealed class FolderStore(string folder, string? name = null) : ICloudStor
     {
         var dir = GameDir(key);
         var file = Path.Combine(dir, "manifest.json");
-        if (!File.Exists(file) || !File.Exists(Path.Combine(dir, "save.zip"))) return null;
+        var zip = Path.Combine(dir, "save.zip");
+        if (!File.Exists(file) || !File.Exists(zip)) return null;
+        if (!Net.NetworkState.IsOnline && (Net.NetworkState.IsCloudPlaceholder(file) || Net.NetworkState.IsCloudPlaceholder(zip)))
+            throw new IOException(L.T("Offline: cloud files are online-only."));
         return JsonSerializer.Deserialize(File.ReadAllText(file), HybridJson.Default.CloudManifest);
     }, ct);
 

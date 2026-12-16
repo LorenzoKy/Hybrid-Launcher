@@ -88,6 +88,7 @@ public static partial class Pcgw
     /// <summary>The page's title and wikitext, or null when the wiki has no page for the game.</summary>
     public static async Task<(string Title, string Wikitext)?> GetPageAsync(string name, string? steamAppId, CancellationToken ct = default)
     {
+        if (!Net.NetworkState.IsOnline) return null;
         var key = Key(name, steamAppId);
         var file = Path.Combine(Dir, $"wiki-{key}.txt");
         var none = file + ".none";
@@ -129,7 +130,13 @@ public static partial class Pcgw
 
             (string, string)? Nothing()
             {
-                File.WriteAllText(none, "");
+                try
+                {
+                    var tmp = $"{none}.{Guid.NewGuid():N}.tmp";
+                    File.WriteAllText(tmp, "");
+                    File.Move(tmp, none, overwrite: true);
+                }
+                catch (IOException) { /* another lookup for the same game wrote it concurrently */ }
                 return null;
             }
 
@@ -137,10 +144,11 @@ public static partial class Pcgw
             // "DOOM" by name is the 1993 page, the 2016 game is "Doom (2016)".
             async Task<(string, string)?> TryPageAsync(string title, bool trusted)
             {
+                var tmpJson = Path.Combine("pcgw", $"page-{key}-{Guid.NewGuid():N}.json");
                 var json = await Http.GetCachedAsync(
                     $"https://www.pcgamingwiki.com/w/api.php?action=parse&page={Uri.EscapeDataString(title)}&prop=wikitext&format=json&formatversion=2&redirects=1",
-                    Path.Combine("pcgw", $"page-{key}.json"), TimeSpan.Zero, ct: ct);
-                try { File.Delete(Path.Combine(Dir, $"page-{key}.json")); } catch { }
+                    tmpJson, TimeSpan.Zero, ct: ct);
+                try { File.Delete(Path.Combine(AppInfo.CacheDir, tmpJson)); } catch { }
                 if (json is null) throw new HttpRequestException("PCGamingWiki page failed", null, System.Net.HttpStatusCode.Forbidden);
                 using var doc = JsonDocument.Parse(json);
                 if (!doc.RootElement.TryGetProperty("parse", out var parse) || !parse.TryGetProperty("wikitext", out var wt)) return null;
@@ -271,7 +279,7 @@ public static partial class Pcgw
         {
             var t = raw.Trim().ToLowerInvariant();
             if (t.StartsWith("dlss")) found.Add(t.Contains("mfg") || t.Contains("multi") ? "DLSS MFG" : "DLSS FG");
-            else if (t.StartsWith("fsr") || t.StartsWith("amd")) found.Add("FSR FG");
+            else if (t.Contains("fsr") || t.Contains("fidelityfx") || t.StartsWith("amd")) found.Add("FSR FG");
             else if (t.StartsWith("xess") || t.StartsWith("xefg")) found.Add("XeSS FG");
         }
         if (found.Contains("DLSS MFG")) found.Remove("DLSS FG");

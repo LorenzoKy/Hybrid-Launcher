@@ -225,6 +225,14 @@ public sealed class GameSettings
     /// <summary>The SteamGridDB game the user matched this game to in the artwork picker (null: found by its Steam id or name).</summary>
     public long? SgdbGameId { get; set; }
     public string? SgdbGameName { get; set; }
+    /// <summary>The SteamGridDB picture in use for each kind (ArtKind name → asset id), so the picker marks it.</summary>
+    /// Never null: settings written by older builds have "SgdbPicks": null, which made the artwork page fail to load.
+    public Dictionary<string, long> SgdbPicks
+    {
+        get => _sgdbPicks;
+        set => _sgdbPicks = value is null ? new(StringComparer.OrdinalIgnoreCase) : new(value, StringComparer.OrdinalIgnoreCase);
+    }
+    Dictionary<string, long> _sgdbPicks = new(StringComparer.OrdinalIgnoreCase);
     public string LaunchArgs { get; set; } = "";
 
     /// <summary>Show the launch arguments box in the play bar (off: they are set in ⋯ → Launch options only).</summary>
@@ -312,6 +320,24 @@ public sealed class GameSettings
     /// </summary>
     public bool SmartHdr { get; set; }
 
+    /// <summary>
+    /// Auto SDR brightness: when the game starts in SDR mode (and Smart HDR is off), Hybrid Launcher sets the primary
+    /// display's DDC/CI or WMI brightness to <see cref="GameBrightness"/> and restores the previous level when it closes.
+    /// </summary>
+    public bool AutoBrightness { get; set; }
+
+    /// <summary>Per-game override when global Auto SDR brightness is enabled: null = follow global, true = custom on, false = off.</summary>
+    public bool? AutoBrightnessOverride { get; set; }
+
+    /// <summary>Target SDR brightness percentage (0-100) applied while the game runs when per-game Auto SDR brightness is on.</summary>
+    public int GameBrightness { get; set; } = 100;
+
+    /// <summary>When false (default), a game can pair a static cover at rest with an animated cover on hover/focus; when true, only the animated cover is used.</summary>
+    public bool AnimatedCoverOnly { get; set; }
+
+    /// <summary>Separate animated cover file (.webm / .gif / .webp) played on hover/focus or always when <see cref="AnimatedCoverOnly"/> is on.</summary>
+    public string? CustomAnimatedCover { get; set; }
+
     /// <summary>Cloud saves: this game is left out of the sync (on by default for every game once cloud saves are on).</summary>
     public bool CloudOff { get; set; }
     /// <summary>The saves folder the cloud sync uses: found on PCGamingWiki, or picked by the user (<see cref="CloudSaveDirPicked"/>).</summary>
@@ -356,8 +382,20 @@ public sealed class GameSettings
     /// <summary>RenoDX add-on files Hybrid Launcher put next to the game exe: file name -> where it came from.</summary>
     public Dictionary<string, string> RenoDxFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Per-game mod update notification switches (ReShade, RenoDX, Luma, DXVK / VKD3D-Proton).</summary>
+    public ModNotifySettings ModNotify { get; set; } = new();
+
     /// <summary>When Hybrid Launcher first listed this game (the library's "Date added" order).</summary>
     public DateTime? AddedAt { get; set; }
+}
+
+/// <summary>Per-game update notification switches for game-specific mods.</summary>
+public sealed class ModNotifySettings
+{
+    public bool ReShade { get; set; }
+    public bool RenoDx { get; set; }
+    public bool Luma { get; set; }
+    public bool Dxvk { get; set; }
 }
 
 /// <summary>An OptiScaler fork the user added: a GitHub repository ("owner/name") that publishes releases.</summary>
@@ -445,6 +483,18 @@ public sealed class HdrRestore
 }
 
 /// <summary>
+/// A display whose SDR brightness (DDC/CI or WMI) Hybrid Launcher changed for a game, remembered so the previous level
+/// is restored when the game closes or on the next startup.
+/// </summary>
+public sealed class BrightnessRestore
+{
+    public string GameId { get; set; } = "";
+    public string GdiName { get; set; } = "";
+    public bool Internal { get; set; }
+    public int PreviousPercent { get; set; }
+}
+
+/// <summary>
 /// Launcher accounts for the Downloads tab. Signing in (Downloads → Accounts) lets Hybrid Launcher list every game the account owns and
 /// download and uninstall them itself; the sign-in tokens are kept apart, encrypted for this Windows user (see AccountTokens).
 /// Not signed in, the lists come from what the launchers keep on this PC.
@@ -486,6 +536,8 @@ public sealed class DirectInstall
     public string? Args { get; set; }
     public string? WorkingDir { get; set; }
     public string? Version { get; set; }
+    /// <summary>Steam depots installed with their manifest id (used to detect same-build depot updates).</summary>
+    public Dictionary<uint, ulong> Depots { get; set; } = [];
     public long Size { get; set; }
     public DateTime InstalledAt { get; set; } = DateTime.Now;
 }
@@ -810,11 +862,26 @@ public sealed class AppSettings
     /// </summary>
     public bool Shading { get; set; }
 
+    /// <summary>Subtle frosted mirror reflection of the game banner down the game page background.</summary>
+    public bool BannerMirror { get; set; } = true;
+
     /// <summary>Interface size in percent (50-200), on top of Windows' own display scale. 100 = as Windows draws it.</summary>
     public int InterfaceSize { get; set; } = 100;
 
     /// <summary>Hide the vertical scroll bars everywhere (the wheel, touch, keys and the controller still scroll).</summary>
     public bool HideScrollBars { get; set; }
+
+    /// <summary>
+    /// The Library and Downloads drawn as web pages in WebView2 (2.4 pilot) instead of the XAML pages. Off by default; the
+    /// next visit of either page follows the switch.
+    /// </summary>
+    public bool WebPages { get; set; }
+
+    /// <summary>
+    /// Full WebView2 React UI (webview-ui branch): on by default so the whole shell and migrated pages render in WebView2;
+    /// turn off to compare with the classic WinUI XAML interface.
+    /// </summary>
+    public bool WebUi { get; set; } = true;
 
     /// <summary>Which one-time look changes were applied to these settings (2 = Material turned off once, 0.21).</summary>
     public int LookVersion { get; set; }
@@ -864,6 +931,9 @@ public sealed class AppSettings
     /// <summary>The game list's width, dragged by its edge (240 to 480, and at most 45 % of the window).</summary>
     public double SidebarWidth { get; set; } = 312;
 
+    /// <summary>The game list beside the pages is open (3.0: kept between sessions).</summary>
+    public bool PaneOpen { get; set; } = true;
+
     /// <summary>OptiScaler forks added by the user (the known ones are in <see cref="Opti.OptiForks"/>).</summary>
     public List<OptiFork> OptiForks { get; set; } = [];
 
@@ -872,6 +942,9 @@ public sealed class AppSettings
 
     /// <summary>The newest release already seen per followed source (its tag): a different one notifies.</summary>
     public Dictionary<string, string> OptiSeen { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Latest seen version/stamp per per-game mod notification ("rs:&lt;id&gt;", "luma:&lt;id&gt;", "rdx:&lt;id&gt;", "dxvk:&lt;id&gt;").</summary>
+    public Dictionary<string, string> ModSeen { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Put the stored DLSS NR model file (<see cref="Opti.DlssNr"/>) in every OptiScaler install that needs it.</summary>
     public bool UseDlssNr { get; set; }
@@ -906,8 +979,38 @@ public sealed class AppSettings
     /// <summary>A start with Windows opens the window too (off, the default: only the icon in the notification area).</summary>
     public bool StartOpensWindow { get; set; }
 
+    /// <summary>Open straight into fullscreen controller-first Big Picture Mode instead of the standard desktop layout.</summary>
+    public bool StartInBigPicture { get; set; }
+
+    /// <summary>Windows 11 Xbox Full Screen Experience (FSE) mode: enables Raw HID Xbox fallback, FSE shell host handling, and overlay focus recovery.</summary>
+    public bool XboxFseMode { get; set; }
+
     /// <summary>Displays whose HDR Hybrid Launcher turned on for a running game: turned back off when it closes, or at the next start.</summary>
     public List<HdrRestore> HdrRestore { get; set; } = [];
+
+    /// <summary>Displays whose SDR brightness Hybrid Launcher changed for a running game: restored when it closes, or at the next start.</summary>
+    public List<BrightnessRestore> BrightnessRestore { get; set; } = [];
+
+    /// <summary>Global Auto SDR brightness: when true, applies <see cref="GameBrightness"/> on launch for all games in SDR (per-game Properties can override).</summary>
+    public bool AutoBrightness { get; set; }
+
+    /// <summary>Global SDR brightness percentage (0-100) used when <see cref="AutoBrightness"/> is on.</summary>
+    public int GameBrightness { get; set; } = 100;
+
+    /// <summary>Optional 3D physical game cases in the Desktop Library grid (default off = clean flat covers).</summary>
+    public bool Cover3DCases { get; set; }
+
+    /// <summary>Animate covers only on mouse hover (Desktop) or controller focus (Big Picture), showing static cover at rest.</summary>
+    public bool AnimateCoversOnHover { get; set; } = true;
+
+    /// <summary>Custom color for the player's profile display name (default pure white #FFFFFF).</summary>
+    public string ProfileTitleColor { get; set; } = "#FFFFFF";
+
+    /// <summary>Global update notifications for non-per-game mod families (DXVK, DXVK-gplasync, VKD3D-Proton, ReShade).</summary>
+    public bool NotifyDxvk { get; set; }
+    public bool NotifyDxvkGpl { get; set; }
+    public bool NotifyVkd3d { get; set; }
+    public bool NotifyReShadeGlobal { get; set; }
 
     /// <summary>Launcher accounts for the Downloads tab.</summary>
     public LinkedAccounts Accounts { get; set; } = new();
@@ -917,7 +1020,7 @@ public sealed class AppSettings
     public bool ShowMetacritic { get; set; } = true;
 
     /// <summary>The theme (2.1): "Windows" (the default since rc.11: Windows' accent), "TotalDark", "Dark", "Gray" or "Hybrid".</summary>
-    public string Palette { get; set; } = "Windows";
+    public string Palette { get; set; } = "Hybrid";
 
     /// <summary>The "My colours" theme (#RRGGBB; back in 2.3): accent, the glow behind the window, an own background (when
     /// <see cref="CustomBackdrop"/>) and an own text colour (when <see cref="CustomTextOn"/>).</summary>
@@ -1085,19 +1188,23 @@ public sealed class AppSettings
     /// <summary>Single cover tags turned off (keys in <see cref="CoverTagKinds"/>); the upscaler tags keep <see cref="ShowCoverTags"/>.</summary>
     public HashSet<string> HiddenCoverTags { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Opt-in Steam Deck Verified badge on game covers (off by default).</summary>
+    public bool ShowDeckCoverBadge { get; set; }
+
     /// <summary>Every kind of tag a library cover can show, in the order of Settings → Library and the library's Filters.</summary>
     public static readonly (string Key, string Label)[] CoverTagKinds =
     [
         ("pin", "Favorites"), ("time", "Play time"), ("opti", "OptiScaler"), ("rs", "ReShade"), ("rdx", "RenoDX"), ("uplus", "Ultra+"), ("dxvk", "DXVK"),
-        ("tech", "Upscalers (DLSS, FSR, XeSS)"), ("ach", "Achievements"),
+        ("tech", "Upscalers (DLSS, FSR, XeSS)"), ("ach", "Achievements"), ("deck", "Steam Deck Verified"),
     ];
 
     /// <summary>Whether a cover shows the tag <paramref name="key"/> (all of them off with <see cref="ShowCoverOverlays"/>).</summary>
-    public bool CoverTag(string key) => ShowCoverOverlays && (key == "tech" ? ShowCoverTags : !HiddenCoverTags.Contains(key));
+    public bool CoverTag(string key) => ShowCoverOverlays && (key == "tech" ? ShowCoverTags : key == "deck" ? ShowDeckCoverBadge : !HiddenCoverTags.Contains(key));
 
     public void SetCoverTag(string key, bool on)
     {
         if (key == "tech") ShowCoverTags = on;
+        else if (key == "deck") ShowDeckCoverBadge = on;
         else if (on) HiddenCoverTags.Remove(key);
         else HiddenCoverTags.Add(key);
     }
@@ -1127,11 +1234,10 @@ public sealed class AppSettings
     public string? CustomBuildsDir { get; set; }
 
     /// <summary>
-    /// Settings → Features → Mods (2.1): the master switch of backups. On (the default), the game's own files Hybrid Launcher
-    /// replaces are kept first and put back on uninstall (how: <see cref="ModBackups"/>); off, every mod, DLSS NR file and
-    /// folder just replaces them and nothing is kept.
+    /// Legacy option (off by default): when on, game or leftover files Hybrid Launcher replaces are kept first and put back
+    /// on uninstall (how: <see cref="ModBackups"/>); off, every mod, DLSS NR file and folder just replaces them and nothing is kept.
     /// </summary>
-    public bool BackupGameFiles { get; set; } = true;
+    public bool BackupGameFiles { get; set; } = false;
 
     /// <summary>
     /// Settings → Features: with backups on, whether they are made at once ("backup") or asked at each install ("ask").
@@ -1214,6 +1320,9 @@ public sealed class AppSettings
 
     /// <summary>Ultra+: offer beta builds too (newer, less tested), not only the stable ones.</summary>
     public bool UltraPlusBetas { get; set; }
+
+    /// <summary>Skip the confirmation prompt when uninstalling a mod from Library Mods ("Yes always").</summary>
+    public bool SkipModUninstallConfirm { get; set; }
 
     /// <summary>Ultra+: the user's own saved presets, by Ultra+ game key, then preset name -> setting -> value.</summary>
     public Dictionary<string, Dictionary<string, Dictionary<string, string>>> UltraPlusPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);

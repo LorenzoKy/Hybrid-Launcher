@@ -1,39 +1,36 @@
-using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using HybridLauncher.Core;
 using HybridLauncher.Core.Accounts;
-using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
+using HybridLauncher.Web;
 using Microsoft.Web.WebView2.Core;
 
 namespace HybridLauncher.Helpers;
 
 /// <summary>
-/// Signing in to a launcher account from Hybrid Launcher, in a pop-up window of its own above Hybrid Launcher (as the launchers do), never a
-/// dialog inside the page. Steam: the window of Steam's own sign-in, a QR code scanned with the Steam mobile app, or name
-/// and password sent straight to Steam's authentication (Steam Guard asked there); only Steam's refresh token is kept.
-/// Epic and GOG: their own sign-in page fills the window and hands back a code; Hybrid Launcher never sees the password. Tokens are kept
-/// encrypted for this Windows user.
+/// Signing in to a launcher account from Hybrid Launcher (3.0: no XAML).
+/// Steam: a window of the pages laid out as the Steam client's own sign-in, name and password sent straight to Steam's
+/// authentication (Steam Guard asked there) beside a QR code scanned with the Steam mobile app; only Steam's refresh token is kept.
+/// Epic, GOG and Xbox: their own sign-in page in a browser window of its own above Hybrid Launcher (<see cref="PopupBrowser"/>),
+/// which hands back a code; Hybrid Launcher never sees the password, and the app's window says what is going on meanwhile.
+/// Tokens are kept encrypted for this Windows user.
 /// </summary>
 static class AccountSignIn
 {
     /// <summary>Signs in; returns the account's name, or null when cancelled.</summary>
-    public static async Task<string?> RunAsync(GameStore store, XamlRoot root, ElementTheme theme)
+    public static async Task<string?> RunAsync(GameStore store)
     {
         try
         {
             var name = store switch
             {
-                GameStore.Steam => await SteamAsync(theme),
-                GameStore.Epic => await WebAsync(theme, "Epic Games", EpicAccount.LoginUrl, async web =>
+                GameStore.Steam => await SteamAsync(),
+                GameStore.Epic => await BrowserAsync("Epic Games", GameStore.Epic, EpicAccount.LoginUrl, async web =>
                 {
                     if (!web.Source.StartsWith(EpicAccount.RedirectPrefix, StringComparison.OrdinalIgnoreCase)) return null;
                     var text = await web.ExecuteScriptAsync("document.body.innerText");
                     return EpicAccount.CodeFromPage(text);
                 }, EpicAccount.SignInAsync),
-                GameStore.Gog => await WebAsync(theme, "GOG", GogAccount.LoginUrl,
+                GameStore.Gog => await BrowserAsync("GOG", GameStore.Gog, GogAccount.LoginUrl,
                     web => Task.FromResult(GogAccount.CodeFromUrl(web.Source)), GogAccount.SignInAsync),
                 _ => null,
             };
@@ -70,51 +67,8 @@ static class AccountSignIn
         Log.Info($"Signed out of {store}");
     }
 
-    // ---------- the pop-up window ----------
+    // ---------- Steam: its own sign-in, in a window of the pages ----------
 
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern nint SetWindowLongPtr(nint hwnd, int index, nint value);
-
-    /// <summary>
-    /// A window of its own, owned by Hybrid Launcher's (it stays above it and closes with it), centred on it, in Hybrid Launcher's theme.
-    /// <paramref name="closed"/> runs once it is closed, however that happens.
-    /// </summary>
-    internal static Window PopUp(string title, UIElement content, ElementTheme theme, int width, int height, Action closed)
-    {
-        var host = new Grid { RequestedTheme = theme, Background = (Brush)HybridLauncher.Helpers.ThemeRes.Current["SolidBackgroundFillColorBaseBrush"] };
-        host.Children.Add(content);
-        var window = new Window { Title = title, Content = host, SystemBackdrop = new MicaBackdrop() };
-        host.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        var app = window.AppWindow;
-        app.IsShownInSwitchers = false;
-        if (app.Presenter is OverlappedPresenter p)
-        {
-            p.IsMaximizable = false;
-            p.IsMinimizable = false;
-        }
-        try { app.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")); } catch { }
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-        // The new window has no screen yet: its size follows Hybrid Launcher's (the screen it will open on).
-        var ownerHwnd = App.Window is { } ow ? WinRT.Interop.WindowNative.GetWindowHandle(ow) : hwnd;
-        double scale = Math.Max(1, Native.GetDpiForWindow(ownerHwnd) / 96.0);
-        int w = (int)(width * scale), h = (int)(height * scale);
-        if (App.Window is { } owner)
-        {
-            _ = SetWindowLongPtr(hwnd, -8 /* GWLP_HWNDPARENT */, ownerHwnd);
-            var o = owner.AppWindow;
-            app.MoveAndResize(new Windows.Graphics.RectInt32(o.Position.X + (o.Size.Width - w) / 2, o.Position.Y + (o.Size.Height - h) / 2, w, h));
-        }
-        else app.Resize(new Windows.Graphics.SizeInt32(w, h));
-        window.Closed += (_, _) => closed();
-        window.Activate();
-        return window;
-    }
-
-    // ---------- Steam: its own sign-in window ----------
-
-    /// <summary>
-    /// As the Steam client's sign-in window: name and password on the left (Steam Guard asked under them, or approved in the
-    /// Steam mobile app), a QR code to scan with the Steam mobile app on the right. Whichever finishes first signs in.
-    /// </summary>
     /// <summary>What went wrong with a Steam sign-in, in words: a refusal from Steam, a dropped connection, or the error itself.</summary>
     static string SteamProblem(Exception ex) => ex switch
     {
@@ -123,56 +77,60 @@ static class AccountSignIn
         _ => ex.Message,
     };
 
-    static async Task<string?> SteamAsync(ElementTheme theme)
+    /// <summary>
+    /// As the Steam client's sign-in window: name and password on the left (Steam Guard asked under them, or approved in the
+    /// Steam mobile app), a QR code to scan with the Steam mobile app on the right. Whichever finishes first signs in.
+    /// </summary>
+    static async Task<string?> SteamAsync()
     {
-        var done = new TaskCompletionSource<string?>();
-        var qrCts = new CancellationTokenSource();
-        Window? window = null;
+        if (!await WebDialogs.ReadyAsync()) return null;
+        var ui = DispatcherQueue.Main;
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var qrCts = new CancellationTokenSource();
+        using var stop = new CancellationTokenSource();
 
-        var user = new TextBox { Header = L.T("Sign in with account name"), PlaceholderText = L.T("The name you sign in with, not your profile name") };
-        var pass = new PasswordBox { Header = L.T("Password") };
-        var code = new TextBox { Header = "Steam Guard", PlaceholderText = "ABC12", MaxLength = 8, CharacterCasing = CharacterCasing.Upper, Visibility = Visibility.Collapsed };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.85, Visibility = Visibility.Collapsed };
-        var signIn = new Button { Content = L.T("Sign in"), Style = (Style)HybridLauncher.Helpers.ThemeRes.Current["AccentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 8, 12, 9) };
-        var left = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        left.Children.Add(user);
-        left.Children.Add(pass);
-        left.Children.Add(code);
-        left.Children.Add(signIn);
-        left.Children.Add(status);
-
-        var qrImage = new Image { Width = 196, Height = 196 };
-        var qrBox = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Center, Child = qrImage };
-        var qrStatus = new TextBlock { Text = L.T("Use the Steam mobile app to sign in via QR code"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Opacity = 0.85, MaxWidth = 230 };
-        var right = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        right.Children.Add(new TextBlock { Text = L.T("Or sign in with QR"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-        right.Children.Add(qrBox);
-        right.Children.Add(qrStatus);
-
-        var columns = new Grid { ColumnSpacing = 36 };
-        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        columns.Children.Add(left);
-        Grid.SetColumn(right, 1);
-        columns.Children.Add(right);
-
-        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        head.Children.Add(StoreLogos.Create(GameStore.Steam, 30));
-        head.Children.Add(new TextBlock { Text = L.T("Sign in to Steam"), FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        var page = new StackPanel { Spacing = 22, Padding = new Thickness(36, 28, 36, 28) };
-        page.Children.Add(head);
-        page.Children.Add(columns);
-        page.Children.Add(new TextBlock
+        // What the window shows, patched as the sign-in goes on.
+        string status = "", qrStatus = L.T("Use the Steam mobile app to sign in via QR code"), button = L.T("Sign in");
+        string? qr = null;
+        bool busy = false, askCode = false;
+        JsonObject State() => new()
         {
-            TextWrapping = TextWrapping.Wrap, Opacity = 0.65, FontSize = 12,
-            Text = L.T("Both ways go straight to Steam, which hands back a sign-in token; Hybrid Launcher keeps only that token, encrypted for your Windows user."),
-        });
+            ["status"] = status,
+            ["qr"] = qr,
+            ["qrStatus"] = qrStatus,
+            ["busy"] = busy,
+            ["fields"] = Fields(),
+            ["buttons"] = new JsonArray((JsonNode)WebDialogs.Button("cancel", L.T("Cancel")),
+                (JsonNode)new JsonObject { ["id"] = "signin", ["label"] = button, ["style"] = "accent", ["keep"] = true, ["disabled"] = busy }),
+        };
+        JsonArray Fields()
+        {
+            var f = new JsonArray(
+                (JsonNode)WebDialogs.Field("user", "text", L.T("Sign in with account name"), placeholder: L.T("The name you sign in with, not your profile name")),
+                (JsonNode)WebDialogs.Field("pass", "password", L.T("Password")));
+            if (askCode) f.Add((JsonNode)WebDialogs.Field("code", "code", "Steam Guard", placeholder: "ABC12"));
+            foreach (var x in f) if (x is JsonObject o) o["disabled"] = busy && !askCode;
+            return f;
+        }
+
+        var spec = State();
+        spec["title"] = L.T("Sign in to Steam");
+        spec["kind"] = "signin";
+        spec["brand"] = "Steam";
+        spec["qrTitle"] = L.T("Or sign in with QR");
+        spec["note"] = L.T("Both ways go straight to Steam, which hands back a sign-in token; Hybrid Launcher keeps only that token, encrypted for your Windows user.");
+        spec["default"] = "signin";
+        spec["wide"] = true;
+        var modal = WebDialogs.Open(spec);
+        void Patch() => modal.Patch(State());
 
         void Finish(string? name)
         {
             if (!done.TrySetResult(name)) return;
             qrCts.Cancel();
-            window?.Close();
+            stop.Cancel();
+            modal.Close();
+            modal.Answer(new JsonObject { ["button"] = "done" });
         }
 
         // The QR code: Steam's own, renewed by Steam every so often; approved in the Steam mobile app, it signs in.
@@ -180,8 +138,8 @@ static class AccountSignIn
         {
             try
             {
-                var name = await SteamAccount.SignInWithQrAsync(url => window?.DispatcherQueue.TryEnqueue(() => qrImage.Source = Qr(url)), qrCts.Token);
-                window?.DispatcherQueue.TryEnqueue(() => Finish(name));
+                var name = await SteamAccount.SignInWithQrAsync(url => ui.TryEnqueue(() => { qr = QrDataUrl(url); Patch(); }), qrCts.Token);
+                ui.TryEnqueue(() => Finish(name));
             }
             catch (Exception ex)
             {
@@ -193,87 +151,94 @@ static class AccountSignIn
                     await QrAsync(attempt + 1);
                     return;
                 }
-                window?.DispatcherQueue.TryEnqueue(() => qrStatus.Text = SteamProblem(ex));
+                ui.TryEnqueue(() => { qrStatus = SteamProblem(ex); Patch(); });
             }
         }
 
         TaskCompletionSource<string>? waitingCode = null;
-        bool running = false;
-        async void SignInClick()
+        async Task NameAndPasswordAsync(string user, string pass)
         {
-            if (waitingCode is { } wait)
-            {
-                if (code.Text.Trim().Length == 0) return;
-                waitingCode = null;
-                signIn.IsEnabled = false;
-                status.Text = L.T("Signing in to Steam…");
-                wait.TrySetResult(code.Text.Trim());
-                return;
-            }
-            if (running || user.Text.Trim().Length == 0 || pass.Password.Length == 0) return;
-            running = true;
             // One sign-in at a time with Steam: the QR code gives way to the name and password.
             qrCts.Cancel();
-            qrStatus.Text = L.T("Signing in with the account name instead.");
-            signIn.IsEnabled = user.IsEnabled = pass.IsEnabled = false;
-            status.Visibility = Visibility.Visible;
-            status.Text = L.T("Signing in to Steam…");
-            var guard = new Guard(window!.DispatcherQueue, (email, hint, retry) =>
+            qrStatus = L.T("Signing in with the account name instead.");
+            busy = true;
+            status = L.T("Signing in to Steam…");
+            Patch();
+            var guard = new Guard(ui, (email, hint, retry) =>
             {
-                code.Text = "";
-                code.Visibility = Visibility.Visible;
-                status.Text = (retry ? L.T("That code was not right. Try the new one.") + " " : "")
+                askCode = true;
+                busy = false;
+                status = (retry ? L.T("That code was not right. Try the new one.") + " " : "")
                     + (email ? L.F("Steam sent a code to {0}.", hint ?? L.T("your e-mail")) : L.T("Type the code shown in the Steam mobile app."));
-                signIn.Content = L.T("Continue");
-                signIn.IsEnabled = true;
-                code.Focus(FocusState.Programmatic);
-                waitingCode = new TaskCompletionSource<string>();
+                button = L.T("Continue");
+                Patch();
+                waitingCode = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                 return waitingCode.Task;
-            }, () => status.Text = L.T("Approve the sign-in in the Steam mobile app…"));
+            }, () => { status = L.T("Approve the sign-in in the Steam mobile app…"); Patch(); });
             try
             {
                 // Closing the window stops it too (2.3: it kept waiting for Steam Guard and could still save a token).
-                Finish(await SteamAccount.SignInAsync(user.Text.Trim(), pass.Password, guard, qrCts.Token));
+                Finish(await SteamAccount.SignInAsync(user, pass, guard, stop.Token));
             }
             catch (Exception ex)
             {
+                if (done.Task.IsCompleted) return;
                 Log.Warn($"Steam sign-in: {ex.GetType().Name}: {ex.Message}");
-                status.Text = SteamProblem(ex);
-                running = false;
-                code.Visibility = Visibility.Collapsed;
-                user.IsEnabled = pass.IsEnabled = signIn.IsEnabled = true;
-                signIn.Content = L.T("Sign in");
+                status = SteamProblem(ex);
+                busy = askCode = false;
+                button = L.T("Sign in");
+                Patch();
             }
         }
-        signIn.Click += (_, _) => SignInClick();
-        pass.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) SignInClick(); };
-        code.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) SignInClick(); };
 
-        window = PopUp(L.T("Sign in to Steam"), page, theme, 780, 540, () =>
+        _ = QrAsync();
+        try
+        {
+            while (!done.Task.IsCompleted)
+            {
+                var r = await modal.NextAsync();
+                var pressed = WebBridge.Str(r, "button");
+                if (pressed == "done") break;
+                if (pressed != "signin") { Finish(null); break; }
+                var values = r["values"] as JsonObject ?? [];
+                if (waitingCode is { } wait)
+                {
+                    var code = WebDialogs.Val(values, "code").Trim().ToUpperInvariant();
+                    if (code.Length == 0) continue;
+                    waitingCode = null;
+                    busy = true;
+                    status = L.T("Signing in to Steam…");
+                    Patch();
+                    wait.TrySetResult(code);
+                    continue;
+                }
+                if (busy) continue;
+                var user = WebDialogs.Val(values, "user").Trim();
+                var pass = WebDialogs.Val(values, "pass");
+                if (user.Length == 0 || pass.Length == 0) continue;
+                _ = NameAndPasswordAsync(user, pass);
+            }
+        }
+        finally
         {
             waitingCode?.TrySetCanceled();
-            done.TrySetResult(null);
             qrCts.Cancel();
-        });
-        _ = QrAsync();
+            stop.Cancel();
+        }
         return await done.Task;
     }
 
-    /// <summary>The address as a QR code picture (black on white, crisp at any scale).</summary>
-    static BitmapImage Qr(string url)
+    /// <summary>The address as a QR code picture (black on white, crisp at any scale), as a data URL for the page.</summary>
+    static string QrDataUrl(string url)
     {
         using var gen = new QRCoder.QRCodeGenerator();
         using var data = gen.CreateQrCode(url, QRCoder.QRCodeGenerator.ECCLevel.M);
         var png = new QRCoder.PngByteQRCode(data).GetGraphic(10);
-        var image = new BitmapImage();
-        // The bytes are already in memory: wrapped as a stream, nothing to write first (no wait on the UI thread).
-        using var stream = new MemoryStream(png).AsRandomAccessStream();
-        image.SetSource(stream);
-        return image;
+        return "data:image/png;base64," + Convert.ToBase64String(png);
     }
 
     /// <summary>Steam Guard's questions, asked from SteamKit2's threads and answered in the window on the UI thread.</summary>
-    sealed class Guard(Microsoft.UI.Dispatching.DispatcherQueue ui, Func<bool, string?, bool, Task<string>> ask, Action waitForApp) : SteamAccount.IGuard
+    sealed class Guard(DispatcherQueue ui, Func<bool, string?, bool, Task<string>> ask, Action waitForApp) : SteamAccount.IGuard
     {
         public Task<string> CodeAsync(bool email, string? hint, bool retry) => OnUi(() => ask(email, hint, retry));
 
@@ -295,14 +260,14 @@ static class AccountSignIn
         }
     }
 
-    // ---------- Epic and GOG: their own sign-in page, in its own window ----------
+    // ---------- Epic, GOG and Xbox: their own sign-in page, in a browser window ----------
 
     /// <summary>A Microsoft account for Xbox achievements (Settings → Achievements); returns the gamertag, or null when cancelled.</summary>
-    public static async Task<string?> XboxAsync(ElementTheme theme)
+    public static async Task<string?> XboxAsync()
     {
         try
         {
-            var tag = await WebAsync(theme, "Xbox", HybridLauncher.Core.Achievements.XboxAccount.LoginUrl,
+            var tag = await BrowserAsync("Xbox", GameStore.Xbox, HybridLauncher.Core.Achievements.XboxAccount.LoginUrl,
                 web => Task.FromResult(HybridLauncher.Core.Achievements.XboxAccount.CodeFromUrl(web.Source)),
                 HybridLauncher.Core.Achievements.XboxAccount.SignInAsync);
             if (tag is not null) Log.Info("Signed in to Xbox");
@@ -317,77 +282,97 @@ static class AccountSignIn
         }
     }
 
-    static async Task<string?> WebAsync(ElementTheme theme, string label, string url,
+    /// <summary>
+    /// The launcher's own sign-in page in a browser window above Hybrid Launcher; the app's window says what is going on and can
+    /// cancel. When the page hands back its code (in its address or its text) the window closes and the code is traded for the
+    /// account. Returns the account's name, or null when cancelled.
+    /// </summary>
+    static async Task<string?> BrowserAsync(string label, GameStore store, string url,
         Func<CoreWebView2, Task<string?>> codeOf, Func<string, CancellationToken, Task<string>> signIn)
     {
-        var done = new TaskCompletionSource<string?>();
-        var web = new WebView2();
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(16, 10, 16, 10), Text = L.F("Sign in on {0}'s own page: Hybrid Launcher never sees your password.", label) };
-        var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        grid.Children.Add(status);
-        Grid.SetRow(web, 1);
-        grid.Children.Add(web);
-        Window? window = null;
+        if (!await WebDialogs.ReadyAsync()) return null;
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        string status = L.F("Sign in on {0}'s own page: Hybrid Launcher never sees your password.", label);
         bool busy = false;
-        window = PopUp(L.F("Sign in to {0}", label), grid, theme, 620, 780, () =>
+        JsonObject State() => new()
         {
-            done.TrySetResult(null);
-            try { web.Close(); } catch { }
-        });
-        try
+            ["status"] = status,
+            ["busy"] = busy,
+            ["buttons"] = new JsonArray((JsonNode)WebDialogs.Button("cancel", L.T("Cancel")),
+                (JsonNode)new JsonObject { ["id"] = "again", ["label"] = L.T("Open the page again"), ["keep"] = true, ["disabled"] = busy }),
+        };
+        var spec = State();
+        spec["title"] = L.F("Sign in to {0}", label);
+        spec["kind"] = "signin";
+        spec["brand"] = store.ToString();
+        spec["default"] = "again";
+        var modal = WebDialogs.Open(spec);
+        void Patch() => modal.Patch(State());
+        PopupBrowser? popup = null;
+
+        async Task OpenPageAsync()
         {
-            // The page is made once the browser is in the new window (made earlier, it stayed blank there).
-            if (!web.IsLoaded)
+            popup?.Close();
+            try { popup = await PopupBrowser.OpenAsync(L.F("Sign in to {0}", label), url, 620, 780); }
+            catch (Exception ex)
             {
-                var loaded = new TaskCompletionSource();
-                web.Loaded += (_, _) => loaded.TrySetResult();
-                await loaded.Task;
+                status = L.F("The sign-in page could not open (Microsoft Edge WebView2 is needed): {0}", ex.Message);
+                Patch();
+                return;
             }
-            // Closed while the browser was still starting: nothing more to touch (2.3).
-            if (done.Task.IsCompleted) return await done.Task;
-            // The browser's data (the sign-in cookies) stays in Hybrid Launcher's own folder.
-            var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(AppInfo.DataRoot, "WebView2"), new CoreWebView2EnvironmentOptions());
-            if (done.Task.IsCompleted) return await done.Task;
-            await web.EnsureCoreWebView2Async(env);
-            if (done.Task.IsCompleted) return await done.Task;
-            // Pages that open a window of their own (a captcha, "sign in with...") stay in this one.
-            web.CoreWebView2.NewWindowRequested += (_, e) =>
-            {
-                e.Handled = true;
-                web.CoreWebView2.Navigate(e.Uri);
-            };
-            web.CoreWebView2.NavigationCompleted += async (_, e) =>
+            var mine = popup;
+            if (mine.Core is not { } core) return;
+            core.NavigationCompleted += async (_, e) =>
             {
                 if (!e.IsSuccess) Log.Warn($"{label} sign-in page: {e.WebErrorStatus} ({e.HttpStatusCode})");
-                if (busy) return;
+                if (busy || done.Task.IsCompleted) return;
                 string? code;
-                try { code = await codeOf(web.CoreWebView2); } catch { code = null; }
+                try { code = await codeOf(core); } catch { code = null; }
                 if (code is null) return;
                 busy = true;
-                status.Text = L.T("Signing in…");
-                web.Visibility = Visibility.Collapsed;
+                status = L.T("Signing in…");
+                Patch();
+                mine.Close();
                 try
                 {
                     var name = await signIn(code, CancellationToken.None);
                     done.TrySetResult(name);
-                    window.Close();
+                    modal.Close();
+                    modal.Answer(new JsonObject { ["button"] = "done" });
                 }
                 catch (Exception ex)
                 {
                     Log.Warn($"{label} sign-in: {ex.Message}");
-                    status.Text = ex.Message;
+                    status = ex.Message;
                     busy = false;
-                    web.Visibility = Visibility.Visible;
-                    web.CoreWebView2.Navigate(url);
+                    Patch();
                 }
             };
-            web.CoreWebView2.Navigate(url);
+            // The user closed the page's window without signing in: the app's window says how to open it again.
+            _ = mine.Closed.ContinueWith(_ => DispatcherQueue.Main.TryEnqueue(() =>
+            {
+                if (busy || done.Task.IsCompleted || !ReferenceEquals(popup, mine)) return;
+                status = L.F("{0}'s page was closed. Open it again to sign in.", label);
+                Patch();
+            }), TaskScheduler.Default);
         }
-        catch (Exception ex)
+
+        await OpenPageAsync();
+        try
         {
-            status.Text = L.F("The sign-in page could not open (Microsoft Edge WebView2 is needed): {0}", ex.Message);
+            while (!done.Task.IsCompleted)
+            {
+                var r = await modal.NextAsync();
+                var pressed = WebBridge.Str(r, "button");
+                if (pressed == "done") break;
+                if (pressed == "again") { if (!busy) await OpenPageAsync(); continue; }
+                done.TrySetResult(null);
+                break;
+            }
+        }
+        finally
+        {
+            popup?.Close();
         }
         return await done.Task;
     }

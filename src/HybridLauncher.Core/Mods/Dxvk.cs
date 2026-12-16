@@ -17,6 +17,8 @@ public enum D3dVersion { D3D8, D3D9, D3D10, D3D11, D3D12 }
 
 public sealed record DxvkRelease(DxvkFlavor Flavor, string Version, string Url, long Size, DateTime Published)
 {
+    public string Notes { get; init; } = "";
+    public string PageUrl { get; init; } = "";
     public string Display => $"{Version}  ·  {Published:d MMM yyyy}";
     public string ArchiveName => Url.Split('?')[0].Split('/')[^1];
 }
@@ -134,7 +136,13 @@ public static class Dxvk
                 var name = a.GetProperty("name").GetString() ?? "";
                 if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || name.Contains("native", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!(name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".tar.zst", StringComparison.OrdinalIgnoreCase))) continue;
-                list.Add(new DxvkRelease(flavor, tag.TrimStart('v'), a.GetProperty("browser_download_url").GetString()!, a.GetProperty("size").GetInt64(), when.ToLocalTime()));
+                var notes = r.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
+                var page = r.TryGetProperty("html_url", out var hu) ? hu.GetString() ?? "" : "";
+                list.Add(new DxvkRelease(flavor, tag.TrimStart('v'), a.GetProperty("browser_download_url").GetString()!, a.GetProperty("size").GetInt64(), when.ToLocalTime())
+                {
+                    Notes = notes,
+                    PageUrl = page,
+                });
                 break;
             }
         }
@@ -158,7 +166,13 @@ public static class Dxvk
                 var name = l.GetProperty("name").GetString() ?? "";
                 if (!name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)) continue;
                 var url = l.TryGetProperty("direct_asset_url", out var du) && du.GetString() is { Length: > 0 } direct ? direct : l.GetProperty("url").GetString()!;
-                list.Add(new DxvkRelease(DxvkFlavor.GplAsync, tag.TrimStart('v'), url, 0, when.ToLocalTime()));
+                var notes = r.TryGetProperty("description", out var desc) ? desc.GetString() ?? "" : "";
+                var page = r.TryGetProperty("_links", out var lk) && lk.TryGetProperty("self", out var sf) ? sf.GetString() ?? "" : GplAsyncPage;
+                list.Add(new DxvkRelease(DxvkFlavor.GplAsync, tag.TrimStart('v'), url, 0, when.ToLocalTime())
+                {
+                    Notes = notes,
+                    PageUrl = page,
+                });
                 break;
             }
         }
@@ -171,32 +185,44 @@ public static class Dxvk
     /// The release unpacked under Hybrid Launcher's data (downloaded and unpacked the first time): the folder holding its
     /// x64 and x32 (or x86) folders.
     /// </summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> PrepareLocks = new(StringComparer.OrdinalIgnoreCase);
+
     public static async Task<string> PrepareAsync(DxvkRelease release, IProgress<double>? progress, CancellationToken ct)
     {
         var root = Path.Combine(Dir, release.Flavor.ToString().ToLowerInvariant(), Safe(release.Version));
         var done = Path.Combine(root, ".unpacked");
         if (File.Exists(done) && LayerRoot(root) is { } ready) return ready;
-        var archive = Path.Combine(Dir, "downloads", release.ArchiveName);
-        if (!File.Exists(archive) || release.Size > 0 && new FileInfo(archive).Length != release.Size)
-            await Http.DownloadFileAsync(release.Url, archive, release.Size, progress, ct);
-        var temp = root + ".tmp";
+        var gate = PrepareLocks.GetOrAdd(root, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
         try
         {
-            await ArchiveExtractor.ExtractAsync(archive, temp, ct);
-            if (Directory.Exists(root)) Directory.Delete(root, true);
-            Directory.Move(temp, root);
-        }
-        catch
-        {
-            try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
-            // A broken download is fetched again next time.
+            if (File.Exists(done) && LayerRoot(root) is { } readyNow) return readyNow;
+            var archive = Path.Combine(Dir, "downloads", release.ArchiveName);
+            if (!File.Exists(archive) || release.Size > 0 && new FileInfo(archive).Length != release.Size)
+                await Http.DownloadFileAsync(release.Url, archive, release.Size, progress, ct);
+            var temp = root + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await ArchiveExtractor.ExtractAsync(archive, temp, ct);
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+                Directory.Move(temp, root);
+            }
+            catch
+            {
+                try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
+                // A broken download is fetched again next time.
+                try { File.Delete(archive); } catch { }
+                throw;
+            }
+            var layer = LayerRoot(root) ?? throw new InvalidDataException(L.F("{0} {1}: the archive has no x64 folder.", Name(release.Flavor), release.Version));
+            File.WriteAllText(done, release.Url);
             try { File.Delete(archive); } catch { }
-            throw;
+            return layer;
         }
-        var layer = LayerRoot(root) ?? throw new InvalidDataException(L.F("{0} {1}: the archive has no x64 folder.", Name(release.Flavor), release.Version));
-        File.WriteAllText(done, release.Url);
-        try { File.Delete(archive); } catch { }
-        return layer;
+        finally
+        {
+            gate.Release();
+        }
     }
 
     static string Safe(string s) => string.Concat(s.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));

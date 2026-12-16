@@ -64,9 +64,17 @@ public static class AccountTokens
     {
         var bytes = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(values, AccountJson.Default.DictionaryStringString), Entropy, DataProtectionScope.CurrentUser);
         var file = FileOf(store);
-        var tmp = file + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
-        File.Move(tmp, file, overwrite: true);
+        var tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, file, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch { }
+            throw;
+        }
     }
 
     public static void Delete(GameStore store) => Delete(store.ToString().ToLowerInvariant());

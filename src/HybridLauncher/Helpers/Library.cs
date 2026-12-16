@@ -58,7 +58,7 @@ public static class Library
     static int _unlockRun;
 
     /// <summary>Reads every game's unlocks again, off the UI thread (local files only).</summary>
-    static void RefreshUnlocks(Microsoft.UI.Dispatching.DispatcherQueue ui)
+    static void RefreshUnlocks(DispatcherQueue ui)
     {
         int run = ++_unlockRun;
         var games = AppState.VisibleGames.ToList();
@@ -101,7 +101,7 @@ public static class Library
     /// and when its time is counted. The stats were read once per session, so the Library's Last played section and its "last
     /// played" order stayed as they were at start (1.4.0-rc.20).
     /// </summary>
-    public static void WatchSessions(Microsoft.UI.Dispatching.DispatcherQueue ui)
+    public static void WatchSessions(DispatcherQueue ui)
     {
         if (_watching) return;
         _watching = true;
@@ -111,7 +111,7 @@ public static class Library
         AchievementWatcher.Changed += _ => RefreshUnlocks(ui);
     }
 
-    static void RefreshPlay(string id, Microsoft.UI.Dispatching.DispatcherQueue ui)
+    static void RefreshPlay(string id, DispatcherQueue ui)
     {
         if (AppState.FindAny(id) is not { } game) return;
         var settings = AppState.Settings.Games.GetValueOrDefault(id) ?? new GameSettings();
@@ -140,7 +140,7 @@ public static class Library
     }
 
     /// <summary>Reads play time, achievements and tags for every game, off the UI thread; once per session (and after a rescan).</summary>
-    public static Task LoadStatsAsync(Microsoft.UI.Dispatching.DispatcherQueue ui, bool force = false)
+    public static Task LoadStatsAsync(DispatcherQueue ui, bool force = false)
     {
         if (_loading is { IsCompleted: false } || (!force && _loading is not null)) return _loading;
         var games = AppState.VisibleGames.ToList();
@@ -209,8 +209,11 @@ public static class Library
                 }
                 catch (Exception ex) { Log.Warn($"Library stats for {g.Name}: {ex.Message}"); }
             }
-            // Installed Epic games: their achievements from the account (the copy kept is used when younger than six hours).
-            await ReadOnlineAsync(games.Where(g => g.Store == GameStore.Epic && EpicStats.CanRead).ToList(), results, unlocks);
+            // Installed Epic, GOG, and Xbox games: refresh achievements online when reachable (cached snapshots keep working offline).
+            await ReadOnlineAsync(games.Where(g =>
+                (g.Store == GameStore.Epic && EpicStats.CanRead)
+                || (GogAchievements.ProductId(g) is not null && AppState.Settings.ReadGogAchievements && GogAccount.SignedIn)
+                || (Core.Achievements.XboxAchievements.Applies(g) && Core.Achievements.XboxAccount.SignedIn)).ToList(), results, unlocks);
             var newest = unlocks.OrderByDescending(u => u.At).Take(UnlocksKept).ToList();
             int week = CountWeek(unlocks);
             ui.TryEnqueue(() =>
@@ -230,7 +233,7 @@ public static class Library
     /// Epic's achievements were turned on or Epic's check was answered: the library's and the owned games' stats are read
     /// again now, so the counts show without a restart. Waits for a read still running first (that one started without them).
     /// </summary>
-    public static void RefreshAfterEpicChange(Microsoft.UI.Dispatching.DispatcherQueue ui)
+    public static void RefreshAfterEpicChange(DispatcherQueue ui)
     {
         _ = Task.Run(async () =>
         {
@@ -268,9 +271,9 @@ public static class Library
     /// page; GOG's from its service when signed in. Off the UI thread, a few games at a time; read again only when the list
     /// of owned games changes.
     /// </summary>
-    public static Task LoadOwnedStatsAsync(Microsoft.UI.Dispatching.DispatcherQueue ui)
+    public static Task LoadOwnedStatsAsync(DispatcherQueue ui)
     {
-        var owned = Views.OwnedLibrary.NotInstalled();
+        var owned = OwnedLibrary.NotInstalled();
         bool steamAch = SettingsStore.Current.ReadSteamAchievements;
         // GOG and Epic are read only with their source on and the account signed in: a game that cannot be asked must not take
         // one of the sixty places below (2.1-rc.3 audit).
@@ -279,7 +282,7 @@ public static class Library
         var key = $"{owned.Count}|{string.Join(",", owned.Select(o => o.Id).Order(StringComparer.OrdinalIgnoreCase)).GetHashCode()}|{steamAch}|{gogAch}|{epicAch}";
         if (_ownedLoading is not null && (_ownedLoading.IsCompleted is false || key == _ownedKey)) return _ownedLoading;
         _ownedKey = key;
-        var games = owned.Select(Views.OwnedLibrary.AsGame).ToList();
+        var games = owned.Select(OwnedLibrary.AsGame).ToList();
         var settings = games.ToDictionary(g => g.Id, g => AppState.Settings.Games.GetValueOrDefault(g.Id) ?? new GameSettings(), StringComparer.OrdinalIgnoreCase);
         _ownedLoading = Task.Run(async () =>
         {
@@ -384,10 +387,10 @@ public static class Library
         catch (Exception ex) { Log.Warn($"Epic play time: {ex.Message}"); }
     }
 
-    /// <summary>Achievements kept online only (Epic), four games at a time; what comes in goes into the stats and the unlocks.</summary>
+    /// <summary>Achievements fetched from online stores (Epic, GOG, Xbox), four games at a time; persisted for offline use.</summary>
     static async Task ReadOnlineAsync(List<Game> games, Dictionary<string, GameStats> results, List<RecentUnlock> unlocks)
     {
-        if (games.Count == 0) return;
+        if (games.Count == 0 || Core.Net.Http.IsLikelyOffline) return;
         using var gate = new SemaphoreSlim(4);
         await Task.WhenAll(games.Select(async g =>
         {
@@ -395,7 +398,15 @@ public static class Library
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                if (await EpicStats.ReadAsync(g, cts.Token, TimeSpan.FromHours(6)) is not { Total: > 0 } set) return;
+                AchievementSet? set = null;
+                if (g.Store == GameStore.Epic)
+                    set = await EpicStats.ReadAsync(g, cts.Token, TimeSpan.FromHours(6));
+                else if (GogAchievements.ProductId(g) is { } gogId)
+                    set = await GogAchievements.ReadAsync(gogId, cts.Token, TimeSpan.FromHours(6));
+                else if (Core.Achievements.XboxAchievements.Applies(g))
+                    set = await Core.Achievements.XboxAchievements.LoadAsync(g, cts.Token);
+                if (set is not { Total: > 0 }) return;
+                Core.Achievements.AchievementCache.Save(g, set);
                 lock (results)
                 {
                     var old = results.GetValueOrDefault(g.Id);
@@ -405,7 +416,7 @@ public static class Library
                     unlocks.AddRange(UnlocksOf(g, set));
                 }
             }
-            catch (Exception ex) { Log.Warn($"Epic achievements for {g.Name}: {ex.Message}"); }
+            catch (Exception ex) { Log.Warn($"Online achievements for {g.Name}: {ex.Message}"); }
             finally { gate.Release(); }
         }));
     }

@@ -51,7 +51,7 @@ public static class LauncherUpdates
                 try { state = VdfNode.Parse(File.ReadAllText(acf)).Child("AppState"); } catch { continue; }
                 if (state?["appid"] is not { Length: > 0 } appId || state["installdir"] is not { Length: > 0 } dir) continue;
                 var folder = Path.Combine(steamapps, "common", dir);
-                if (!Directory.Exists(folder)) continue;
+                if (!GameUpdates.HasGameFiles(folder)) continue;
                 int.TryParse(state["StateFlags"], out var flags);
                 var depots = new Dictionary<uint, ulong>();
                 foreach (var (k, node) in state.Child("InstalledDepots")?.Children ?? [])
@@ -77,7 +77,7 @@ public static class LauncherUpdates
             var app = Str(r, "AppName");
             var main = Str(r, "MainGameAppName");
             if (app is null || !string.IsNullOrWhiteSpace(main) && !main.Equals(app, StringComparison.OrdinalIgnoreCase)) continue;
-            if (Str(r, "InstallLocation") is not { Length: > 0 } folder || !Directory.Exists(folder)) continue;
+            if (Str(r, "InstallLocation") is not { Length: > 0 } folder || !GameUpdates.HasGameFiles(folder)) continue;
             list.Add(new LauncherInstall(GameStore.Epic, "epic:" + app, Str(r, "DisplayName") ?? app, folder, Str(r, "AppVersionString"), item, new Dictionary<uint, ulong>(), false));
         }
         return list;
@@ -94,7 +94,7 @@ public static class LauncherUpdates
         {
             using var g = key.OpenSubKey(id);
             if (g is null || g.GetValue("dependsOn") is string dep && dep.Length > 0) continue;
-            if (g.GetValue("path") is not string folder || !Directory.Exists(folder)) continue;
+            if (g.GetValue("path") is not string folder || !GameUpdates.HasGameFiles(folder)) continue;
             var gameId = g.GetValue("gameID") as string ?? id;
             list.Add(new LauncherInstall(GameStore.Gog, "gog:" + gameId, g.GetValue("gameName") as string ?? Path.GetFileName(folder), folder, g.GetValue("ver") as string, g.Name, new Dictionary<uint, ulong>(), false));
         }
@@ -139,6 +139,19 @@ public static class LauncherUpdates
             count++;
             try
             {
+                if (install.Store == GameStore.Steam)
+                {
+                    // A new build, or new files under the same build in a depot Steam put in (3.0.0-rc.1: Apex Legends' EA installer).
+                    var (build, manifests) = await SteamAccount.LatestDepotsAsync(install.Id["steam:".Length..], install.Depots.Keys, ct);
+                    if (build is not { Length: > 0 }) continue;
+                    var changed = ChangedDepots(install, manifests);
+                    if (!build.Equals(Installed(install) ?? "", StringComparison.OrdinalIgnoreCase) || changed.Count > 0)
+                    {
+                        if (changed.Count > 0) Log.Info($"Update check: {install.Name} has new files in depot(s) {string.Join(", ", changed)} (build {build})");
+                        found.Add(new LauncherUpdate(install, game, build));
+                    }
+                    continue;
+                }
                 var latest = await LatestAsync(install, game, ct);
                 if (latest is { Length: > 0 } && !latest.Equals(Installed(install) ?? "", StringComparison.OrdinalIgnoreCase))
                     found.Add(new LauncherUpdate(install, game, latest));
@@ -149,6 +162,14 @@ public static class LauncherUpdates
             : "Update check: " + string.Join(", ", found.Select(u => $"{u.Install.Name} ({u.Install.Store}) {Installed(u.Install) ?? "?"} → {u.Latest}")));
         return found;
     }
+
+    /// <summary>The depots Steam put in whose public manifest is not the one installed (a depot Steam no longer lists is left alone).</summary>
+    public static List<uint> ChangedDepots(LauncherInstall install, IReadOnlyDictionary<uint, ulong> latest) =>
+        ChangedDepots(install.Depots, latest);
+
+    /// <summary>The depots in <paramref name="installed"/> whose public manifest differs in <paramref name="latest"/>.</summary>
+    public static List<uint> ChangedDepots(IReadOnlyDictionary<uint, ulong> installed, IReadOnlyDictionary<uint, ulong> latest) =>
+        installed.Where(d => d.Value != 0 && latest.TryGetValue(d.Key, out var m) && m != d.Value).Select(d => d.Key).OrderBy(d => d).ToList();
 
     /// <summary>
     /// After Hybrid Launcher updated a launcher's game: the launcher's record says the new build where Hybrid Launcher can write it
@@ -169,9 +190,17 @@ public static class LauncherUpdates
         {
             var r = JsonNode.Parse(File.ReadAllText(item))!;
             r["AppVersionString"] = version;
-            var temp = item + ".hl-tmp";
-            File.WriteAllText(temp, r.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temp, item, overwrite: true);
+            var temp = item + "." + Guid.NewGuid().ToString("N") + ".hl-tmp";
+            try
+            {
+                File.WriteAllText(temp, r.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(temp, item, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(temp); } catch { }
+                throw;
+            }
             Log.Info($"Epic manifest brought to {version}: {item}");
             return true;
         }

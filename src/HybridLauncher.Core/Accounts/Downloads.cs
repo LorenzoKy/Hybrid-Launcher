@@ -1,3 +1,4 @@
+﻿using System.Runtime.InteropServices;
 using System.Text.Json;
 using HybridLauncher.Core.Detection;
 
@@ -18,6 +19,8 @@ public sealed class DownloadJob
     public long Total { get; set; }
     /// <summary>Bytes per second, smoothed over the last few seconds.</summary>
     public double Speed { get; set; }
+    /// <summary>Live network interface receive bytes per second while downloading.</summary>
+    public double NetSpeed { get; set; }
     /// <summary>The fastest speed seen, for the graph's scale and the "peak" figure.</summary>
     public double Peak { get; set; }
     /// <summary>Speed samples, one a second, newest last; the Downloads tab draws them as a graph like Steam's.</summary>
@@ -70,6 +73,15 @@ public sealed class DownloadJob
 
     /// <summary>Cancel was asked (the launcher deletes what it downloaded): when its files go away it reads "Cancelled".</summary>
     public bool CancelRequested { get; set; }
+    /// <summary>An external-launcher install that was never confirmed (dialog closed/cancelled in Steam/Epic/GOG).</summary>
+    public bool NotConfirmed { get; set; }
+    /// <summary>Per-install shortcut choices from InstallDialog (direct downloads).</summary>
+    public bool CreateDesktopShortcut { get; set; }
+    public bool CreateStartMenuShortcut { get; set; }
+    internal bool ConfirmedInLauncher;
+    internal bool LauncherFocused;
+    internal bool LauncherWasRunning;
+    internal DateTime? ReturnedAt;
 
     public double Fraction => Total > 0 ? Math.Clamp((double)Done / Total, 0, 1) : 0;
 
@@ -125,10 +137,32 @@ public static class Downloads
     public static DownloadJob? Find(string id) { lock (Jobs) return Jobs.FirstOrDefault(j => j.Id.Equals(id, StringComparison.OrdinalIgnoreCase)); }
 
     /// <summary>Opens the launcher's install page for the game and follows the install.</summary>
+    /// <summary>
+    /// 3.0.0-rc.10, ground rule: a copy started by the test scripts never downloads, installs or updates a real game; only a
+    /// download into the temp folder (a test's own scratch) may run.
+    /// </summary>
+    static void GuardTest(OwnedGame game, string? root)
+    {
+        if (!AppInfo.AgentTest) return;
+        bool scratch = false;
+        try { scratch = root is not null && Path.GetFullPath(root).StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase); } catch { }
+        if (scratch) return;
+        Log.Info($"Test copy: not downloading {game.Name}");
+        throw new InvalidOperationException(L.F("{0} was not downloaded: this is a test copy of Hybrid Launcher.", game.Name));
+    }
+
     public static DownloadJob Start(OwnedGame game)
     {
+        GuardTest(game, null);
         _ui ??= SynchronizationContext.Current;
         GameLauncher.OpenUri(game.InstallUri);
+        bool launcherRunning = game.Store switch
+        {
+            GameStore.Steam => SteamRunning(),
+            GameStore.Epic => ProcessRunning("EpicGamesLauncher"),
+            GameStore.Gog => ProcessRunning("GalaxyClient"),
+            _ => false,
+        };
         DownloadJob job;
         lock (Jobs)
         {
@@ -138,6 +172,12 @@ public static class Downloads
             {
                 Store = game.Store, Id = game.Id, Name = game.Name, Cover = game.Cover, FromApp = true, State = DownloadState.Waiting,
             };
+            job.NotConfirmed = false;
+            job.CancelRequested = false;
+            job.ConfirmedInLauncher = false;
+            job.LauncherFocused = false;
+            job.LauncherWasRunning = launcherRunning;
+            job.ReturnedAt = null;
             if (!Jobs.Contains(job)) Jobs.Insert(0, job);
         }
         Log.Info($"Download: {game.Name} ({game.InstallUri})");
@@ -250,8 +290,9 @@ public static class Downloads
     /// <paramref name="plan"/> (read by the install dialog) the download starts at once. Another direct download running,
     /// this one queues and starts when that one ends.
     /// </summary>
-    public static DownloadJob StartDirect(OwnedGame game, string root, DownloadPlan? plan = null, string? updateFolder = null, bool verify = false)
+    public static DownloadJob StartDirect(OwnedGame game, string root, DownloadPlan? plan = null, string? updateFolder = null, bool verify = false, bool desktopShortcut = false, bool startMenuShortcut = false)
     {
+        GuardTest(game, root);
         if (plan is not null) plan.InstallDir = Path.Combine(root, Path.GetFileName(plan.InstallDir));
         _ui ??= SynchronizationContext.Current;
         DownloadJob job;
@@ -269,6 +310,8 @@ public static class Downloads
             job.Root = root;
             job.IsUpdate = updateFolder is not null;
             job.IsVerify = verify && updateFolder is not null;
+            job.CreateDesktopShortcut = desktopShortcut;
+            job.CreateStartMenuShortcut = startMenuShortcut;
             job.Launcher = null;
             job.Checked = job.CheckTotal = 0;
             job.Repaired = -1;
@@ -384,11 +427,15 @@ public static class Downloads
     /// <summary>Pauses a direct download (or takes it out of the queue): what is finished stays on disk, Resume goes on from there.</summary>
     public static void Pause(DownloadJob job)
     {
-        if (!job.Direct || job.State is DownloadState.Done or DownloadState.Failed) return;
-        job.Queued = false;
-        job.Cts?.Cancel();
-        job.State = DownloadState.Paused;
-        job.Speed = 0;
+        if (!job.Direct) return;
+        lock (Jobs)
+        {
+            if (job.State is DownloadState.Done or DownloadState.Failed) return;
+            job.Queued = false;
+            job.Cts?.Cancel();
+            job.State = DownloadState.Paused;
+            job.Speed = 0;
+        }
         Raise();
     }
 
@@ -427,12 +474,18 @@ public static class Downloads
 
     static void Run(DownloadJob job)
     {
-        job.Cts?.Cancel();
-        var cts = job.Cts = new CancellationTokenSource();
-        job.State = DownloadState.Waiting;
-        job.Queued = false;
-        job.Error = null;
-        job.LastBytes = -1;
+        CancellationTokenSource cts;
+        CancellationTokenSource? oldCts;
+        lock (Jobs)
+        {
+            oldCts = job.Cts;
+            oldCts?.Cancel();
+            cts = job.Cts = new CancellationTokenSource();
+            job.State = DownloadState.Waiting;
+            job.Queued = false;
+            job.Error = null;
+            job.LastBytes = -1;
+        }
         Raise();
         var game = job.Source!;
         // The run before this one (a Pause, then Resume at once; StartNow) may still be writing its last chunks: wait for it.
@@ -443,6 +496,7 @@ public static class Downloads
             {
                 try { await previous; } catch { }
             }
+            try { oldCts?.Dispose(); } catch { }
             try
             {
                 cts.Token.ThrowIfCancellationRequested();
@@ -468,11 +522,15 @@ public static class Downloads
                             // appmanifest rewritten and Steam restarted, 2.1-rc.3 audit).
                             if (!IsMine(game.Id)) plan.Finish = null;
                         }
-                        job.Folder = plan.InstallDir;
-                        job.Total = plan.TotalBytes;
-                        job.Done = 0;
-                        job.Error = null;
-                        job.State = DownloadState.Downloading;
+                        lock (Jobs)
+                        {
+                            cts.Token.ThrowIfCancellationRequested();
+                            job.Folder = plan.InstallDir;
+                            job.Total = plan.TotalBytes;
+                            job.Done = 0;
+                            job.Error = null;
+                            job.State = DownloadState.Downloading;
+                        }
                         Raise();
                         // Chunks finish in any order on several threads: the count only goes up.
                         await DirectDownloader.RunAsync(plan, bytes => { lock (job) if (bytes > job.Done) job.Done = bytes; }, cts.Token);
@@ -492,17 +550,25 @@ public static class Downloads
                         // The connection dropped (Wi-Fi, a store server): wait a little and go on where it stopped, like Steam.
                         int wait = attempt * 10;
                         Log.Warn($"Direct download of {game.Name}, try {attempt}: {ex.Message}; again in {wait} s");
-                        job.State = DownloadState.Waiting;
-                        job.Speed = 0;
-                        job.Error = L.F("The connection dropped. Trying again in {0} s…", wait);
+                        lock (Jobs)
+                        {
+                            cts.Token.ThrowIfCancellationRequested();
+                            job.State = DownloadState.Waiting;
+                            job.Speed = 0;
+                            job.Error = L.F("The connection dropped. Trying again in {0} s…", wait);
+                        }
                         Raise();
                         await Task.Delay(TimeSpan.FromSeconds(wait), cts.Token);
                     }
                 }
-                job.State = DownloadState.Done;
-                job.Done = job.Total;
-                job.Speed = 0;
-                job.Error = null;
+                lock (Jobs)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    job.State = DownloadState.Done;
+                    job.Done = job.Total;
+                    job.Speed = 0;
+                    job.Error = null;
+                }
                 Log.Info($"Direct download done: {game.Name} ({job.Folder})");
                 Raise();
                 RaiseInstalled(job);
@@ -516,9 +582,15 @@ public static class Downloads
             catch (Exception ex)
             {
                 Log.Error($"Direct download of {game.Name} failed", ex);
-                job.Error = ex.Message;
-                job.State = DownloadState.Paused;
-                job.Speed = 0;
+                lock (Jobs)
+                {
+                    if (!cts.IsCancellationRequested)
+                    {
+                        job.Error = ex.Message;
+                        job.State = DownloadState.Paused;
+                        job.Speed = 0;
+                    }
+                }
                 Raise();
             }
             finally
@@ -551,7 +623,9 @@ public static class Downloads
             s.DirectInstalls.Add(new DirectInstall
             {
                 Id = game.Id, Store = game.Store, Name = game.Name, InstallDir = plan.InstallDir,
-                Exe = plan.Exe, Args = plan.Args, WorkingDir = plan.WorkingDir, Version = plan.Version, Size = plan.TotalBytes,
+                Exe = plan.Exe, Args = plan.Args, WorkingDir = plan.WorkingDir, Version = plan.Version,
+                Depots = plan.Depots is { Count: > 0 } dep ? new Dictionary<uint, ulong>(dep) : [],
+                Size = plan.TotalBytes,
             });
         }
         SettingsStore.Save();
@@ -680,7 +754,7 @@ public static class Downloads
         if (running)
         {
             if (steamExe is null) return L.T("Steam is running but steam.exe was not found: close Steam and try again.");
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(steamExe, "-shutdown") { UseShellExecute = false }); }
+            try { using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(steamExe, "-shutdown") { UseShellExecute = false }); }
             catch (Exception ex) { return ex.Message; }
             var until = DateTime.UtcNow.AddSeconds(60);
             while (SteamRunning() && DateTime.UtcNow < until) Thread.Sleep(500);
@@ -716,18 +790,35 @@ public static class Downloads
 
         if (running && steamExe is not null)
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(steamExe, "-silent") { UseShellExecute = true }); }
+            try { using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(steamExe, "-silent") { UseShellExecute = true }); }
             catch (Exception ex) { Log.Warn($"Steam restart: {ex.Message}"); }
         }
         Log.Info($"Download cancelled: {job.Name}" + (failed is null ? "" : $" (some files left: {failed})"));
         return File.Exists(found.Acf) ? failed ?? L.T("Steam's record of the download could not be deleted.") : null;
     }
 
-    static bool SteamRunning()
+    static bool SteamRunning() => ProcessRunning("steam");
+
+    static bool ProcessRunning(string name)
     {
-        var list = System.Diagnostics.Process.GetProcessesByName("steam");
+        var list = System.Diagnostics.Process.GetProcessesByName(name);
         foreach (var p in list) p.Dispose();
         return list.Length > 0;
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+    static bool IsAppForeground()
+    {
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(hwnd, out var pid);
+            return pid == (uint)Environment.ProcessId;
+        }
+        catch { return false; }
     }
 
     public static void ClearFinished()
@@ -782,7 +873,16 @@ public static class Downloads
                     if (j.State == DownloadState.Downloading) MeasureDirect(j);
                     continue;
                 }
-                if (!launchers) continue;
+                if (!launchers)
+                {
+                    // Track foreground focus every second so returning from a cancelled Steam/Epic install dialog is caught promptly.
+                    if (j.State == DownloadState.Waiting && !j.ConfirmedInLauncher && j.Store is GameStore.Steam or GameStore.Epic)
+                    {
+                        if (!IsAppForeground()) { j.LauncherFocused = true; j.ReturnedAt = null; }
+                        else if (j.LauncherFocused && j.ReturnedAt is null) j.ReturnedAt = DateTime.UtcNow;
+                    }
+                    continue;
+                }
                 if (j.Store == GameStore.Epic) changed |= EpicTick(j);
                 else if (j.Store == GameStore.Gog && j.Folder is not null) changed |= FolderTick(j);
                 // Listed as installed (and not still downloading): done.
@@ -797,11 +897,33 @@ public static class Downloads
                     var done = Finished;
                     if (done is not null) _ui?.Post(_ => done(), null);
                 }
-                // Nothing seen for 30 minutes after asking: the launcher's dialog was probably closed.
-                else if (j.State == DownloadState.Waiting && DateTime.Now - j.StartedAt > TimeSpan.FromMinutes(30))
+                // External launcher confirm/cancel detection:
+                //  • Steam / Epic (pending manifest readable on disk):
+                //    1. User switched to the launcher and came back to Hybrid Launcher, and 10 s later still no manifest appeared.
+                //    2. Overall timeout (90 s if launcher was already running, 3 min if it had to cold-start).
+                //  • GOG Galaxy (no readable pending manifest): conservative 15 min timeout.
+                else if (j.State == DownloadState.Waiting && !j.ConfirmedInLauncher)
                 {
-                    j.State = DownloadState.Failed;
-                    changed = true;
+                    bool detectable = j.Store is GameStore.Steam or GameStore.Epic;
+                    if (detectable)
+                    {
+                        if (!IsAppForeground()) { j.LauncherFocused = true; j.ReturnedAt = null; }
+                        else if (j.LauncherFocused && j.ReturnedAt is null) j.ReturnedAt = DateTime.UtcNow;
+                    }
+                    var maxWait = detectable
+                        ? (j.LauncherWasRunning ? TimeSpan.FromSeconds(90) : TimeSpan.FromMinutes(3))
+                        : TimeSpan.FromMinutes(15);
+                    bool returnedWithoutConfirm = detectable && j.ReturnedAt is { } ret && DateTime.UtcNow - ret >= TimeSpan.FromSeconds(10);
+                    bool timedOut = DateTime.Now - j.StartedAt > maxWait;
+                    if (returnedWithoutConfirm || timedOut)
+                    {
+                        j.NotConfirmed = true;
+                        j.State = DownloadState.Failed;
+                        j.Speed = 0;
+                        j.NetSpeed = 0;
+                        changed = true;
+                        Log.Info($"Download not confirmed in {j.Store} ({(returnedWithoutConfirm ? "returned to app" : "timed out")}): {j.Name}");
+                    }
                 }
             }
             List<DownloadJob> live;
@@ -938,43 +1060,87 @@ public static class Downloads
 
     // ---------- Steam ----------
 
-    static (long Bytes, DateTime At)? _steamIo;
+    static readonly System.Text.RegularExpressions.Regex RxLogStart = new(
+        @"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] AppID (\d+) update started : download (\d+)/(\d+)",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+    static readonly System.Text.RegularExpressions.Regex RxLogRate = new(
+        @"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] Current download rate: ([\d.]+) Mbps",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool GetProcessIoCounters(nint process, out IoCounters counters);
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    static extern nint OpenProcess(uint access, bool inherit, int pid);
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-    static extern bool CloseHandle(nint handle);
-
-    /// <summary>The bytes the Steam client has written to disk since it started (null when it is not running).</summary>
-    static long? SteamWrites()
+    /// <summary>
+    /// Reads Steam's own logs\content_log.txt (last 512 KB, non-locking) to recover the exact live download rate,
+    /// peak, and integrated downloaded bytes — because Steam does not flush appmanifest_*.acf during an active download.
+    /// </summary>
+    static (long Done, long Total, double RateBps, double PeakBps)? ReadSteamContentLog(string steamRoot, string appId, bool isDownloading)
     {
-        var procs = System.Diagnostics.Process.GetProcessesByName("steam");
+        var logPath = Path.Combine(steamRoot, "logs", "content_log.txt");
+        if (!File.Exists(logPath)) return null;
         try
         {
-            if (procs.Length == 0) return null;
-            var h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, procs[0].Id);
-            if (h == 0) return null;
-            try { return GetProcessIoCounters(h, out var c) ? (long)c.WriteBytes : null; }
-            finally { CloseHandle(h); }
+            string text;
+            using (var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                const int TailBytes = 512 * 1024;
+                if (fs.Length > TailBytes) fs.Seek(-TailBytes, SeekOrigin.End);
+                using var sr = new StreamReader(fs, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: false);
+                text = sr.ReadToEnd();
+            }
+            var lines = text.Split('\n');
+            int startIdx = -1;
+            DateTime startTime = default;
+            long startBytes = 0, totalBytes = 0;
+            for (int i = lines.Length - 1; i >= 0; i--)
+            {
+                var m = RxLogStart.Match(lines[i].TrimEnd('\r'));
+                if (!m.Success) continue;
+                if (m.Groups[2].Value != appId) continue;
+                if (DateTime.TryParseExact(m.Groups[1].Value, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out startTime)
+                    && long.TryParse(m.Groups[3].Value, out startBytes)
+                    && long.TryParse(m.Groups[4].Value, out totalBytes))
+                {
+                    startIdx = i;
+                    break;
+                }
+            }
+            if (startIdx < 0) return null;
+
+            double done = startBytes;
+            DateTime prevT = startTime;
+            double lastRateBps = 0, peakBps = 0;
+            for (int i = startIdx + 1; i < lines.Length; i++)
+            {
+                var line = lines[i].TrimEnd('\r');
+                var ms = RxLogStart.Match(line);
+                if (ms.Success && ms.Groups[2].Value != appId) break;
+                var mr = RxLogRate.Match(line);
+                if (!mr.Success) continue;
+                if (!DateTime.TryParseExact(mr.Groups[1].Value, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t)) continue;
+                if (!double.TryParse(mr.Groups[2].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mbps)) continue;
+                double bps = mbps * 1_000_000.0 / 8.0;
+                double dt = (t - prevT).TotalSeconds;
+                if (dt > 0 && dt < 300) done += bps * dt;
+                prevT = t;
+                lastRateBps = bps;
+                if (bps > peakBps) peakBps = bps;
+            }
+            if (isDownloading && lastRateBps > 0)
+            {
+                double nowDt = (DateTime.Now - prevT).TotalSeconds;
+                if (nowDt > 0 && nowDt < 120) done += lastRateBps * nowDt;
+            }
+            return ((long)done, totalBytes, isDownloading ? lastRateBps : 0, peakBps);
         }
         catch { return null; }
-        finally { foreach (var p in procs) p.Dispose(); }
     }
 
     /// <summary>Every appmanifest that is not fully installed is a download (started in Hybrid Launcher or in Steam).</summary>
     static bool SteamTick()
     {
         bool changed = false;
-        var steamLive = new List<(DownloadJob Job, long Manifest)>();
+        var libs = SteamScanner.Libraries();
+        string? steamRoot = libs.FirstOrDefault();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var lib in SteamScanner.Libraries())
+        foreach (var lib in libs)
         {
             var apps = Path.Combine(lib, "steamapps");
             string[] files;
@@ -987,6 +1153,9 @@ public static class Downloads
                 int.TryParse(state["StateFlags"], out var flags);
                 long.TryParse(state["BytesToDownload"], out var total);
                 long.TryParse(state["BytesDownloaded"], out var done);
+                long.TryParse(state["BytesToStage"], out var toStage);
+                long.TryParse(state["BytesStaged"], out var staged);
+                if (toStage > 0 && toStage == total && staged > done) done = Math.Min(total, staged);
                 var id = $"steam:{appId}";
                 bool complete = (flags & 4) != 0 && (flags & 1024) == 0 && (total == 0 || done >= total);
                 var job = Find(id);
@@ -997,6 +1166,7 @@ public static class Downloads
                     {
                         job.State = DownloadState.Done;
                         job.Speed = 0;
+                        job.NetSpeed = 0;
                         job.Done = job.Total = Math.Max(job.Total, total);
                         changed = true;
                         Log.Info($"Download done: {job.Name}");
@@ -1015,51 +1185,43 @@ public static class Downloads
                     lock (Jobs) Jobs.Add(job);
                 }
                 seen.Add(id);
+                job.ConfirmedInLauncher = true;
+                job.NotConfirmed = false;
                 if (state["installdir"] is { } dir) job.Folder = Path.Combine(apps, "common", dir);
-                Measure(job, done, wasDownloading: job.State == DownloadState.Downloading);
                 var before = (job.State, job.Done, job.Total);
+                bool isDownloading = (flags & 1024) != 0;
+                job.State = isDownloading ? DownloadState.Downloading : total > 0 ? DownloadState.Paused : DownloadState.Waiting;
                 job.Total = total;
-                // The app manifest's own count lags far behind (Steam writes it now and then); the bytes Steam wrote since the
-                // download started fill the gap (below), never past the end.
-                job.Done = Math.Max(done, job.IoBase >= 0 ? Math.Min(total > 0 ? total - 1 : long.MaxValue, job.IoBase + job.IoBytes) : done);
-                // UpdateRunning (1024) = downloading now; otherwise queued or paused in Steam.
-                job.State = (flags & 1024) != 0 ? DownloadState.Downloading : total > 0 ? DownloadState.Paused : DownloadState.Waiting;
-                if (job.State == DownloadState.Downloading) steamLive.Add((job, done));
-                else { job.Speed = 0; job.IoBase = -1; job.IoBytes = 0; }
+
+                // Authoritative live progress & rate from Steam's own logs\content_log.txt (appmanifest_*.acf is not flushed mid-download).
+                if (steamRoot is not null && ReadSteamContentLog(steamRoot, appId, isDownloading) is { } log)
+                {
+                    if (log.Total > job.Total) job.Total = log.Total;
+                    long estDone = Math.Max(done, log.Done);
+                    job.Done = job.Total > 0 ? Math.Min(job.Total - 1, estDone) : estDone;
+                    job.Speed = isDownloading ? log.RateBps : 0;
+                    job.NetSpeed = isDownloading ? log.RateBps : 0;
+                    if (log.PeakBps > job.Peak) job.Peak = log.PeakBps;
+                }
+                else
+                {
+                    Measure(job, done, wasDownloading: job.State == DownloadState.Downloading);
+                    job.Done = Math.Max(done, job.Done);
+                    if (!isDownloading) { job.Speed = 0; job.NetSpeed = 0; }
+                }
                 changed |= before != (job.State, job.Done, job.Total) || job.Speed > 0;
             }
         }
-        // 2.1.4 (issue 10): the speed of a Steam download from what the Steam client writes to disk (its I/O counters, readable
-        // without admin), as Steam's own "disk usage": its app manifest's numbers come tens of seconds apart and far behind.
-        // Only with one Steam download running (the bytes cannot be told apart between two).
-        var io = SteamWrites();
-        var nowIo = DateTime.UtcNow;
-        if (io is { } bytes && _steamIo is { } last && steamLive.Count == 1 && bytes >= last.Bytes)
-        {
-            var (j, manifest) = steamLive[0];
-            double seconds = (nowIo - last.At).TotalSeconds;
-            long delta = bytes - last.Bytes;
-            if (j.IoBase < 0) { j.IoBase = manifest; j.IoBytes = 0; }
-            else if (seconds > 0.5)
-            {
-                j.IoBytes += delta;
-                double rate = delta / seconds;
-                j.Speed = j.Speed <= 0 ? rate : j.Speed * 0.6 + rate * 0.4;
-                if (j.Speed < 1024) j.Speed = 0;
-                j.Peak = Math.Max(j.Peak, j.Speed);
-                if (j.Total > 0) j.Done = Math.Max(j.Done, Math.Min(j.Total - 1, j.IoBase + j.IoBytes));
-                changed = true;
-            }
-        }
-        _steamIo = io is { } b ? (b, nowIo) : null;
         // A Steam download whose manifest went away was cancelled in Steam.
         List<DownloadJob> gone;
         lock (Jobs) gone = Jobs.Where(j => j.Store == GameStore.Steam && !j.Direct && j.State is DownloadState.Downloading or DownloadState.Paused or DownloadState.Waiting
-            && !seen.Contains(j.Id) && (j.State != DownloadState.Waiting || j.CancelRequested)).ToList();
+            && !seen.Contains(j.Id) && (j.ConfirmedInLauncher || j.State != DownloadState.Waiting || j.CancelRequested)).ToList();
         foreach (var j in gone)
         {
+            j.CancelRequested = true;
             j.State = DownloadState.Failed;
             j.Speed = 0;
+            j.NetSpeed = 0;
             changed = true;
         }
         return changed;
@@ -1071,22 +1233,31 @@ public static class Downloads
     static bool EpicTick(DownloadJob j)
     {
         var appName = j.Id["epic:".Length..];
-        if (j.Folder is null)
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests", "Pending");
+        bool pendingFound = false;
+        try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests", "Pending");
-            try
-            {
-                if (Directory.Exists(dir))
-                    foreach (var item in Directory.GetFiles(dir, "*.item"))
-                    {
-                        using var doc = JsonDocument.Parse(File.ReadAllText(item));
-                        var r = doc.RootElement;
-                        if (!(r.TryGetProperty("AppName", out var a) && a.GetString() == appName)) continue;
-                        if (r.TryGetProperty("InstallLocation", out var loc)) j.Folder = loc.GetString();
-                        if (r.TryGetProperty("InstallSize", out var size) && size.TryGetInt64(out var bytes)) j.Total = bytes;
-                    }
-            }
-            catch (Exception ex) { Log.Warn($"Epic pending manifest: {ex.Message}"); }
+            if (Directory.Exists(dir))
+                foreach (var item in Directory.GetFiles(dir, "*.item"))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(item));
+                    var r = doc.RootElement;
+                    if (!(r.TryGetProperty("AppName", out var a) && a.GetString() == appName)) continue;
+                    pendingFound = true;
+                    j.ConfirmedInLauncher = true;
+                    j.NotConfirmed = false;
+                    if (r.TryGetProperty("InstallLocation", out var loc)) j.Folder = loc.GetString();
+                    if (r.TryGetProperty("InstallSize", out var size) && size.TryGetInt64(out var bytes)) j.Total = bytes;
+                }
+        }
+        catch (Exception ex) { Log.Warn($"Epic pending manifest: {ex.Message}"); }
+        if (j.ConfirmedInLauncher && !pendingFound && !IsInstalled(j.Id))
+        {
+            j.CancelRequested = true;
+            j.State = DownloadState.Failed;
+            j.Speed = 0;
+            j.NetSpeed = 0;
+            return true;
         }
         return j.Folder is not null && FolderTick(j);
     }

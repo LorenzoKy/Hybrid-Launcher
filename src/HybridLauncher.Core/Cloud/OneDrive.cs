@@ -13,8 +13,14 @@ public static class OneDrive
     public static string? Folder()
     {
         foreach (var account in new[] { "Personal", "Business1" })
-            if (Registry.GetValue($@"HKEY_CURRENT_USER\Software\Microsoft\OneDrive\Accounts\{account}", "UserFolder", null) is string dir && Directory.Exists(dir))
-                return dir;
+        {
+            try
+            {
+                if (Registry.GetValue($@"HKEY_CURRENT_USER\Software\Microsoft\OneDrive\Accounts\{account}", "UserFolder", null) is string dir && Directory.Exists(dir))
+                    return dir;
+            }
+            catch (System.Security.SecurityException) { }
+        }
         foreach (var name in new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" })
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } dir && Directory.Exists(dir))
                 return dir;
@@ -25,8 +31,14 @@ public static class OneDrive
     public static string? Email()
     {
         foreach (var account in new[] { "Personal", "Business1" })
-            if (Registry.GetValue($@"HKEY_CURRENT_USER\Software\Microsoft\OneDrive\Accounts\{account}", "UserEmail", null) is string mail && mail.Length > 0)
-                return mail;
+        {
+            try
+            {
+                if (Registry.GetValue($@"HKEY_CURRENT_USER\Software\Microsoft\OneDrive\Accounts\{account}", "UserEmail", null) is string mail && mail.Length > 0)
+                    return mail;
+            }
+            catch (System.Security.SecurityException) { }
+        }
         return null;
     }
 

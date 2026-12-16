@@ -6,6 +6,8 @@ using HybridLauncher.Core.Accounts;
 //   dotnet run -- spotlight         the Dashboard Spotlight rule on made-up posts (featured, major, recent update)
 //   dotnet run -- wiki              OptiScaler wiki page matching for a few known game names
 //   dotnet run -- info [appid] [name]  game overview data: Steam store details, PCGamingWiki, HowLongToBeat, OptiScaler wiki
+//   dotnet run -- upscalerscan <dir>  read-only: the upscaler libraries a game folder ships (mods' folders left out)
+//   dotnet run -- steamdepots <appid> read-only, signed in: a game's public build and depot manifests beside Steam's record
 //   dotnet run -- hw                hardware overview (cpu, gpu, memory, displays, system, drives)
 //   dotnet run -- api               graphics API per detected game (PCGamingWiki, exe imports) and Xbox package logos
 //   dotnet run -- ach [appid]       Steam achievements read from appcache\stats (read-only)
@@ -81,13 +83,16 @@ var cmd = args.Length > 0 ? args[0] : "scan";
 // Never the user's own data folder (2.0.0-rc.13): with no HL_DATA every test runs on a fresh scratch folder. Some tests delete
 // and rewrite settings files; run by hand without HL_DATA, "settings" once deleted the real settings.json. A test that needs
 // real sign-ins takes a copy through HL_DATA, as the comments above say.
-if (!AppInfo.SeparateData)
+string? autoScratch = null;
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HL_DATA")))
 {
-    var scratch = Path.Combine(Path.GetTempPath(), "hl-smoke-" + Guid.NewGuid().ToString("N")[..8]);
-    Directory.CreateDirectory(scratch);
-    Environment.SetEnvironmentVariable("HL_DATA", scratch);
-    Console.WriteLine($"HL_DATA not set: using {scratch}");
+    autoScratch = Path.Combine(Path.GetTempPath(), "hl-smoke-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(autoScratch);
+    Environment.SetEnvironmentVariable("HL_DATA", autoScratch);
+    Console.WriteLine($"HL_DATA not set: using {autoScratch}");
 }
+try
+{
 switch (cmd)
 {
     case "steamcommunity":
@@ -746,7 +751,7 @@ switch (cmd)
     }
     case "rc10":
     {
-        // 2.1-rc.10, Gemini's audit of rc.8/rc.9: Steam shortcuts updated in place and a cut file refused, settings read back
+        // 2.1-rc.10 audit: Steam shortcuts updated in place and a cut file refused, settings read back
         // case-insensitive, and "Hybrid Config and Stats": a failed send keeps the agreed copy, removals stay removed, the
         // window's size does not count as an edit, times of two time zones in order, the data folder's own paths only.
         var dataDir = Path.GetDirectoryName(AppInfo.SettingsFile)!;
@@ -1055,14 +1060,29 @@ switch (cmd)
             var zip = Path.Combine(dir, "HybridLauncher-99.0.0-win-x64.zip");
             using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
             using (var w = new StreamWriter(archive.CreateEntry(AppInfo.FileName + ".exe").Open())) w.Write("stand-in");
-            string Release(string tag, bool draft = false) => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
+            string Release(string tag, bool draft = false, bool prerelease = false) => System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
             {
-                ["tag_name"] = tag, ["draft"] = draft, ["prerelease"] = false, ["body"] = "Notes", ["html_url"] = "https://example.invalid",
+                ["tag_name"] = tag, ["draft"] = draft, ["prerelease"] = prerelease, ["body"] = "Notes", ["html_url"] = "https://example.invalid",
                 ["assets"] = new[] { new Dictionary<string, object> { ["name"] = Path.GetFileName(zip), ["browser_download_url"] = zip, ["size"] = new FileInfo(zip).Length } },
             });
             var parsed = AppUpdates.Parse(Release("v99.0.0"));
             Check(parsed?.Version == new Version(99, 0, 0) && parsed.ZipUrl == zip, "release parsed (tag, zip for this processor)");
             Check(AppUpdates.Parse(Release("v99.0.0", draft: true)) is null, "drafts are never offered");
+            Check(AppUpdates.Parse(Release("v3.0.0-beta.2", prerelease: true)) is null, "stable parser ignores pre-releases");
+            Check(AppUpdates.CompareVersions("3.0.0-beta.1", "3.0.0-beta.1") == 0, "equal beta versions");
+            Check(AppUpdates.CompareVersions("3.0.0-beta.2", "3.0.0-beta.1") > 0, "beta.2 > beta.1");
+            Check(AppUpdates.CompareVersions("3.0.0-beta.10", "3.0.0-beta.2") > 0, "beta.10 > beta.2 (numeric)");
+            Check(AppUpdates.CompareVersions("3.0.0-rc.1", "3.0.0-beta.10") > 0, "rc.1 > beta.10");
+            Check(AppUpdates.CompareVersions("3.0.0", "3.0.0-beta.1") > 0, "stable 3.0.0 > beta.1");
+            Check(AppUpdates.CompareVersions("2.3.0", "3.0.0-beta.1") < 0, "2.3.0 < 3.0.0-beta.1");
+            var betaToBeta = AppUpdates.ParseFeed($"[{Release("v2.3.0")},{Release("v3.0.0-beta.1", prerelease: true)},{Release("v3.0.0-beta.2", prerelease: true)},{Release("v3.0.0-beta.3", draft: true, prerelease: true)}]", betaChannel: true, "3.0.0-beta.1");
+            Check(betaToBeta?.DisplayVersion == "3.0.0-beta.2" && betaToBeta.FriendlyName == "V3 Beta 2", "V3 beta channel updates to newer V3 beta, ignores drafts");
+            var betaToStable = AppUpdates.ParseFeed($"[{Release("v3.0.0-beta.2", prerelease: true)},{Release("v3.0.0", prerelease: false)}]", betaChannel: true, "3.0.0-beta.1");
+            Check(betaToStable?.DisplayVersion == "3.0.0" && betaToStable.FriendlyName == "3.0.0", "V3 beta channel updates to V3 stable");
+            var betaCurrentOnly = AppUpdates.ParseFeed($"[{Release("v2.3.0")},{Release("v3.0.0-beta.1", prerelease: true)}]", betaChannel: true, "3.0.0-beta.1");
+            Check(betaCurrentOnly is null, "V3 beta channel ignores current or older releases");
+            var stableIgnoresBeta = AppUpdates.ParseFeed($"[{Release("v3.0.0-beta.2", prerelease: true)},{Release("v2.3.0")}]", betaChannel: false, "2.3.0");
+            Check(stableIgnoresBeta is null, "stable channel ignores V3 beta pre-releases");
             // 2.3: achievements in Windows' display language, by Steam's language names.
             string SteamLang(string c) => HybridLauncher.Core.Achievements.AchievementLanguage.SteamName(System.Globalization.CultureInfo.GetCultureInfo(c));
             Check(SteamLang("it-IT") == "italian" && SteamLang("pt-BR") == "brazilian" && SteamLang("es-MX") == "latam" && SteamLang("zh-TW") == "tchinese"
@@ -1207,6 +1227,42 @@ switch (cmd)
                 Directory.Delete(lib, true);
             }
         }
+        break;
+    }
+    case "upscalerscan":
+    {
+        // Read-only: the upscaler libraries a game folder ships, as the covers and the game page tag them.
+        var dir = args.Length > 1 ? args[1] : ".";
+        var files = UpscalerFiles.Scan(dir);
+        foreach (var f in files) Console.WriteLine($"  {f.Tag}: {f.RelativePath} {f.Version}");
+        Console.WriteLine(files.Count == 0 ? "no upscaler libraries" : $"{files.Count} libraries");
+        break;
+    }
+    case "steamdepots":
+    {
+        // Read-only: a game's public build and depot manifests on Steam beside what its app manifest on this PC records.
+        var appId = args.Length > 1 ? args[1] : "480";
+        var install = LauncherUpdates.Scan().FirstOrDefault(i => i.Id == "steam:" + appId);
+        var (build, manifests) = await SteamAccount.LatestDepotsAsync(appId, install?.Depots.Keys ?? [], CancellationToken.None);
+        Console.WriteLine($"public build {build}");
+        Console.WriteLine(install is null ? "not installed by Steam" : $"installed build {install.Version}, busy {install.Busy}");
+        foreach (var (d, m) in install?.Depots ?? new Dictionary<uint, ulong>())
+            Console.WriteLine($"  depot {d}: installed {m}, public {(manifests.TryGetValue(d, out var p) ? p.ToString() : "-")}{(manifests.TryGetValue(d, out var q) && q != m ? "  CHANGED" : "")}");
+        if (install is not null) Console.WriteLine($"update found: {LauncherUpdates.ChangedDepots(install, manifests).Count > 0 || build != LauncherUpdates.Installed(install)}");
+        if (install is not null && args.Contains("plan"))
+        {
+            // The update's plan only (file lists, nothing downloaded or written): what would change in the game's folder.
+            var game = (await SteamAccount.LibraryAsync(CancellationToken.None)).FirstOrDefault(g => g.Id == install.Id);
+            if (game is null) Console.WriteLine("not in the account's library");
+            else
+            {
+                var plan = await SteamAccount.PlanAsync(game, Path.Combine(Path.GetTempPath(), "hl-plan-only"), CancellationToken.None, install.Depots);
+                var changed = plan.Files.Where(f => !f.Directory && !f.Unchanged).ToList();
+                Console.WriteLine($"plan: {plan.Files.Count} entries, {changed.Count} files to bring ({changed.Sum(f => f.Size) / 1048576.0:0.0} MB), build {plan.Version}");
+                foreach (var f in changed.Take(10)) Console.WriteLine($"  {f.Path} {f.Size / 1048576.0:0.0} MB");
+            }
+        }
+        Environment.Exit(0); // the Steam session's thread keeps the process up otherwise
         break;
     }
     case "steamprobe":
@@ -2175,12 +2231,122 @@ switch (cmd)
     case "wiki":
     {
         foreach (var (name, slug) in new[] {
+            ("Red Dead Redemption 2", "Red-Dead-Redemption-II"),
+            ("Red Dead Redemption", "Red-Dead-Redemption"),
+            ("Alan Wake 2", "Alan-Wake-II"),
             ("Marvel's Spider-Man 2", "Marvels-Spider%E2%80%90Man-2"),
             ("Cyberpunk 2077", "Cyberpunk-2077"),
+            ("Cyberpunk 2077: Phantom Liberty", "Cyberpunk-2077"),
+            ("Control", "Control-Ultimate-Edition"),
+            ("Dead Space", "Dead-Space-(2023)"),
+            ("Resident Evil 2", "Resident-Evil-2-(2019)"),
+            ("God of War", "God-of-War-2018"),
+            ("God of War Ragnarök", "God-of-War-Ragnarok"),
+            ("SILENT HILL 2", "Silent-Hill-2-Remake"),
+            ("The Witcher 3: Wild Hunt", "The-Witcher-3-Wild-Hunt-%E2%80%90-Remastered"),
             ("Some Game That Does Not Exist 9", "Compatibility-List") })
         {
             var url = await CompatWiki.PageForAsync(name);
             Check(url.EndsWith("/" + slug), $"{name} -> {url}");
+        }
+        break;
+    }
+    case "rc11":
+    {
+        // 1. Offline CompatWiki matching matrix (Roman <-> Arabic, sequel protection, housekeeping exclusion, editions)
+        var slugs = new[]
+        {
+            "Red-Dead-Redemption", "Red-Dead-Redemption-II", "Alan-Wake-II", "Control-Ultimate-Edition",
+            "CONTROL-Resonant", "Cyberpunk-2077", "Dead-Space-(2023)", "Resident-Evil-2-(2019)",
+            "God-of-War-2018", "God-of-War-Ragnarok", "Silent-Hill-2-Remake", "Ghostrunner", "Ghostrunner-2",
+            "Horizon-Zero-Dawn", "Horizon-Zero-Dawn-Remastered", "The-Last-of-Us-Part-I",
+            "The-Last-of-Us-Part-II-Remastered", "Kingdom-Come-Deliverance-II", "Elden-Ring-(ERSS%E2%80%90FG)",
+            "The-Witcher-3-Wild-Hunt-%E2%80%90-Remastered", "Installation", "Known-Issues", "Compatibility-List",
+        };
+        var idx = CompatWiki.BuildIndex(slugs.Select(s => (s, (string?)null)));
+        Check(CompatWiki.MatchSlug("Red Dead Redemption 2", idx) == "Red-Dead-Redemption-II", "RDR2 -> Red-Dead-Redemption-II");
+        Check(CompatWiki.MatchSlug("Red Dead Redemption", idx) == "Red-Dead-Redemption", "RDR1 -> Red-Dead-Redemption");
+        Check(CompatWiki.MatchSlug("Red Dead Redemption 3", idx) is null, "RDR3 does not wrongly match RDR1");
+        Check(CompatWiki.MatchSlug("Alan Wake 2", idx) == "Alan-Wake-II", "Alan Wake 2 -> Alan-Wake-II");
+        Check(CompatWiki.MatchSlug("Alan Wake", idx) is null, "Alan Wake does not match Alan Wake II");
+        Check(CompatWiki.MatchSlug("Control", idx) == "Control-Ultimate-Edition", "Control -> Control-Ultimate-Edition");
+        Check(CompatWiki.MatchSlug("CONTROL Resonant", idx) == "CONTROL-Resonant", "Control Resonant -> CONTROL-Resonant");
+        Check(CompatWiki.MatchSlug("Cyberpunk 2077: Phantom Liberty", idx) == "Cyberpunk-2077", "Expansion after ':' matches base");
+        Check(CompatWiki.MatchSlug("Horizon Zero Dawn", idx) == "Horizon-Zero-Dawn", "Original beats Remastered");
+        Check(CompatWiki.MatchSlug("Horizon Zero Dawn Remastered", idx) == "Horizon-Zero-Dawn-Remastered", "Remastered matches Remastered");
+        Check(CompatWiki.MatchSlug("The Last of Us Part 1", idx) == "The-Last-of-Us-Part-I", "Part 1 -> Part I");
+        Check(CompatWiki.MatchSlug("The Last of Us Part 2 Remastered", idx) == "The-Last-of-Us-Part-II-Remastered", "Part 2 -> Part II");
+        Check(CompatWiki.MatchSlug("Kingdom Come: Deliverance 2", idx) == "Kingdom-Come-Deliverance-II", "KCD 2 -> KCD II");
+        Check(CompatWiki.MatchSlug("ELDEN RING", idx) == "Elden-Ring-(ERSS%E2%80%90FG)", "Elden Ring strips parenthetical");
+        Check(CompatWiki.MatchSlug("God of War", idx) == "God-of-War-2018", "God of War -> 2018");
+        Check(CompatWiki.MatchSlug("God of War Ragnarök", idx) == "God-of-War-Ragnarok", "Diacritics folded");
+        Check(CompatWiki.MatchSlug("SILENT HILL 2", idx) == "Silent-Hill-2-Remake", "Silent Hill 2 -> Remake");
+        Check(CompatWiki.MatchSlug("Ghostrunner 3", idx) is null, "Ghostrunner 3 never falls back to Ghostrunner");
+        Check(CompatWiki.MatchSlug("Installation", idx) is null, "Housekeeping page excluded");
+        Check(CompatWiki.MatchSlug("Known Issues", idx) is null, "Known-Issues excluded");
+
+        // 2. IniDocument: concurrent load/save stress, UTF-16 LE BOM, inline section comments, spacing & duplicate keys
+        var tmpDir = Path.Combine(Path.GetTempPath(), "hl-rc11-ini-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var utf16Ini = Path.Combine(tmpDir, "OptiScaler-utf16.ini");
+            var sampleIni = "[Upscalers] ; comment on section\r\nDx12Upscaler = auto\r\n[FrameGen]\r\nEnabled=auto\r\nFGInput=auto\r\nFGInput=auto\r\n";
+            File.WriteAllText(utf16Ini, sampleIni, new System.Text.UnicodeEncoding(false, true));
+            var loaded16 = IniDocument.Load(utf16Ini);
+            Check(loaded16.Find("Upscalers/Dx12Upscaler") is not null, "UTF-16 LE BOM + inline section comment parsed");
+            Check(loaded16.Set("Upscalers", "Dx12Upscaler", "fsr31"), "UTF-16 Set succeeded");
+            Check(loaded16.Set("FrameGen", "FGInput", "dlssg"), "Duplicate key Set succeeded");
+            loaded16.Save();
+            var reloaded16 = IniDocument.Load(utf16Ini);
+            Check(reloaded16.Get("Upscalers", "Dx12Upscaler") == "fsr31", "UTF-16 reloaded value preserved");
+            Check(reloaded16.Entries.Where(e => e.Path == "FrameGen/FGInput").All(e => e.Value == "dlssg"), "All duplicate keys updated");
+            var rawBytes = File.ReadAllBytes(utf16Ini);
+            Check(rawBytes.Length >= 2 && rawBytes[0] == 0xFF && rawBytes[1] == 0xFE, "UTF-16 LE BOM preserved on save");
+
+            var raceIni = Path.Combine(tmpDir, "OptiScaler-race.ini");
+            File.WriteAllText(raceIni, "[Upscalers]\r\nDx12Upscaler=auto\r\n[FrameGen]\r\nEnabled=auto\r\n");
+            int ioErrors = 0;
+            var tasks = Enumerable.Range(0, 24).Select(i => Task.Run(() =>
+            {
+                try
+                {
+                    if (i % 2 == 0)
+                    {
+                        var d = IniDocument.Load(raceIni);
+                        d.Set("Upscalers", "Dx12Upscaler", i % 4 == 0 ? "dlss" : "fsr31");
+                        d.Save();
+                    }
+                    else
+                    {
+                        var d = IniDocument.Load(raceIni);
+                        if (d.Entries.Count < 2) Interlocked.Increment(ref ioErrors);
+                    }
+                }
+                catch { Interlocked.Increment(ref ioErrors); }
+            })).ToArray();
+            await Task.WhenAll(tasks);
+            Check(ioErrors == 0, $"Concurrent IniDocument read/write stress (errors={ioErrors})");
+
+            // 3. StoreDetails.Parse extracts HLS + MP4 + WebM URLs upgraded to HTTPS
+            var storeJson = """
+            {"1174180":{"success":true,"data":{
+              "name":"Red Dead Redemption 2",
+              "screenshots":[{"path_thumbnail":"http://cdn/t.jpg","path_full":"http://cdn/f.jpg"}],
+              "movies":[
+                {"name":"Trailer 1","thumbnail":"http://cdn/m1.jpg","hls_h264":"http://video/master.m3u8","dash_h264":"http://video/dash.mpd"},
+                {"name":"Legacy MP4","thumbnail":"http://cdn/m2.jpg","mp4":{"480":"http://video/480.mp4","max":"http://video/max.mp4"},"webm":{"max":"http://video/max.webm"}}
+              ]
+            }}}
+            """;
+            var parsedStore = StoreDetails.Parse("1174180", storeJson);
+            Check(parsedStore is not null && parsedStore.Movies.Count == 2, "StoreDetails parses both HLS and MP4/WebM trailers");
+            Check(parsedStore?.Movies[0].Hls == "https://video/master.m3u8", "HLS URL upgraded to HTTPS");
+            Check(parsedStore?.Movies[1].Mp4Max == "https://video/max.mp4" && parsedStore.Movies[1].WebmMax == "https://video/max.webm", "MP4 & WebM preserved");
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, true); } catch { }
         }
         break;
     }
@@ -2637,7 +2803,11 @@ switch (cmd)
                 Check(r.Completed && r.Transcript.Contains("Setup done"), $"bat runs under hi-IN ({r.Failure ?? "ok"})");
             }
             catch (Exception ex) { Check(false, $"bat runs under hi-IN: {ex.GetType().Name}: {ex.Message}"); }
-            finally { System.Globalization.CultureInfo.CurrentCulture = saved; }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = saved;
+                try { if (Directory.Exists(batDir)) Directory.Delete(batDir, recursive: true); } catch { }
+            }
         }
         {
             // Whatever Windows' format, the app runs in one it is tested in, without the user's own separators.
@@ -2854,6 +3024,139 @@ switch (cmd)
         Check(diff.Count == 0, "folder restored byte for byte after uninstall");
         break;
     }
+    case "offlinecache":
+    {
+        var gogGame = new Game { Id = "gog:1207658924", Name = "Cyberpunk 2077", Store = GameStore.Gog, InstallDir = @"C:\Games\CP2077" };
+        var gogJson = """{"items":[{"achievement_key":"LEGEND","name":"Legend of Night City","description":"Complete all gigs","image_url_unlocked":"https://example.invalid/ach1.png","image_url_locked":"https://example.invalid/ach1_g.png","visible":true,"rarity":12.5,"date_unlocked":"2026-10-01T18:30:00Z"}]}""";
+        var gogDir = AppInfo.Ensure(Path.Combine(AppInfo.CacheDir, "gog"));
+        File.WriteAllText(Path.Combine(gogDir, "ach-1207658924.json"), gogJson);
+        SettingsStore.Current.ReadGogAchievements = true;
+        var gogRead = HybridLauncher.Core.Steam.SteamAchievements.ReadFor(gogGame);
+        Check(gogRead is { Total: 1, UnlockedCount: 1 } && gogRead.Items[0].Name == "Legend of Night City" && gogRead.Items[0].GlobalPercent == 12.5,
+            "GOG achievements load cleanly from disk cache offline");
+
+        var xboxDir = AppInfo.Ensure(Path.Combine(AppInfo.CacheDir, "xbox"));
+        File.WriteAllText(Path.Combine(xboxDir, "titles.json"), """{"Pub.Game_1234":"998877"}""");
+        File.WriteAllText(Path.Combine(xboxDir, "ach-998877.json"), """{"achievements":[{"id":"1","name":"First Step","description":"Begin","unlocked":true,"progressState":"Achieved","progression":{"timeUnlocked":"2026-10-02T10:00:00Z"},"rewards":[{"type":"Gamerscore","value":"15"}]}]}""");
+        var xboxGame = new Game { Id = "xbox:Pub.Game_1234!App", Name = "Xbox Game", Store = GameStore.Xbox, InstallDir = @"C:\Games\XboxGame", XboxAumid = "Pub.Game_1234!App" };
+        SettingsStore.Current.ReadXboxAchievements = true;
+        var xboxRead = HybridLauncher.Core.Steam.SteamAchievements.ReadFor(xboxGame);
+        Check(xboxRead is { Total: 1, UnlockedCount: 1 } && xboxRead.Items[0].Points == 15,
+            "Xbox saved achievements cache loads cleanly without Xbox app DB");
+
+        var customGame = new Game { Id = "custom:offline-test", Name = "Offline Game", Store = GameStore.Custom, InstallDir = @"C:\Games\Offline" };
+        var set = new HybridLauncher.Core.Steam.AchievementSet("12345", [
+            new HybridLauncher.Core.Steam.Achievement
+            {
+                Key = "k1", ApiName = "A_1", Name = "Survivor", Description = "Play without Wi-Fi",
+                IconUrl = "https://example.invalid/s1.png", Unlocked = true, UnlockedAt = DateTime.Now, GlobalPercent = 4.2, ProgressNow = 1, ProgressMax = 1
+            }
+        ]);
+        AchievementCache.Save(customGame, set);
+        var snap = HybridLauncher.Core.Steam.SteamAchievements.ReadFor(customGame);
+        Check(snap is { Total: 1, UnlockedCount: 1 } && snap.Items[0].Name == "Survivor" && snap.Items[0].IconUrl == "https://example.invalid/s1.png",
+            "Unified AchievementCache snapshot roundtrips offline");
+
+        // Offline cooldown instant stale return + MediaCache offline lookup
+        var staleFile = Path.Combine(AppInfo.CacheDir, "store", "stale-offline-test.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(staleFile)!);
+        File.WriteAllText(staleFile, """{"ok":true}""");
+        File.SetLastWriteTimeUtc(staleFile, DateTime.UtcNow.AddDays(-30));
+        HybridLauncher.Core.Net.Http.NoteNetworkFailure();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var staleRead = await HybridLauncher.Core.Net.Http.GetCachedAsync("https://192.0.2.1/never-called", Path.Combine("store", "stale-offline-test.json"), TimeSpan.FromMinutes(10));
+        sw.Stop();
+        Check(staleRead == """{"ok":true}""" && sw.ElapsedMilliseconds < 1000, $"Http.GetCachedAsync returns stale cache instantaneously offline ({sw.ElapsedMilliseconds} ms)");
+
+        var fakePngUrl = "https://example.invalid/test-ach-icon.png";
+        var achImgDir = MediaCache.DirFor("ach");
+        var achImgPath = Path.Combine(achImgDir, MediaCache.KeyOf(fakePngUrl) + ".png");
+        File.WriteAllBytes(achImgPath, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        Check(MediaCache.TryCachedPath(fakePngUrl, "ach") == achImgPath, "MediaCache finds cached achievement icon synchronously");
+        Check(await MediaCache.GetOrFetchAsync(fakePngUrl, "ach") == achImgPath, "MediaCache serves cached achievement icon while offline");
+        Check(MediaCache.SniffImageExtension([0x3C, 0x68, 0x74, 0x6D, 0x6C, 0x3E]) is null, "MediaCache rejects captive-portal HTML bytes");
+
+        // Protected cache survival across 200-day timestamp
+        var oldAchFile = Path.Combine(gogDir, "ach-1207658924.json");
+        File.SetLastWriteTimeUtc(oldAchFile, DateTime.UtcNow.AddDays(-250));
+        await CacheJanitor.RunAsync();
+        Check(File.Exists(oldAchFile), "CacheJanitor preserves offline achievement files past 180 days");
+
+        HybridLauncher.Core.Net.Http.NoteOnline();
+        break;
+    }
+    case "audit":
+    {
+        var dataDir = Path.GetDirectoryName(AppInfo.SettingsFile)!;
+        if (!dataDir.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase)) { Check(false, "audit needs a scratch HL_DATA under %TEMP%"); break; }
+        foreach (var old in Directory.GetFiles(dataDir, "settings*")) File.Delete(old);
+
+        // 1. Custom palette ("My colours") survives SettingsStore.Load + null collections & LauncherUpdates CI comparer.
+        File.WriteAllText(AppInfo.SettingsFile, """
+            {"Palette":"Custom","CustomAccent":"#112233","Accounts":null,"OptiForks":null,"OptiFollow":null,
+             "LocalAchievementFolders":null,"DashboardOrder":null,"HdrRestore":null,"BrightnessRestore":null,
+             "LauncherUpdates":{"Steam:10":{"Build":"42"}},
+             "Games":{"steam:10":{"NoteSections":null,"ModNotify":null}}}
+            """);
+        var st = SettingsStore.Load();
+        Check(st.Palette == "Custom", $"Custom palette preserved on reload (got '{st.Palette}')");
+        Check(st.Accounts is not null && st.OptiForks is not null && st.OptiFollow is not null && st.LocalAchievementFolders is not null && st.DashboardOrder is not null && st.HdrRestore is not null && st.BrightnessRestore is not null,
+            "Null top-level collections/objects normalized cleanly");
+        Check(st.LauncherUpdates.ContainsKey("steam:10"), "LauncherUpdates preserves case-insensitive comparer");
+        var g = st.Games["STEAM:10"];
+        Check(g.NoteSections is not null && g.ModNotify is not null, "Per-game NoteSections and ModNotify normalized cleanly");
+        foreach (var old in Directory.GetFiles(dataDir, "settings*")) File.Delete(old);
+
+        // 2. RunCheck.CpuIndex & GpuIndex match laptop, handheld, Core Ultra, and Ryzen AI hardware.
+        foreach (var cpu in new[]
+        {
+            "AMD Ryzen 7 6800H", "AMD Ryzen 7 7840HS", "AMD Ryzen 7 7840U",
+            "AMD Ryzen 7 8840HS", "AMD Ryzen 7 8840U", "AMD Ryzen 9 7940HS",
+            "Intel Core i5-1135G7", "Intel Core i7-1165G7",
+            "Intel Core Ultra 7 155H", "Intel Core Ultra 7 258V", "Intel Core Ultra 9 285K",
+            "AMD Ryzen Z1 Extreme", "AMD Ryzen Z2 Extreme",
+            "AMD Ryzen AI 9 HX 370", "AMD Ryzen AI Max+ 395",
+        })
+        {
+            var idx = HybridLauncher.Core.Hardware.RunCheck.CpuIndex(cpu);
+            Check(idx is > 0, $"RunCheck.CpuIndex resolves '{cpu}' (got {idx})");
+        }
+        foreach (var gpu in new[] { "AMD Radeon 880M", "Intel Arc 130V", "NVIDIA GeForce RTX 5070 Ti Super" })
+        {
+            var idx = HybridLauncher.Core.Hardware.RunCheck.GpuIndex(gpu);
+            Check(idx is > 0, $"RunCheck.GpuIndex resolves '{gpu}' (got {idx})");
+        }
+
+        // 3. DirectInstall.Depots round-trip & ChangedDepots parity for GameUpdates.
+        var di = new DirectInstall { Id = "steam:1172470", Store = GameStore.Steam, Name = "Apex Legends", InstallDir = @"C:\Games\Apex", Version = "100", Depots = new() { [1172471] = 111, [1172472] = 222 } };
+        var latestDepots = new Dictionary<uint, ulong> { [1172471] = 111, [1172472] = 333 };
+        var changedDepots = LauncherUpdates.ChangedDepots(di.Depots, latestDepots);
+        Check(changedDepots.Count == 1 && changedDepots[0] == 1172472, "ChangedDepots detects same-build depot manifest update on DirectInstall");
+
+        // 4. RunCheck.Check returns Great when parseable recommended specs are exceeded even if CPU req is prose.
+        var pc = new HybridLauncher.Core.Hardware.RunCheck.Pc("NVIDIA GeForce RTX 4080", "AMD Ryzen 7 7800X3D", 32);
+        var minReqs = new List<HybridLauncher.Core.Media.Requirement>
+        {
+            new("Processor", "Dual-core 2.4 GHz"),
+            new("Memory", "8 GB RAM"),
+            new("Graphics", "NVIDIA GeForce GTX 1060"),
+        };
+        var recReqs = new List<HybridLauncher.Core.Media.Requirement>
+        {
+            new("Processor", "Quad-core 3.0 GHz"),
+            new("Memory", "16 GB RAM"),
+            new("Graphics", "NVIDIA GeForce RTX 2060"),
+        };
+        var res = HybridLauncher.Core.Hardware.RunCheck.Check(minReqs, recReqs, pc, freeGb: 200, installed: true);
+        Check(res.Verdict == HybridLauncher.Core.Hardware.RunVerdict.Great, $"RunCheck prose CPU does not block Great verdict (got {res.Verdict})");
+        break;
+    }
+}
+}
+finally
+{
+    if (autoScratch is not null)
+        try { if (Directory.Exists(autoScratch)) Directory.Delete(autoScratch, recursive: true); } catch { }
 }
 
 Console.WriteLine(failures == 0 ? "OK" : $"{failures} FAILED");

@@ -31,13 +31,13 @@
 </div>
 
 > [!IMPORTANT]
-> **Project status:** Hybrid Launcher V3 is currently in development on the [`V3`](https://github.com/LorenzoKy/Hybrid-Launcher/tree/V3) branch, but I am stepping away from the project for now (or will be working on it much less). Keeping up with it has been taking more energy, time, and money than I can dedicate to it right now, so continued development and future updates are not guaranteed.
+> **Project status:** **V3 Beta 1** is now available on `main` as a pre-release, while I am stepping away from the project for now (or will be working on it much less). Keeping up with it has been taking more energy, time, and money than I can dedicate to it right now, so continued development and future updates are not guaranteed.
 
 ---
 
 ## What is Hybrid Launcher
 
-A free and open source Native Windows 11 app that **finds the games on your PC**, gives each one **its own page**, and properly manages popular mods.
+A free and open source Windows app (Win32 + WebView2 + React) that **finds the games on your PC**, gives each one **its own page**, and properly manages popular mods.
 A launcher and a mod tool in one window, for several stores at once.
 
 <p align="center">
@@ -58,10 +58,12 @@ in `%LOCALAPPDATA%\HybridLauncher`, and the app updates itself after asking once
 **Your games**
 - **One library** for Steam, Epic Games, GOG, Xbox / Game Pass, Ubisoft Connect, the EA app, the Rockstar Games Launcher and your own folders: covers, play time, achievements,
   pins, search, filters, renaming, a Last played section, Play on every cover, custom covers, drag and drop, controller support.
-- **A page per game** that opens on its **Dashboard**: trailer, the newest update with its patch notes read in the app,
-  news, Steam's version history, your activity and achievements, the mods in its folder, reviews, HowLongToBeat and
+- **A page per game** that opens on its **Dashboard**: trailer (with `hls.js` streaming and unified screenshot lightbox), the newest update with its patch notes read in the app,
+  news, Steam's version history, your last session, achievements, installed mods, **Steam Reviews**, Metacritic scores, HowLongToBeat, **Will it run?** hardware checks, Steam Deck compatibility, and
   PCGamingWiki. Every card folds, and the gear picks which cards show and their order; tabs for each mod, notes, links
   and quick access follow.
+- **Big Picture mode**: full-screen controller-first interface with synthesized console-style menu sounds (and custom sound files), Quick Access Hub (display, HDR, Night Light, system notifications, PC power), full-screen Settings, Properties, Downloads, and Xbox Full Screen Experience controller support.
+- **Mods Hub**: manage installed mods, upscalers, OptiScaler builds, and detected conflicts across your whole library.
 - **Direct downloads** from your Steam, Epic and GOG accounts, with pause, resume and updates that leave your mods in place.
 - **Cloud saves** on OneDrive, MEGA or a folder (Google Drive, a NAS, a USB drive), one or several at once, with history and conflict handling.
   Hybrid Launcher's own settings and stats go along too ("Hybrid Config and Stats"), merged between your PCs.
@@ -179,7 +181,7 @@ Every error in the app is shown in red with a **Possible causes** line under it.
 
 ## Privacy
 
-Everything Hybrid Launcher writes outside your game folders stays in `%LOCALAPPDATA%\HybridLauncher` (sign-in tokens are encrypted with Windows DPAPI for your user only; passwords are never stored). There is no analytics, telemetry or account of the app's own.
+Everything Hybrid Launcher writes outside your game folders stays in `%LOCALAPPDATA%\HybridLauncher` (sign-in tokens are encrypted with Windows DPAPI for your user only; passwords are never stored). When Big Picture Hub Alerts is switched to *All notifications*, Hybrid Launcher reads Windows' local notification database (`wpndatabase.db`) strictly read-only; nothing is modified or sent off your PC. There is no analytics, telemetry or account of the app's own.
 
 ## Reporting bugs
 
@@ -211,6 +213,8 @@ belong to their owners. Looks inspired by consoles or stores are Hybrid Launcher
 the companies behind them.
 
 Signing in to a store with a third-party app may be against its terms in some cases: the choice is yours.
+
+Bundled open-source components keep their own licenses: [Oxanium](src/HybridLauncher/Assets/Fonts/Oxanium-OFL.txt) (SIL Open Font License 1.1), store vector paths from Simple Icons (CC0 1.0), ReShade icon (BSD 3-Clause), and .NET / npm dependencies (MIT, Apache-2.0, ISC, LGPL-2.1).
 
 ## License
 

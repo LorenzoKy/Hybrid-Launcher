@@ -1,6 +1,4 @@
 using HybridLauncher.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace HybridLauncher.Helpers;
 
@@ -12,7 +10,7 @@ static class UninstallFlow
 {
     static readonly HashSet<string> Watching = new(StringComparer.OrdinalIgnoreCase);
 
-    public static async Task RunAsync(Game game, XamlRoot root, ElementTheme theme)
+    public static async Task RunAsync(Game game)
     {
         try
         {
@@ -31,22 +29,9 @@ static class UninstallFlow
                 UninstallRoute.Launcher => L.F("{0} opens: remove the game there, Hybrid Launcher drops it from the list once it is gone.", game.StoreLabel),
                 _ => L.T("Its folder goes to the Recycle Bin, so you can still bring it back."),
             };
-            var text = new StackPanel { Spacing = 10 };
-            text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = L.T("Only the installed files are removed. Saves, settings and mods kept outside the game folder stay where they are.") });
-            text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = how });
-            if (route is UninstallRoute.RecycleBin or UninstallRoute.Direct or UninstallRoute.Steam or UninstallRoute.Epic)
-                text.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.7, FontSize = 12, Text = game.InstallDir, IsTextSelectionEnabled = true });
-            var dialog = new ContentDialog
-            {
-                XamlRoot = root,
-                RequestedTheme = theme,
-                Title = L.F("Uninstall {0}?", game.Title),
-                Content = text,
-                PrimaryButtonText = L.T("Uninstall"),
-                CloseButtonText = L.T("Cancel"),
-                DefaultButton = ContentDialogButton.Close,
-            };
-            if (await dialog.ShowOnceAsync() != ContentDialogResult.Primary) return;
+            var lead = L.T("Only the installed files are removed. Saves, settings and mods kept outside the game folder stay where they are.");
+            var body = lead + "\n\n" + how + (route is UninstallRoute.RecycleBin or UninstallRoute.Direct or UninstallRoute.Steam or UninstallRoute.Epic ? "\n\n" + game.InstallDir : "");
+            if (!await Web.WebDialogs.ConfirmAsync(L.F("Uninstall {0}?", game.Title), body, L.T("Uninstall"), danger: true)) return;
             var error = await Task.Run(() => Uninstaller.Start(game));
             if (error is not null)
             {

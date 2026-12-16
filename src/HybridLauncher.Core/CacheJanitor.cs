@@ -21,7 +21,19 @@ public static class CacheJanitor
     /// <summary>Trimmed down to this, so it does not run again at every start.</summary>
     static long Target => Budget / 10 * 8;
 
-    static readonly string[] Kept = ["downloads", "webview"];
+    static readonly string[] Kept = ["downloads", "webview", "achievements"];
+    static volatile HashSet<string> _protectedAppIds = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Registers Steam app IDs of installed / recently played games whose covers, banners, logos, and metadata
+    /// stay protected longest during budget trimming.
+    /// </summary>
+    public static void SetProtectedAppIds(IEnumerable<string?> appIds)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in appIds) if (!string.IsNullOrWhiteSpace(id)) set.Add(id);
+        _protectedAppIds = set;
+    }
 
     public static Task RunAsync(CancellationToken ct = default) => Task.Run(() =>
     {
@@ -80,7 +92,7 @@ public static class CacheJanitor
             var age = now - f.LastWriteTimeUtc;
             bool leftover = f.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase);
             bool image = IsImage(f);
-            if ((leftover && age > TimeSpan.FromDays(1)) || (!image && age > TimeSpan.FromDays(180) && Expires(f)))
+            if ((leftover && age > TimeSpan.FromDays(1)) || (!image && age > TimeSpan.FromDays(180) && Expires(f) && !IsOfflineAchievementCache(f)))
             {
                 if (Delete(f)) continue;
             }
@@ -90,8 +102,9 @@ public static class CacheJanitor
         long total = keep.Sum(f => f.Length);
         if (total > Budget)
         {
-            // Pictures, least recently used first (a picture is touched each time a page shows it).
-            foreach (var f in keep.Where(IsImage).OrderBy(f => f.LastWriteTimeUtc))
+            // Tiered LRU: evict transient thumbnails/screenshots and uninstalled owned covers before touching
+            // installed games' art or achievement icons.
+            foreach (var f in keep.Where(IsImage).OrderBy(EvictionTier).ThenBy(f => f.LastWriteTimeUtc))
             {
                 if (total <= Target) break;
                 ct.ThrowIfCancellationRequested();
@@ -100,6 +113,33 @@ public static class CacheJanitor
             }
         }
         if (freed > 0) Log.Info($"Cache trimmed: {DiskUsage.Format(freed)} freed, {DiskUsage.Format(total)} kept");
+    }
+
+    static int EvictionTier(FileInfo f)
+    {
+        var dir = f.DirectoryName ?? "";
+        if (dir.EndsWith("\\web-pictures", StringComparison.OrdinalIgnoreCase) || dir.EndsWith("\\media", StringComparison.OrdinalIgnoreCase))
+            return 0;
+        if (f.Name.StartsWith("owned-", StringComparison.OrdinalIgnoreCase))
+            return 1;
+        if (dir.EndsWith("\\ach", StringComparison.OrdinalIgnoreCase))
+            return 3;
+        var dash = f.Name.IndexOf('-');
+        if (dash > 0 && _protectedAppIds.Contains(f.Name[..dash]))
+            return 4;
+        return 2;
+    }
+
+    static bool IsOfflineAchievementCache(FileInfo f)
+    {
+        var dir = f.DirectoryName ?? "";
+        if (dir.EndsWith("\\gog", StringComparison.OrdinalIgnoreCase) || dir.EndsWith("\\epic", StringComparison.OrdinalIgnoreCase)
+            || dir.EndsWith("\\xbox", StringComparison.OrdinalIgnoreCase) || dir.EndsWith("\\achievements", StringComparison.OrdinalIgnoreCase))
+            return f.Name.StartsWith("ach", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("titles.json", StringComparison.OrdinalIgnoreCase)
+                || f.Name.Equals("namespaces.json", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("playtime.json", StringComparison.OrdinalIgnoreCase);
+        if (dir.EndsWith("\\steam", StringComparison.OrdinalIgnoreCase))
+            return f.Name.StartsWith("achievement", StringComparison.OrdinalIgnoreCase);
+        return false;
     }
 
     /// <summary>Empties the cache of the game pages (the Downloads folder stays); pages fetch what they need again.</summary>

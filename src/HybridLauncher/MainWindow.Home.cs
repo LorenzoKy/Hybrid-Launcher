@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 using HybridLauncher.Core;
-using Microsoft.UI.Xaml.Controls;
+using HybridLauncher.Web;
 
 namespace HybridLauncher;
 
@@ -27,7 +27,6 @@ public sealed partial class MainWindow
     void StartHomeButton()
     {
         HomeButtonSettingChanged();
-        Closed += (_, _) => { _home?.Dispose(); _home = null; };
     }
 
     /// <summary>The Home button (also the self-test's way in).</summary>
@@ -38,8 +37,8 @@ public sealed partial class MainWindow
         try
         {
             var c = AppState.Settings.Controller;
-            nint me = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            nint front = GetForegroundWindow();
+            nint me = Web.Win32Host.Hwnd;
+            nint front = Helpers.Native.GetForegroundWindow();
             // Pressed on an achievement's pop-up (or just after it), as a console opens the trophy just earned: that achievement
             // in its game's Achievements tab, from a game or from Hybrid Launcher itself.
             if (AchievementPopup.TakeRecent() is { GameId: { } gameId, AchievementKey: { } key } && AppState.FindAny(gameId) is not null)
@@ -48,13 +47,16 @@ public sealed partial class MainWindow
                 ShowFromTray();
                 ToFront(me);
                 Log.Info($"Home button: achievement {key} of {gameId}");
-                OpenGame(gameId);
-                (Shown as Views.GamePage)?.ShowAchievement(key);
-                NotePadPress();
+                OpenAchievement(gameId, key);
                 return;
             }
             if (front == me && !_hidden)
             {
+                if (ShellFeed.IsBigPicture && !(_homeBack != 0 && c.HomeGoesBack && IsWindow(_homeBack)))
+                {
+                    WebHost.Post("bp.pad", new System.Text.Json.Nodes.JsonObject { ["key"] = "Home" });
+                    return;
+                }
                 if (c.HomeGoesBack && _homeBack != 0 && IsWindow(_homeBack))
                 {
                     Log.Info("Home button: back to the window it came from");
@@ -72,11 +74,11 @@ public sealed partial class MainWindow
                     OpenGame(running);
                     break;
                 case "Library":
-                    if (Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => i.Tag as string == LibraryTag) is { } lib) Nav.SelectedItem = lib;
+                    OpenLibrary();
                     break;
             }
-            NotePadPress();
-            FocusFirst();
+            // The controller's focus ring on the page's first control.
+            WebHost.Post("pad", new System.Text.Json.Nodes.JsonObject { ["focus"] = "page" });
         }
         catch (Exception ex) { Log.Warn($"Home button: {ex.Message}"); }
     }
@@ -87,14 +89,19 @@ public sealed partial class MainWindow
     /// </summary>
     static void ToFront(nint hwnd)
     {
-        nint front = GetForegroundWindow();
+        nint front = Helpers.Native.GetForegroundWindow();
         uint mine = GetCurrentThreadId(), theirs = front != 0 ? GetWindowThreadProcessId(front, 0) : 0;
         bool attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
         try
         {
             if (IsIconic(hwnd)) ShowWindow(hwnd, 9 /* SW_RESTORE */);
             BringWindowToTop(hwnd);
-            SetForegroundWindow(hwnd);
+            if (!SetForegroundWindow(hwnd) && Helpers.Native.GetForegroundWindow() != hwnd)
+            {
+                // If Windows blocked foreground activation, clear any taskbar flash so the button never stays orange/red.
+                var fw = new FLASHWINFO { cbSize = (uint)Marshal.SizeOf<FLASHWINFO>(), hwnd = hwnd };
+                FlashWindowEx(ref fw);
+            }
         }
         finally
         {
@@ -102,7 +109,10 @@ public sealed partial class MainWindow
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct FLASHWINFO { public uint cbSize; public nint hwnd; public uint dwFlags, uCount, dwTimeout; }
+
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(nint hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int cmd);
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);

@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using HybridLauncher.Core;
 
 namespace HybridLauncher.Helpers;
@@ -7,10 +6,11 @@ namespace HybridLauncher.Helpers;
 /// <summary>
 /// A game in front must keep the focus. Windows tells this class each time the foreground window changes (a WinEvent hook on the
 /// UI thread). When one of Hybrid Launcher's own windows (the main window, an achievement pop-up) becomes the foreground while a
-/// game was in front, and nobody touched the keyboard or the mouse just before (alt-tab, a click on the tray icon), Hybrid
+/// game was in front, and nobody touched the keyboard, mouse, or controller just before (alt-tab, click, pad navigation), Hybrid
 /// Launcher took it by itself: a game in exclusive full screen then minimizes or loses its input. The foreground is given back to
 /// the game at once, and the log says which window took it and what the app was doing, so the cause can be found and fixed.
-/// A press of the controller's Home button, which brings Hybrid Launcher forward on purpose, is let through (<see cref="Allow"/>).
+/// Windows / Xbox Full Screen Experience shell hosts (OmniConsole.exe, ApplicationFrameHost.exe, Explorer, GameBar) are never
+/// treated as active games when returning foreground, so launching Hybrid Launcher as an Xbox FSE frontend works reliably.
 /// </summary>
 public static class FocusGuard
 {
@@ -18,6 +18,7 @@ public static class FocusGuard
     static WinEventProc? _proc; // kept alive while the hook exists
     static nint _lastOther;     // the last foreground window of another process
     static long _allowUntil;
+    static long _lastPadTick;
     static string? _context;    // what the app was doing lately (set around pop-ups)
     static long _contextUntil;
 
@@ -41,8 +42,20 @@ public static class FocusGuard
         _hook = 0;
     }
 
-    /// <summary>Hybrid Launcher comes forward on purpose for a while (the Home button, a notification clicked).</summary>
-    public static void Allow(int ms = 2500) => _allowUntil = Environment.TickCount64 + ms;
+    /// <summary>Hybrid Launcher comes forward on purpose for a while (startup, Home button, notification clicked).</summary>
+    public static void Allow(int ms = 2500) => _allowUntil = Math.Max(_allowUntil, Environment.TickCount64 + ms);
+
+    /// <summary>Records controller activity so XInput/Gamepad navigation counts as intentional user input.</summary>
+    public static void NoteControllerInput() => Volatile.Write(ref _lastPadTick, Environment.TickCount64);
+
+    /// <summary>True when Windows Xbox Full Screen Experience (OmniConsole family / FSE shell) is currently the foreground shell.</summary>
+    public static bool IsGamingShellInFront()
+    {
+        var fg = GetForegroundWindow();
+        if (fg == 0) return false;
+        var proc = ProcessShortName(fg);
+        return IsOmniConsoleFamily(proc) || proc is "anyfse" or "shellhost" or "onexconsole";
+    }
 
     /// <summary>
     /// Names what the app is doing (e.g. "achievement pop-up opening"), for the log line if the focus is taken within the next
@@ -66,10 +79,22 @@ public static class FocusGuard
             }
             var from = _lastOther;
             if (from == 0 || !IsWindow(from) || Environment.TickCount64 < _allowUntil) return;
-            // A hand on the keyboard or mouse in the last half second: alt-tab, a click on the window or the tray icon.
+            // Never hand foreground back to a dismissed, hidden, minimized, or DWM-cloaked overlay (e.g., Game Bar after closing).
+            if (!IsEffectivelyVisible(from)) return;
+            // A hand on the keyboard, mouse, or controller in the last half second: alt-tab, click, or Xbox FSE frontend launch.
+            // Also check live controller state directly so a first press returning from an overlay isn't mistaken for an unprompted focus steal.
+            if (XInputPad.HasAnyInput() || (DualSensePad.TryRead(out var ds) && ds.HasActivity) || (AppState.Settings.XboxFseMode && XboxHidPad.TryRead(out var xh) && xh.HasActivity))
+            {
+                NoteControllerInput();
+                return;
+            }
             if (MsSinceInput() < 500) return;
-            // Only when the window left was a game's: a game being watched, or anything in full screen.
-            bool game = GameSessions.Active().Count > 0 || FullScreen(from);
+            // Never hand foreground back to Windows or Xbox Full Screen Experience shell hosts (OmniConsole, OneXConsole, GameBar, etc.)
+            // unless a tracked game session is actually running.
+            bool activeSession = GameSessions.Active().Count > 0;
+            if (!activeSession && IsShellHost(from)) return;
+            // Only when the window left was a game's: a game being watched, or a non-shell app in full screen.
+            bool game = activeSession || FullScreen(from);
             if (!game) return;
             Log.Warn($"Focus guard: \"{Title(hwnd)}\" ({Class(hwnd)}) took the foreground from {ProcessName(from)} without any input" +
                      $"{(_context is null || Environment.TickCount64 > _contextUntil ? "" : $" right after {_context}")}; given back");
@@ -88,11 +113,127 @@ public static class FocusGuard
         return r.Left <= info.Monitor.Left && r.Top <= info.Monitor.Top && r.Right >= info.Monitor.Right && r.Bottom >= info.Monitor.Bottom;
     }
 
+    /// <summary>Snapshot of the current foreground window and how Hybrid Launcher should classify it.</summary>
+    public readonly record struct ForegroundSnapshot(
+        bool IsOurs,
+        bool IsOverlay,
+        bool IsStranded,
+        bool IsPassiveShell,
+        string Process,
+        string Class,
+        bool Visible);
+
+    /// <summary>Inspects the current foreground window in a single pass so reclaim/yield decisions never race.</summary>
+    public static ForegroundSnapshot InspectForeground()
+    {
+        bool gameActive = GameSessions.Active().Count > 0;
+        var fg = GetForegroundWindow();
+        if (fg == 0)
+            return new ForegroundSnapshot(false, false, !gameActive, !gameActive, "no window", "", false);
+        var cls = Class(fg);
+        if (Ours(fg))
+            return new ForegroundSnapshot(true, false, false, false, "HybridLauncher.exe", cls, true);
+        var proc = ProcessName(fg);
+        bool visible = IsEffectivelyVisible(fg);
+        if (!visible)
+            return new ForegroundSnapshot(false, false, !gameActive, !gameActive, proc, cls, false);
+        if (IsShellOverlaySurface(fg))
+            return new ForegroundSnapshot(false, true, false, false, proc, cls, true);
+        if (cls is "Progman" or "WorkerW")
+            return new ForegroundSnapshot(false, false, !gameActive, !gameActive, proc, cls, true);
+        // Taskbar belongs to the user on Windows Desktop: never treat it as a passive FSE shell surface.
+        if (cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            return new ForegroundSnapshot(false, false, false, false, proc, cls, true);
+        return new ForegroundSnapshot(false, false, false, false, proc, cls, true);
+    }
+
+    /// <summary>True when an interactive Windows/Xbox shell overlay (task switcher, Game Bar, OmniConsole, etc.) visibly owns the foreground.</summary>
+    public static bool IsShellOverlayInFront(out string procName, out string className)
+    {
+        var snap = InspectForeground();
+        if (snap.IsOverlay)
+        {
+            procName = snap.Process;
+            className = snap.Class;
+            return true;
+        }
+        procName = "";
+        className = "";
+        return false;
+    }
+
+    /// <summary>True when no game session is active and Windows left foreground stranded on null, desktop shell, or a hidden/cloaked overlay.</summary>
+    public static bool IsForegroundStranded() => InspectForeground().IsStranded;
+
+    /// <summary>
+    /// True when no game is being played and Windows left foreground on a passive/non-interactive shell surface
+    /// (no window, hidden/cloaked overlay, or desktop) behind Hybrid Launcher. Visible interactive shell overlays
+    /// (task switcher, ShellHost, ShellExperienceHost, XboxGameBarWidgets, GameBar, OmniConsole family), the Taskbar,
+    /// and real apps return false so Hybrid Launcher yields foreground and controller input while the user navigates them.
+    /// </summary>
+    public static bool ShellHoldsForeground(out string name)
+    {
+        var snap = InspectForeground();
+        name = snap.IsOurs ? "" : snap.Process;
+        return snap.IsPassiveShell;
+    }
+
     /// <summary>The window in front is another app in full screen (a game): Hybrid Launcher must not come forward by itself.</summary>
     public static bool GameInFront()
     {
         var fg = GetForegroundWindow();
-        return fg != 0 && !Ours(fg) && (FullScreen(fg) || GameSessions.Active().Count > 0) && Class(fg) is not "Progman" and not "WorkerW";
+        if (fg == 0 || Ours(fg)) return false;
+        if (GameSessions.Active().Count > 0) return true;
+        return IsEffectivelyVisible(fg) && FullScreen(fg) && !IsShellHost(fg);
+    }
+
+    static bool IsCloaked(nint hwnd)
+    {
+        try { return DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0; }
+        catch { return false; }
+    }
+
+    static bool IsEffectivelyVisible(nint hwnd) =>
+        hwnd != 0 && IsWindow(hwnd) && IsWindowVisible(hwnd) && !IsIconic(hwnd) && !IsCloaked(hwnd);
+
+    static bool IsOmniConsoleFamily(string proc) =>
+        proc.StartsWith("omniconsole", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Recognizes interactive Windows/Xbox/handheld shell overlays and task switchers that are real foreground owners.
+    /// </summary>
+    static bool IsShellOverlaySurface(nint hwnd)
+    {
+        if (IsShellOverlayWindow(hwnd)) return true;
+        var root = GetAncestor(hwnd, 2 /* GA_ROOT */);
+        return root != 0 && root != hwnd && IsShellOverlayWindow(root);
+    }
+
+    static bool IsShellOverlayWindow(nint hwnd)
+    {
+        var cls = Class(hwnd);
+        if (cls is "MultitaskingViewFrame" or "XamlExplorerHostIslandWindow") return true;
+        var proc = ProcessShortName(hwnd);
+        if (IsOmniConsoleFamily(proc)) return true;
+        return proc is "shellexperiencehost" or "shellhost" or "xboxgamebarwidgets" or "xboxgamebar"
+            or "gamebar" or "gamebarftserver" or "startmenuexperiencehost" or "searchhost"
+            or "lockapp" or "textinputhost" or "anyfse" or "onexconsole"
+            or "armourycrate" or "armourycratese" or "legionspace" or "msicenterm" or "ayaspace"
+            or "handheldcompanion" or "motionassistant" or "gameoverlayui";
+    }
+
+    static bool IsShellHost(nint hwnd)
+    {
+        var cls = Class(hwnd);
+        if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+            or "MultitaskingViewFrame" or "XamlExplorerHostIslandWindow") return true;
+        var proc = ProcessShortName(hwnd);
+        if (IsOmniConsoleFamily(proc)) return true;
+        return proc is "anyfse" or "shellhost" or "onexconsole" or "xboxpcapp" or "xboxgamebar" or "xboxgamebarwidgets"
+            or "gamebar" or "gamebarftserver" or "applicationframehost" or "shellexperiencehost"
+            or "startmenuexperiencehost" or "searchhost" or "explorer" or "lockapp" or "textinputhost" or "dwm"
+            or "armourycrate" or "armourycratese" or "legionspace" or "msicenterm" or "ayaspace"
+            or "handheldcompanion" or "motionassistant" or "gameoverlayui" or "rtss";
     }
 
     static bool Ours(nint hwnd)
@@ -101,10 +242,13 @@ public static class FocusGuard
         return pid == (uint)Environment.ProcessId;
     }
 
-    static double MsSinceInput()
+    public static double MsSinceInput()
     {
         var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
-        return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.Time) : double.MaxValue;
+        double kbdMouse = GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.Time) : double.MaxValue;
+        long padTick = Volatile.Read(ref _lastPadTick);
+        double padMs = padTick > 0 ? Math.Max(0, Environment.TickCount64 - padTick) : double.MaxValue;
+        return Math.Min(kbdMouse, padMs);
     }
 
     static void ToFront(nint hwnd)
@@ -116,27 +260,33 @@ public static class FocusGuard
 
     static string Title(nint hwnd)
     {
-        var sb = new StringBuilder(256);
-        _ = GetWindowText(hwnd, sb, sb.Capacity);
-        return sb.ToString();
+        var buf = new char[256];
+        int n = GetWindowText(hwnd, buf, buf.Length);
+        return n > 0 ? new string(buf, 0, Math.Min(n, buf.Length)) : "";
     }
 
     static string Class(nint hwnd)
     {
-        var sb = new StringBuilder(256);
-        _ = GetClassName(hwnd, sb, sb.Capacity);
-        return sb.ToString();
+        var buf = new char[256];
+        int n = GetClassName(hwnd, buf, buf.Length);
+        return n > 0 ? new string(buf, 0, Math.Min(n, buf.Length)) : "";
     }
 
-    static string ProcessName(nint hwnd)
+    static string ProcessShortName(nint hwnd)
     {
         try
         {
             _ = GetWindowThreadProcessId(hwnd, out uint pid);
             using var p = System.Diagnostics.Process.GetProcessById((int)pid);
-            return p.ProcessName + ".exe";
+            return p.ProcessName.ToLowerInvariant();
         }
-        catch { return "another app"; }
+        catch { return ""; }
+    }
+
+    static string ProcessName(nint hwnd)
+    {
+        var name = ProcessShortName(hwnd);
+        return name.Length > 0 ? name + ".exe" : "another app";
     }
 
     delegate void WinEventProc(nint hook, uint ev, nint hwnd, int idObject, int idChild, uint thread, uint time);
@@ -150,13 +300,16 @@ public static class FocusGuard
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] static extern bool IsWindow(nint hwnd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int cmd);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint hwnd, int attr, out int value, int size);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInputInfo info);
     [DllImport("user32.dll")] static extern bool GetWindowRect(nint hwnd, out RectI rect);
     [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(nint hwnd, StringBuilder text, int max);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(nint hwnd, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(nint hwnd, [Out] char[] text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(nint hwnd, [Out] char[] text, int max);
+    [DllImport("user32.dll")] static extern nint GetAncestor(nint hwnd, uint gaFlags);
 }

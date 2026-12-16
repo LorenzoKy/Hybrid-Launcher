@@ -3,8 +3,8 @@ using System.Reflection;
 namespace HybridLauncher.Core.Ini;
 
 /// <summary>
-/// The keys of the official OptiScaler.ini (OptiScalerKeys.txt, "Section/Key" per line, from the official repository's file;
-/// refresh it with Tools\gaming\list-ini-keys.py). Keys outside it come from a fork or a test build: the settings tab shows them apart.
+/// The keys of the official OptiScaler.ini (OptiScalerKeys.txt, "Section/Key" per line, from the official repository's file).
+/// Keys outside it come from a fork or a test build: the settings tab shows them apart.
 /// </summary>
 public static class OptiScalerKeys
 {

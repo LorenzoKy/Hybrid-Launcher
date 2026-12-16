@@ -1,5 +1,47 @@
 # Changelog
 
+## V3 Beta 1 (3.0.0-beta.1) — 2026-12-16 · Win32 + WebView2 + React, Big Picture mode, Mods Hub, Steam Reviews, Will it run?
+
+**Hybrid Launcher V3 Beta 1** is the first public beta of the 3.0 rewrite on `main`, bringing everything changed since **2.3.0** (including the 2.3.1 memory work and 3.0.0-rc.1 through 3.0.0-rc.12). V3 Beta builds include a dedicated **V3 beta update channel** that automatically offers every newer V3 release on GitHub, whether beta or stable.
+
+### ✨ New
+
+- **Rebuilt desktop app on Win32 + WebView2 + React.** Replaced the WinUI 3 / XAML shell with a native Win32 host window and an embedded React WebView2 UI:
+  - Unified `Flyout` menu, drop-down and picker system across every page (opens over the active row, keyboard and controller navigable, never clipped).
+  - Portaled modals and lightboxes on `document.body` so layout containers never trap overlays.
+  - Windows 11 snap layouts on the custom titlebar Maximize button and multi-monitor `WM_DISPLAYCHANGE` / `WM_DPICHANGED` fullscreen refit.
+  - Floating mod install/remove progress bar visible across desktop pages and Big Picture.
+  - Privacy-scrubbed bug report builder and expanded Italian localization (zero missing strings).
+- **Big Picture mode.** Full-screen console interface designed for controller navigation on TVs, monitors, and handhelds:
+  - **Home & Game Hub:** Full-bleed hero banners with PS5-style tile expansion, Spotlight, News, Steam Reviews, Metacritic scores, System Requirements, Will it run?, Achievements, Mods, Cloud saves, and Media.
+  - **Hub (Quick Access):** Date, time, battery, connected controller logo (`DualSense`, `DualShock 4`, `Xbox`), per-display resolution, refresh rate, HDR, brightness, Night Light, Hybrid Launcher + optional read-only Windows notifications (`wpndatabase.db`), and PC power actions (Sleep, Hibernate, Restart, Shut down behind Cancel-first confirmation dialogs).
+  - **Full-screen Settings, Properties & Downloads:** Flat controller-friendly categories, controller input tester, Artwork picker, Auto Setup, Profile manager, and Downloads (Queue, Updates, Your games with filters, Storage).
+  - **Synthesized console-style menu sounds & My sounds:** Procedural Web Audio sine-partial sounds (no third-party audio files shipped), plus support for your own sound files in Settings → Sound and theme.
+  - **Console-style pop-ups & Xbox Full Screen Experience (FSE) support:** Top-right achievement and system pop-ups in Big Picture; controller polling works when Hybrid Launcher runs as an FSE home app.
+- **Mods Hub.** New sidebar page showing installed mods, upscalers, OptiScaler builds, RenoDX/Luma tracking, and detected mod conflicts across your whole library.
+- **Game Page & Launch Bar redesign.**
+  - Borderless smoked-glass dual-island Launch Bar with Smart HDR, Cloud status, Achievements, and unified single-chip `TechTags` (merging upscaler and frame generation).
+  - Independent horizontal **Last Session** summary card anchored at the left of Overview so it never shifts the trailer or achievements.
+  - Unified **Media Gallery & Lightbox** with `hls.js` streaming for Steam `.m3u8` trailers, MP4/WebM fallback, quality picker, scrubbable timeline, persistent volume, and seamless inline-to-fullscreen handoff.
+  - **Steam Reviews** section with positive/negative/recent filters, sorting by helpfulness or playtime, search, and monthly review bars.
+- **Will it run? & Steam Deck Verified.** Compares your GPU, CPU, RAM, and drive free space against game store requirements (covering Intel Core Ultra / Arc, AMD Ryzen AI / Z1 / Z2 / Radeon 880M, and laptop H/HS/U parts), alongside Steam Deck compatibility pills and filters in Library and Downloads.
+- **Animated WebM covers & hero banners.** Full-resolution WebCodecs transcoding for animated `.webp` / `.gif` artwork, `.webm` support in the local artwork picker, and native `hl.covers` HTTP 206 byte-range video streaming.
+- **Live Steam download telemetry & foreign depot updates.** Reads live download speed, peak rate, and progress from Steam's `content_log.txt` with 4-second primary-NIC smoothing, and tracks Steam `depotfromapp` manifests so shared/anti-cheat depot updates under the same build ID are detected and applied.
+- **V3 beta update channel.** Beta builds automatically check all V3+ GitHub releases (both pre-releases and stable releases) and skip older 2.x builds; once updated to stable V3, standard stable-only update checks resume automatically.
+
+### ⚡ Performance & Memory
+
+- **Lower memory footprint & faster page switches.** Removing WinUI/XAML visual trees eliminated per-page native element retention; segment heap enabled in `app.manifest`; decoded images sized near their rendered pixels (`?w=`).
+- **Off-UI-thread hardware & display queries.** Moved Win32 display mode and WCS color profile queries off the UI thread (`HardwareFeed.Push`: 907 ms → 18 ms across 16 calls, UI stalls 32 → 10).
+- **Frontend bundle diet.** Lazy-split `hls.js`, `Game`, `GameFluent`, `BigPicture`, and `BpProperties` chunks and removed 5 unused npm packages, cutting main `index.js` from 2,202 KB to 957 KB (-56.6%).
+
+### 🐛 Fixes
+
+- **OptiScaler Wiki matching & INI reliability:** Fixed numbered sequels (such as *Red Dead Redemption 2*) matching the wrong wiki page via token-aware Roman/Arabic numeral normalization; fixed concurrent read/write locks, `.self.tmp` collisions, UTF-16 BOM handling, inline section comments, `Ticks` precision, `gameId` scoping on async writes, slider snap-back, and `0:` colon choices in `OptiScaler.ini`.
+- **Mod scanning & installs:** Ignored standalone NVIDIA NGX runtime folders (`nvngx.dll` without `OptiScaler.ini`) when reading game upscaler tags; fixed VKD3D-Proton `dxgiFrom` and DXVK API/bitness preservation; fixed batch error termination in Mods Hub.
+- **UI, Overlay & Controller:** Fixed screenshot lightboxes trapped under `container-type` hero/tab stacking contexts; fixed `GameSettings.SgdbPicks` null crash; fixed `Custom` color palette loss on reload; fixed `SettingsFeed` offline update-check stuck state; fixed `ShellFeed` launcher filter with not-installed games; fixed `DownloadsFeed` exit-from-BP visibility and reload ref-counting; fixed `MainWindow.Gamepad` runaway scroll on focus loss and PS button double-firing Quick Access; fixed `Flyout` click races in `Game`, `Auto`, `OptiIni`, and `tabs`.
+- **Stability & Networking:** Fixed `Pcgw.cs` concurrent `.none` / temp JSON write races; guarded 0-byte `.webm` files in `WebFiles.CreateVideoResponseAsync`; fixed `ProfileFeed` sign-in re-entrancy; fixed `UiPerf.Scope` spanning `await` and added full `try/catch` protection in `WebHost.OnMessage`; ensured test instances (`HL_DATA`, `--selftest`, `HL_MUTE_SOUNDS=1`) never touch real launcher data or launch real games.
+
 ## 2.3.0 — 2026-11-17 · A new artwork picker, the controller everywhere, achievements in your language
 
 **Hybrid Launcher 2.3** redoes the SteamGridDB artwork picker, lets the controller scroll and move through every page,

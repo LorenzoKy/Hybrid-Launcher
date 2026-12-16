@@ -216,19 +216,48 @@ public static class CloudSaves
     /// <summary>A hash of every part's files (paths and contents, sorted), plus the total size and count. Nothing there: "".</summary>
     public static (string Hash, long Bytes, int Files) Fingerprint(List<CloudPart> parts)
     {
-        var files = FilesOf(parts);
-        if (files.Count == 0) return ("", 0, 0);
-        using var all = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        long bytes = 0;
-        foreach (var (full, rel) in files)
+        for (int attempt = 0; ; attempt++)
         {
-            using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
-            bytes += fs.Length;
-            if (bytes > MaxBytes) throw new InvalidOperationException(L.F("The saves folder is larger than {0}: it is not synced. Check the folder in the game's cloud menu.", DiskUsage.Format(MaxBytes)));
-            all.AppendData(Encoding.UTF8.GetBytes(rel.ToLowerInvariant() + "\n"));
-            all.AppendData(SHA256.HashData(fs));
+            try
+            {
+                var files = FilesOf(parts);
+                if (files.Count == 0) return ("", 0, 0);
+                using var all = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                long bytes = 0;
+                foreach (var (full, rel) in files)
+                {
+                    using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+                    bytes += fs.Length;
+                    if (bytes > MaxBytes) throw new InvalidOperationException(L.F("The saves folder is larger than {0}: it is not synced. Check the folder in the game's cloud menu.", DiskUsage.Format(MaxBytes)));
+                    all.AppendData(Encoding.UTF8.GetBytes(rel.ToLowerInvariant() + "\n"));
+                    all.AppendData(SHA256.HashData(fs));
+                }
+                return (Convert.ToHexString(all.GetHashAndReset())[..32], bytes, files.Count);
+            }
+            catch (IOException) when (attempt < 3)
+            {
+                Thread.Sleep(500);
+            }
         }
-        return (Convert.ToHexString(all.GetHashAndReset())[..32], bytes, files.Count);
+    }
+
+    /// <summary>Waits briefly until save file sizes and timestamps stop changing (~1.5 s) so we never zip mid-write.</summary>
+    static async Task WaitUntilStableAsync(List<CloudPart> parts, CancellationToken ct)
+    {
+        static string Snap(List<CloudPart> p) => string.Join("\n", FilesOf(p).Select(f =>
+        {
+            try { var fi = new FileInfo(f.Full); return $"{f.Rel}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}"; }
+            catch { return f.Rel; }
+        }));
+
+        var prev = await Task.Run(() => Snap(parts), ct);
+        for (int i = 0; i < 3; i++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(1500), ct);
+            var cur = await Task.Run(() => Snap(parts), ct);
+            if (cur == prev) return;
+            prev = cur;
+        }
     }
 
     static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -352,18 +381,31 @@ public static class CloudSaves
     /// <summary>The parts as one zip: the saves alone at its root (the first layout), else one folder per part and the marker.</summary>
     static void Zip(List<CloudPart> parts, string zip, CompressionLevel level)
     {
-        using var archive = ZipFile.Open(zip, ZipArchiveMode.Create);
-        foreach (var (full, rel) in FilesOf(parts))
+        for (int attempt = 0; ; attempt++)
         {
-            var entry = archive.CreateEntry(rel, level);
-            entry.LastWriteTime = File.GetLastWriteTime(full);
-            using var from = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
-            using var to = entry.Open();
-            from.CopyTo(to);
+            try
+            {
+                if (File.Exists(zip)) File.Delete(zip);
+                using var archive = ZipFile.Open(zip, ZipArchiveMode.Create);
+                foreach (var (full, rel) in FilesOf(parts))
+                {
+                    var entry = archive.CreateEntry(rel, level);
+                    entry.LastWriteTime = File.GetLastWriteTime(full);
+                    using var from = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+                    using var to = entry.Open();
+                    from.CopyTo(to);
+                }
+                if (SavesOnly(parts)) return;
+                using var marker = new StreamWriter(archive.CreateEntry(PartsFile).Open());
+                marker.Write(string.Join("\n", parts.Select(p => p.Name)));
+                return;
+            }
+            catch (IOException) when (attempt < 3)
+            {
+                try { if (File.Exists(zip)) File.Delete(zip); } catch { }
+                Thread.Sleep(500);
+            }
         }
-        if (SavesOnly(parts)) return;
-        using var marker = new StreamWriter(archive.CreateEntry(PartsFile).Open());
-        marker.Write(string.Join("\n", parts.Select(p => p.Name)));
     }
 
     /// <summary>Brings the cloud's saves (or an older copy) to this PC; the saves here are zipped into Hybrid Launcher's backups first.</summary>
@@ -415,12 +457,30 @@ public static class CloudSaves
                 {
                     var from = layered ? Path.Combine(staging, t.Name) : staging;
                     Directory.CreateDirectory(t.Dir);
-                    // Written over, nothing deleted: a file only this PC has stays (and goes up after the next session).
+                    var restored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
                     {
-                        var target = Path.Combine(t.Dir, Path.GetRelativePath(from, f));
+                        var rel = Path.GetRelativePath(from, f);
+                        restored.Add(rel);
+                        var target = Path.Combine(t.Dir, rel);
                         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                         File.Copy(f, target, overwrite: true);
+                    }
+                    // For saves: exact snapshot sync after BackupLocal — remove obsolete files deleted on the other PC.
+                    if (t.Name.Equals("saves", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (var existing in Directory.EnumerateFiles(t.Dir, "*", SearchOption.AllDirectories).ToList())
+                        {
+                            var rel = Path.GetRelativePath(t.Dir, existing);
+                            if (!restored.Contains(rel))
+                            {
+                                try { File.Delete(existing); } catch { }
+                            }
+                        }
+                        foreach (var sub in Directory.EnumerateDirectories(t.Dir, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+                        {
+                            try { if (!Directory.EnumerateFileSystemEntries(sub).Any()) Directory.Delete(sub); } catch { }
+                        }
                     }
                 }
             }, CancellationToken.None);
@@ -479,6 +539,7 @@ public static class CloudSaves
     /// </summary>
     public static async Task<string?> BeforeLaunchAsync(Game game, GameSettings settings, Func<CloudStatus, Task<Choice>> conflict, CancellationToken ct = default, Action<Task>? sendLater = null)
     {
+        if (!Net.NetworkState.IsOnline) return null;
         var status = await StatusAsync(game, settings, fresh: true, ct);
         Log.Info($"Cloud: {game.Name} before launch: {status.State}{(status.Cloud?.Partial == true ? " (not in every cloud)" : "")}");
         switch (status.State)
@@ -487,6 +548,12 @@ public static class CloudSaves
                 await RestoreAsync(game, settings, null, ct);
                 return L.F("Saves from {0} ({1}) brought to this PC.", status.Cloud?.Machine, status.Cloud?.UpdatedUtc.ToLocalTime().ToString("g"));
             case CloudState.ChangedHere or CloudState.NotUploaded:
+                if (sendLater is not null)
+                {
+                    // Start Play in 0 ms: zip and upload completely in the background.
+                    sendLater(Task.Run(() => UploadAsync(game, settings, CancellationToken.None)));
+                    return null;
+                }
                 await UploadAsync(game, settings, ct, sendLater);
                 return null;
             case CloudState.Conflict:
@@ -503,11 +570,30 @@ public static class CloudSaves
         }
     }
 
-    /// <summary>After the game closed: what changed here goes up (the cloud's copy before it goes to the history).</summary>
-    public static async Task<bool> AfterSessionAsync(Game game, GameSettings settings, CancellationToken ct = default)
+    /// <summary>After the game closed: waits for save stability, asks on conflict, and uploads local changes.</summary>
+    public static async Task<bool> AfterSessionAsync(Game game, GameSettings settings, CancellationToken ct = default, Func<CloudStatus, Task<Choice>>? conflict = null)
     {
+        if (!Net.NetworkState.IsOnline) return false;
+        var parts = Parts(game, settings);
+        if (parts.Count > 0) await WaitUntilStableAsync(parts, ct);
         var status = await StatusAsync(game, settings, fresh: true, ct);
-        if (status.State is not (CloudState.ChangedHere or CloudState.NotUploaded or CloudState.Conflict))
+        if (status.State == CloudState.Conflict)
+        {
+            if (conflict is null) return false;
+            switch (await conflict(status))
+            {
+                case Choice.UseCloud:
+                    await RestoreAsync(game, settings, null, CancellationToken.None);
+                    return true;
+                case Choice.KeepHere:
+                    await UploadAsync(game, settings, CancellationToken.None);
+                    return true;
+                default:
+                    Log.Info($"Cloud: {game.Name} conflict after session skipped by user");
+                    return false;
+            }
+        }
+        if (status.State is not (CloudState.ChangedHere or CloudState.NotUploaded))
         {
             Log.Info($"Cloud: {game.Name} after the session: {status.State}, nothing to send ({status.SaveDir})");
             return false;

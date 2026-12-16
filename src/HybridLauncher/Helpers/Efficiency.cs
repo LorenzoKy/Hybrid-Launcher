@@ -51,6 +51,25 @@ static class Efficiency
     }
 
     /// <summary>
+    /// 2.3.1: hands every idle page of the process back to Windows (they come back from memory on demand). Used once the window
+    /// has been gone a while and its pages are let go: the pictures and views freed are native memory the collector never returns.
+    /// </summary>
+    /// <summary>Self-test (snappy, perf): no idle release, trim or memory collection while a run is measured.</summary>
+    internal static bool HoldMemory = false;
+
+    public static void TrimWorkingSet()
+    {
+        if (HoldMemory) return;
+        try
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            SetProcessWorkingSetSizeEx(GetCurrentProcess(), -1, -1, 0);
+            Log.Info("Working set trimmed");
+        }
+        catch (Exception ex) { Log.Warn($"Working set trim: {ex.Message}"); }
+    }
+
+    /// <summary>
     /// The window went to the notification area or was minimized: what the garbage collector can free is freed and the pages
     /// nobody touches go back to Windows. They come back from memory as needed when the window opens again.
     /// </summary>

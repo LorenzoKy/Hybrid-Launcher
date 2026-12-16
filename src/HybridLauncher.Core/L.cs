@@ -74,4 +74,41 @@ public static class L
 
     /// <summary>Singular or plural ("{0} game" / "{0} games"), filled with the count.</summary>
     public static string N(long count, string one, string many) => F(count == 1 ? one : many, count);
+
+    static readonly Dictionary<string, (string Trophy, string Progress)> AchByLang = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["es"] = ("¡Trofeo obtenido!", "Progreso: {0}"),
+        ["fr"] = ("Trophée obtenu !", "Progression : {0}"),
+        ["de"] = ("Trophäe verdient!", "Fortschritt: {0}"),
+        ["pt"] = ("Troféu conquistado!", "Progresso: {0}"),
+        ["pl"] = ("Zdobyto trofeum!", "Postęp: {0}"),
+        ["nl"] = ("Trofee verdiend!", "Voortgang: {0}"),
+        ["ru"] = ("Трофей получен!", "Прогресс: {0}"),
+        ["ja"] = ("トロフィーを獲得しました！", "進捗: {0}"),
+        ["ko"] = ("트로피를 획득했습니다!", "진행도: {0}"),
+        ["zh-hans"] = ("已获得奖杯！", "进度: {0}"),
+        ["zh-hant"] = ("已獲得獎盃！", "進度: {0}"),
+    };
+
+    /// <summary>
+    /// Achievement pop-up phrases ("Trophy earned!", "Progress: {0}") in Windows' display language
+    /// (<see cref="Achievements.AchievementLanguage.Culture"/>), matching the achievements' own language.
+    /// </summary>
+    public static string AchT(string english, CultureInfo? winCulture = null)
+    {
+        var c = winCulture ?? Achievements.AchievementLanguage.Culture;
+        var two = c.TwoLetterISOLanguageName;
+        if (two.Equals("en", StringComparison.OrdinalIgnoreCase)) return T(english);
+        if (two.Equals("it", StringComparison.OrdinalIgnoreCase))
+            return Localization.Italian.Table.TryGetValue(english, out var tr) ? tr : english;
+        string key = two.Equals("zh", StringComparison.OrdinalIgnoreCase)
+            ? (c.Name.Contains("Hant", StringComparison.OrdinalIgnoreCase) || c.Name is "zh-TW" or "zh-HK" or "zh-MO" ? "zh-hant" : "zh-hans")
+            : two;
+        if (AchByLang.TryGetValue(key, out var pair))
+            return english == "Trophy earned!" ? pair.Trophy : english == "Progress: {0}" ? pair.Progress : T(english);
+        return T(english);
+    }
+
+    public static string AchF(string english, CultureInfo? winCulture, params object?[] args) =>
+        string.Format(winCulture ?? CultureInfo.CurrentCulture, AchT(english, winCulture), args);
 }

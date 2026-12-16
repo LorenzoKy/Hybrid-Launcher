@@ -4,14 +4,6 @@ using HybridLauncher.Core.Accounts;
 using HybridLauncher.Core.Achievements;
 using HybridLauncher.Core.Steam;
 using HybridLauncher.Helpers;
-using Microsoft.UI;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 
 namespace HybridLauncher;
@@ -173,7 +165,13 @@ public static class AchievementWatcher
             fresh = [.. fresh.Where(a => a != platinum), platinum];
         }
         foreach (var a in fresh)
+        {
             AchievementHistory.Add(new UnlockEntry(a.UnlockedAt ?? DateTime.Now, gameId, game ?? "", store.ToString(), a.Key, a.Name, a.Description, a.IconUrl, a.GlobalPercent, a.Points, null));
+            var desc = string.IsNullOrWhiteSpace(a.Description)
+                ? (game ?? "")
+                : string.IsNullOrWhiteSpace(game) ? a.Description : $"{game} · {a.Description}";
+            Inbox.Add(Inbox.Achievement, a.Name, desc, gameId, "achievements", key: $"ach:{gameId ?? game}:{a.Key}");
+        }
         if (fresh.Count > 3)
         {
             var rest = fresh.Where(a => a != platinum).ToList();

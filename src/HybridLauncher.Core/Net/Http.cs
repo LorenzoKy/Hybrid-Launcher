@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.NetworkInformation;
 
 namespace HybridLauncher.Core.Net;
 
@@ -17,8 +18,32 @@ public static class Http
         };
         var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd(AppInfo.UserAgent);
+        try { NetworkChange.NetworkAvailabilityChanged += (_, e) => { if (e.IsAvailable) _offlineUntilTicks = 0; }; }
+        catch { }
         return client;
     }
+
+    static long _offlineUntilTicks;
+
+    /// <summary>
+    /// True when Windows reports no network interface is available or a transport/DNS failure happened recently,
+    /// so cached pages, covers, and achievements return instantaneously instead of stalling on timeouts.
+    /// </summary>
+    public static bool IsLikelyOffline
+    {
+        get
+        {
+            try { if (!NetworkInterface.GetIsNetworkAvailable()) return true; }
+            catch { }
+            return Interlocked.Read(ref _offlineUntilTicks) > DateTime.UtcNow.Ticks;
+        }
+    }
+
+    /// <summary>Short cooldown after a transport/DNS failure so rapid sequential calls fall back to cache immediately.</summary>
+    public static void NoteNetworkFailure() =>
+        Interlocked.Exchange(ref _offlineUntilTicks, (DateTime.UtcNow + TimeSpan.FromSeconds(15)).Ticks);
+
+    public static void NoteOnline() => Interlocked.Exchange(ref _offlineUntilTicks, 0);
 
     /// <summary>When GitHub's API limit (60 requests an hour without sign-in) ran out: the time it resets, else null.
     /// Until then requests to api.github.com are not sent: each would fail and push the reset no further.</summary>
@@ -44,10 +69,15 @@ public static class Http
         string? accept = null, CancellationToken ct = default)
     {
         var cacheFile = Path.Combine(AppInfo.CacheDir, cacheName);
-        if (!force && File.Exists(cacheFile) && DateTime.UtcNow - File.GetLastWriteTimeUtc(cacheFile) < maxAge)
-            return await File.ReadAllTextAsync(cacheFile, ct);
+        if (!force && File.Exists(cacheFile))
+        {
+            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(cacheFile) < maxAge || IsLikelyOffline)
+                return await File.ReadAllTextAsync(cacheFile, ct);
+        }
         if (IsGitHubApi(url) && GitHubLimitedUntil is not null)
             return File.Exists(cacheFile) ? await File.ReadAllTextAsync(cacheFile, ct) : null;
+        if (force && IsLikelyOffline && File.Exists(cacheFile))
+            return await File.ReadAllTextAsync(cacheFile, ct);
 
         Task<string?> task;
         lock (InFlight)
@@ -89,6 +119,7 @@ public static class Http
                 resp = await Client.SendAsync(again, cts.Token);
             }
             using var _ = resp;
+            NoteOnline();
             if (IsGitHubApi(url)) NoteGitHubLimit(resp);
             resp.EnsureSuccessStatusCode();
             var text = await resp.Content.ReadAsStringAsync(cts.Token);
@@ -97,6 +128,18 @@ public static class Http
             await File.WriteAllTextAsync(tmp, text);
             File.Move(tmp, cacheFile, overwrite: true);
             return text;
+        }
+        catch (HttpRequestException ex)
+        {
+            if (ex.StatusCode is null) NoteNetworkFailure();
+            Log.Warn($"GET {url} failed: {ex.Message}");
+            return null;
+        }
+        catch (TaskCanceledException ex)
+        {
+            NoteNetworkFailure();
+            Log.Warn($"GET {url} failed: {ex.Message}");
+            return null;
         }
         catch (Exception ex)
         {
@@ -123,39 +166,47 @@ public static class Http
         GitHubLimitReached?.Invoke(u);
     }
 
-    /// <summary>Download a file to <paramref name="destination"/> through a .part file, reporting 0..1 progress.</summary>
+    /// <summary>Download a file to <paramref name="destination"/> through a unique .part file, reporting 0..1 progress.</summary>
     public static async Task DownloadFileAsync(string url, string destination, long expectedSize, IProgress<double>? progress, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        var part = destination + ".part";
-        using (var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
+        var part = destination + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
         {
-            resp.EnsureSuccessStatusCode();
-            long total = resp.Content.Headers.ContentLength ?? expectedSize;
-            await using var src = await resp.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
-            var buffer = new byte[1 << 16];
-            long done = 0;
-            int read;
-            var lastReport = 0L;
-            while (true)
+            using (var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
             {
-                // A stalled connection must not hang forever.
-                using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                stall.CancelAfter(TimeSpan.FromSeconds(60));
-                read = await src.ReadAsync(buffer, stall.Token);
-                if (read == 0) break;
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                done += read;
-                if (total > 0 && done - lastReport > total / 200)
+                resp.EnsureSuccessStatusCode();
+                long total = resp.Content.Headers.ContentLength ?? expectedSize;
+                await using var src = await resp.Content.ReadAsStreamAsync(ct);
+                await using var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+                var buffer = new byte[1 << 16];
+                long done = 0;
+                int read;
+                var lastReport = 0L;
+                while (true)
                 {
-                    lastReport = done;
-                    progress?.Report((double)done / total);
+                    // A stalled connection must not hang forever.
+                    using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    stall.CancelAfter(TimeSpan.FromSeconds(60));
+                    read = await src.ReadAsync(buffer, stall.Token);
+                    if (read == 0) break;
+                    await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+                    done += read;
+                    if (total > 0 && done - lastReport > total / 200)
+                    {
+                        lastReport = done;
+                        progress?.Report((double)done / total);
+                    }
                 }
             }
+            File.Move(part, destination, overwrite: true);
+            progress?.Report(1);
         }
-        File.Move(part, destination, overwrite: true);
-        progress?.Report(1);
+        catch
+        {
+            try { File.Delete(part); } catch { }
+            throw;
+        }
     }
 }
 
