@@ -1,7 +1,7 @@
 # Hybrid Launcher
 
 > [!NOTE]
-> **Archive.** This repository is archived and read-only. Public development, releases, and support have ended.
+> **Archive.** This repository is archived and read-only. Public development has paused; future updates and support are unknown.
 
 Hybrid Launcher is a Windows (x64) game launcher and mod manager built on Win32, WebView2, .NET 10, and React/TypeScript.
 
